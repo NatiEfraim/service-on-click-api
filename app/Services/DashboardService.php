@@ -26,11 +26,12 @@ class DashboardService
     /** @return array{domains: array<int, array<string, mixed>>, by_type_stage: array<int, array<string, int>>} */
     public function home(AccessScope $scope): array
     {
-        if (!$scope->isSuperAdmin() && !$scope->isAdmin()) {
-            throw new DomainError('המסך הראשי עם כל התחומים זמין למנהל מערכת ולמפקד מחנה', 403);
-        }
-
         $typeIds = $scope->dashboardBookingTypeIds();
+
+        // Anyone with a dashboard over more than one domain picks the domain here; with one domain the app opens it directly.
+        if (!$scope->isSuperAdmin() && !$scope->isAdmin() && !($scope->can('dashboard.view') && count($typeIds) > 1)) {
+            throw new DomainError('המסך הראשי עם כל התחומים זמין למי שאחראי על יותר מתחום אחד', 403);
+        }
         $targets = $this->targets();
         $terminal = StatusBookingEnum::terminalIds();
 
@@ -170,6 +171,8 @@ class DashboardService
                 'sample' => count($handlingHours),
             ],
             'by_stage' => $rows->countBy('stage')->all(),
+            // status id => open bookings in it
+            'open_by_status' => $open->countBy(fn (Booking $booking): int => (int) $booking->status_id)->all(),
             'stages' => $stages,
             'rates' => [
                 'closed' => $closedInWindow->count(),

@@ -77,8 +77,10 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::post('/settings/references/{id}/impact', 'restrictionImpact')->whereNumber('id');
         });
 
-        // Dashboard and figures; the domain dashboard and bottlenecks are checked in the service.
+        // Dashboard and figures; the main screen, the domain dashboard and bottlenecks are checked in the service.
         Route::controller(ManagementInsightController::class)->group(function () {
+            // Main screen: here too, since a commander over several domains picks one on it.
+            Route::get('/home', 'home');
             Route::get('/me', 'me');
             Route::get('/catalog', 'catalog');
             Route::get('/overview', 'overview');

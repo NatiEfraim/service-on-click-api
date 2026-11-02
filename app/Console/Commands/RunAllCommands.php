@@ -32,6 +32,11 @@ class RunAllCommands extends Command
                 '--provider' => 'users',
             ]);
         }
+        // Roles and permissions as written in the UserSeeder (local only; users:reset refuses elsewhere).
+        if (app()->environment('local')) {
+            $this->call('users:reset');
+        }
+
         $this->call('optimize:clear');
         $this->call('serve');
     }
