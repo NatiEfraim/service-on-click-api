@@ -30,20 +30,20 @@ Schedule::command(ImportApplicationLogJsonCommand::class)
 
 // Sends decisions back to the mobile app as r2b files (BookingStatusExportService).
 // Writes files itself (no queue worker); the lock expires after 10 minutes so a killed run cannot block the schedule.
-Schedule::command(ExportBookingStatusJsonCommand::class)
-    ->cron(config('app.export_json.cron'))
-    ->timezone(config('app.timezone'))
-    ->withoutOverlapping(10);
+// Schedule::command(ExportBookingStatusJsonCommand::class)
+//     ->cron(config('app.export_json.cron'))
+//     ->timezone(config('app.timezone'))
+//     ->withoutOverlapping(10);
 
-// Nightly: a changed or removed audit row breaks its hash chain.
-Schedule::command(VerifyAuditLogCommand::class)
-    ->dailyAt('02:30')
-    ->timezone(config('app.timezone'))
-    ->withoutOverlapping(120);
+// // Nightly: a changed or removed audit row breaks its hash chain.
+// Schedule::command(VerifyAuditLogCommand::class)
+//     ->dailyAt('02:30')
+//     ->timezone(config('app.timezone'))
+//     ->withoutOverlapping(120);
 
-// Only the minutes after a double click matter; older keys are removed.
-Schedule::call(fn () => DB::table('idempotency_keys')->where('created_at', '<', now()->subDays(2))->delete())
-    ->name('idempotency-keys:prune')
-    ->dailyAt('03:00')
-    ->timezone(config('app.timezone'))
-    ->withoutOverlapping(10);
+// // Only the minutes after a double click matter; older keys are removed.
+// Schedule::call(fn () => DB::table('idempotency_keys')->where('created_at', '<', now()->subDays(2))->delete())
+//     ->name('idempotency-keys:prune')
+//     ->dailyAt('03:00')
+//     ->timezone(config('app.timezone'))
+//     ->withoutOverlapping(10);
