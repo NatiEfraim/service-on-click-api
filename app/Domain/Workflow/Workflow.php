@@ -8,7 +8,7 @@ use App\Enums\StatusBookingEnum as Status;
 
 /**
  * The booking route rules, shared by the UI buttons (BookingResource::next_actions) and the server checks (BookingWorkflowService).
- * Turn-based: only the role whose turn it is may act; the admin never acts. Status ids are the mobile app's - never renumber.
+ * Turn-based: only the role whose turn it is may act; the admin acts in the domain commander's turns. Status ids are the mobile app's - never renumber.
  */
 final class Workflow
 {
@@ -33,7 +33,7 @@ final class Workflow
             'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
-            // View and manage only - an admin never acts on a booking.
+            // The camp commander decides wherever the domain commander does (final approval / rejection, completion / cancellation).
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
     }
@@ -67,6 +67,8 @@ final class Workflow
     public function allowedTransitions(Status $current, array $flags, int $bookingTypeId): array
     {
         $transitions = [];
+        // the domain commander's turns are also the camp commander's
+        $decides = !empty($flags['isApprover']) || !empty($flags['isAdmin']);
         $isTransportation = $this->transportationBookingTypeId !== null && $bookingTypeId === $this->transportationBookingTypeId;
 
         $holds = function (array &$transitions) use ($current, $isTransportation): void {
@@ -108,7 +110,7 @@ final class Workflow
             case BookingStageEnum::SUPPLIER_FILES:
             case BookingStageEnum::SUPPLIER_APPROVAL:
             case BookingStageEnum::SUPPLIER_NUMBER:
-                if (!empty($flags['isApprover'])) {
+                if ($decides) {
                     $transitions[] = ['status' => Status::APPROVED, 'label' => 'אישור סופי'];
                     $transitions[] = ['status' => Status::REJECTED, 'label' => 'דחייה סופית'];
                     $holds($transitions);
@@ -120,7 +122,7 @@ final class Workflow
                     $transitions[] = ['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור על ידי הספר'];
                 }
 
-                if (!empty($flags['isApprover'])) {
+                if ($decides) {
                     if ($bookingTypeId !== $this->barberBookingTypeId) {
                         $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
                     }
@@ -130,7 +132,7 @@ final class Workflow
                 break;
 
             case BookingStageEnum::BARBER_DONE:
-                if (!empty($flags['isApprover'])) {
+                if ($decides) {
                     $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
                     $transitions[] = ['status' => Status::CANCELED_BY_APPROVER, 'label' => 'ביטול קריאה'];
                 }

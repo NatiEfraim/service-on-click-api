@@ -44,17 +44,24 @@ class WorkflowTest extends TestCase
         $this->assertSame([], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_2'], 1));
     }
 
-    public function test_the_admin_views_and_manages_but_never_acts(): void
+    public function test_the_admin_decides_in_the_domain_commanders_turns_only(): void
     {
-        $total = 0;
-
+        // the same moves as the domain commander, on every status
         foreach (S::cases() as $status) {
             foreach ([1, 5, 8, 11] as $bookingTypeId) {
-                $total += count($this->workflow->availableActions($status, ['admin_1', 'admin_5', 'admin_8', 'admin_11'], $bookingTypeId));
+                $this->assertSame(
+                    $this->targets($status, ["approver_{$bookingTypeId}"], $bookingTypeId),
+                    $this->targets($status, ["admin_{$bookingTypeId}"], $bookingTypeId),
+                    "admin vs approver on type {$bookingTypeId}, status {$status->value}",
+                );
             }
         }
 
-        $this->assertSame(0, $total);
+        // not in the handler's or the control officer's turn, and only in their own domain
+        $this->assertSame([], $this->targets(S::RECEIVED, ['admin_1'], 1));
+        $this->assertSame([], $this->targets(S::RECEIVED, ['admin_8'], 8));
+        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['admin_1'], 1));
+        $this->assertSame([], $this->targets(S::VICE_APPROVER_APPROVED, ['admin_2'], 1));
     }
 
     public function test_a_person_with_two_roles_on_one_type_acts_on_each_own_turn(): void
