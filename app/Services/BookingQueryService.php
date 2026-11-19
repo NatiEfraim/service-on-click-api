@@ -55,7 +55,8 @@ class BookingQueryService
         }
 
         if (filled($filters['stage'] ?? null)) {
-            $this->limitToStage($query, $scope->workflow(), BookingStageEnum::tryFrom((string) $filters['stage']));
+            $stages = array_map(BookingStageEnum::tryFrom(...), explode(',', (string) $filters['stage']));
+            $this->limitToStages($query, $scope->workflow(), $stages);
         }
 
         if (filled($filters['from'] ?? null)) {
@@ -293,20 +294,26 @@ class BookingQueryService
     /** Bookings in the given stage (some stages, e.g. control officer, exist only for some types); a booking on hold is in the stage it was put on hold from. */
     public function limitToStage(Builder $query, Workflow $workflow, ?BookingStageEnum $stage): void
     {
-        if ($stage === null) {
+        $this->limitToStages($query, $workflow, [$stage]);
+    }
+
+    /** @param list<BookingStageEnum|null> $stages */
+    private function limitToStages(Builder $query, Workflow $workflow, array $stages): void
+    {
+        if (in_array(null, $stages, true)) {
             $query->whereRaw('1 = 0');
 
             return;
         }
 
-        $query->where(function (Builder $where) use ($workflow, $stage): void {
+        $query->where(function (Builder $where) use ($workflow, $stages): void {
             $where->whereRaw('1 = 0');
 
             foreach (BookingType::query()->pluck('id') as $bookingTypeId) {
                 $statusIds = [];
 
                 foreach (StatusBookingEnum::cases() as $status) {
-                    if ($workflow->stageOf($status, (int) $bookingTypeId) === $stage) {
+                    if (in_array($workflow->stageOf($status, (int) $bookingTypeId), $stages, true)) {
                         $statusIds[] = $status->value;
                     }
                 }

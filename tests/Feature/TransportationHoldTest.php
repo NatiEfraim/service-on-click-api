@@ -256,6 +256,7 @@ class TransportationHoldTest extends HatchTestCase
         // By stage: where it is parked, whatever the hold says.
         $this->assertSame([5801, 5803], $this->listed(self::APPROVER, "stage=control_officer&{$ids}"));
         $this->assertSame([5804], $this->listed(self::APPROVER, "stage=approver&{$ids}"));
+        $this->assertSame([5801, 5803, 5804], $this->listed(self::APPROVER, "stage=control_officer,approver&{$ids}"));
         $this->assertSame([5802], $this->listed(self::APPROVER, "stage=supplier_approval&{$ids}"), 'only the old hold');
         $this->assertSame([], $this->listed(self::APPROVER, "stage=supplier_number&{$ids}"));
 
