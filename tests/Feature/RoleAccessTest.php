@@ -56,9 +56,6 @@ class RoleAccessTest extends ManagementTestCase
     private function ictTypeIds(): array
     {
         return array_map(fn (BookingTypeEnum $type): int => $type->getBookingTypeId(), [
-            BookingTypeEnum::FOLDER_PERMISSION_BOOKING,
-            BookingTypeEnum::MANTA_PERMISSION_BOOKING,
-            BookingTypeEnum::NETWORK_FOLDER_BOOKING,
             BookingTypeEnum::SOFTWARE_INSTALL_BOOKING,
             BookingTypeEnum::PRINTER_INSTALL_BOOKING,
             BookingTypeEnum::EMAIL_FAULT_BOOKING,
@@ -193,18 +190,23 @@ class RoleAccessTest extends ManagementTestCase
         $this->assertSame([3, 4], array_column($row['actions'], 'status_id'));
     }
 
-    public function test_the_ict_handler_answers_and_closes_the_requests_of_their_types(): void
+    public function test_the_legacy_ict_handler_manages_nothing_and_the_desk_representative_works_the_queue(): void
     {
         $typeId = $this->ictTypeIds()[0];
         $booking = $this->booking($typeId);
         $url = self::BASE . '/bookings/' . $booking->uuid . '/status';
 
-        $row = $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/bookings?mine=1&ids=' . $booking->serial_number)->assertOk()->json('data.0');
-        $this->assertSame([3, 4], array_column($row['actions'], 'status_id'));
+        // ICT runs on the service desk route now: the old single-handler role is linked to no type and sees nothing.
+        $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/bookings/' . $booking->uuid)->assertNotFound();
+        $this->assertNotContains($booking->serial_number, collect($this->as(self::ICT_HANDLER)->getJson(self::BASE . '/bookings?per_page=100')->assertOk()->json('data'))->pluck('serial_number')->all());
 
-        $this->as(self::ICT_HANDLER)->postJson($url, ['status_id' => 3, 'version' => 1])->assertOk();
-        $this->as(self::ICT_HANDLER)->postJson($url, ['status_id' => 7, 'version' => 2])->assertUnprocessable('closing by cancellation needs a comment');
-        $this->as(self::ICT_HANDLER)->postJson($url, ['status_id' => 7, 'version' => 2, 'comment' => 'בוטל לבקשת המזמין'])->assertOk();
+        // The desk representative (the vice approver of the type) takes the request and closes it (the full flow: IctServiceDeskWorkflowTest).
+        $row = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/bookings?ids=' . $booking->serial_number)->assertOk()->json('data.0');
+        $this->assertSame([151, 5, 7], array_column($row['actions'], 'status_id'));
+
+        $this->as(self::VICE_APPROVER)->postJson($url, ['status_id' => 151, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson($url, ['status_id' => 7, 'version' => 2])->assertUnprocessable('closing without doing the work needs a comment');
+        $this->as(self::VICE_APPROVER)->postJson($url, ['status_id' => 7, 'version' => 2, 'comment' => 'בוטל לבקשת המזמין'])->assertOk();
         $this->assertSame(7, (int) $booking->fresh()->status_id);
     }
 
@@ -216,17 +218,17 @@ class RoleAccessTest extends ManagementTestCase
 
         // Each sees the requests of their domain, in their unit, and no other: the other's request is not there to open.
         $infosecList = collect($this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/bookings?per_page=100')->assertOk()->json('data'))->pluck('serial_number');
-        $ictList = collect($this->as(self::ICT_HANDLER)->getJson(self::BASE . '/bookings?per_page=100')->assertOk()->json('data'))->pluck('serial_number');
+        $deskList = collect($this->as(self::VICE_APPROVER)->getJson(self::BASE . '/bookings?per_page=100')->assertOk()->json('data'))->pluck('serial_number');
 
         $this->assertTrue($infosecList->contains($infosec->serial_number));
         $this->assertFalse($infosecList->contains($ict->serial_number));
         $this->assertFalse($infosecList->contains($otherUnit->serial_number), 'the other unit\'s request');
-        $this->assertTrue($ictList->contains($ict->serial_number));
-        $this->assertFalse($ictList->contains($infosec->serial_number));
+        $this->assertTrue($deskList->contains($ict->serial_number), 'the desk representative holds the ICT queue');
+        $this->assertFalse($deskList->contains($infosec->serial_number), 'an infosec type has no vice approver');
 
-        $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/bookings/' . $infosec->uuid)->assertNotFound();
+        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/bookings/' . $infosec->uuid)->assertNotFound();
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/bookings/' . $ict->uuid)->assertNotFound();
-        $this->as(self::ICT_HANDLER)->postJson(self::BASE . '/bookings/' . $infosec->uuid . '/status', ['status_id' => 3, 'version' => 1])->assertNotFound();
+        $this->as(self::VICE_APPROVER)->postJson(self::BASE . '/bookings/' . $infosec->uuid . '/status', ['status_id' => 3, 'version' => 1])->assertNotFound();
     }
 
     public function test_the_super_admin_and_the_barber_and_the_other_roles_keep_the_buttons_they_had(): void
@@ -262,7 +264,6 @@ class RoleAccessTest extends ManagementTestCase
     public function test_the_officers_have_a_dashboard_and_a_queue_for_their_types_and_no_settings(): void
     {
         $infosecOpen = $this->openOf($this->infosecTypeIds()[0]);
-        $ictOpen = array_sum(array_map(fn (int $id): int => $this->openOf($id), $this->ictTypeIds()));
 
         $this->booking($this->infosecTypeIds()[0]);
         $this->booking($this->ictTypeIds()[0]);
@@ -273,25 +274,27 @@ class RoleAccessTest extends ManagementTestCase
         $this->assertTrue($infosec['capabilities']['dashboard.view']);
         $this->assertFalse($infosec['is_handler_only']);
 
+        // The legacy ict_handler role is linked to no type: ICT runs on the service desk route (IctServiceDeskWorkflowTest).
         $ict = $this->me(self::ICT_HANDLER);
-        $this->assertSame($this->ictTypeIds(), $ict['managed_booking_types']);
-        $this->assertSame($this->ictTypeIds(), $ict['dashboard_booking_types']);
-        $this->assertTrue($ict['capabilities']['dashboard.view']);
-        $this->assertFalse($ict['is_handler_only']);
-        $this->assertSame([], $ict['route_booking_types'], 'the ICT types have no route of their own');
+        $this->assertSame([], $ict['managed_booking_types']);
+        $this->assertSame([], $ict['dashboard_booking_types']);
+        $this->assertFalse($ict['capabilities']['dashboard.view']);
+        $this->assertSame([], $ict['route_booking_types']);
+
+        // The desk representative works the ICT queue but does not own the route; the dashboard of the desk is the commander's.
+        $representative = $this->me(self::VICE_APPROVER);
+        $this->assertSame($this->ictTypeIds(), array_values(array_intersect($representative['route_booking_types'], $this->ictTypeIds())));
+        $this->assertSame([], $representative['route_owner_booking_types']);
 
         // The dashboard of their own types; not another domain's.
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/domain-dashboard?types=' . $this->infosecTypeIds()[0])->assertOk()
             ->assertJsonPath('data.totals.open', $infosecOpen + 1);
-        $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/domain-dashboard?types=' . $this->ictTypeIds()[0])->assertOk();
+        $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/domain-dashboard?types=' . $this->ictTypeIds()[0])->assertForbidden();
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/domain-dashboard?types=' . $this->ictTypeIds()[0])->assertForbidden();
 
-        // The figures the top bar reads count what waits for them: every open request of their types (the officer holds the only turn there is).
-        $this->assertSame($ictOpen + 1, $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/overview')->assertOk()->json('data.awaiting_me.count'));
-
-        // No settings: the settings of a type are the commanders'.
+        // No settings: the settings of a type are the commanders' (the desk's: admin_ict, see IctServiceDeskWorkflowTest).
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/' . $this->infosecTypeIds()[0])->assertForbidden();
-        $this->as(self::ICT_HANDLER)->getJson(self::BASE . '/settings/1/' . $this->ictTypeIds()[0])->assertForbidden();
+        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/settings/1/' . $this->ictTypeIds()[0])->assertForbidden();
     }
 
     //----------------------------- What each role opens (gap 3) --------------//
@@ -302,22 +305,23 @@ class RoleAccessTest extends ManagementTestCase
         $topics = array_merge($this->infosecTypeIds(), $this->ictTypeIds());
         $only = fn (array $ids): array => array_values(array_intersect($unit, $ids));
 
+        $clearance = [$this->clearanceTypeId()];
+
         $expected = [
-            // A plain user: every type with a plain requester - not the clearance grant, which only the קב"ט opens.
+            // A plain user: every type with a plain requester - not the clearance grant, which only the קב"ט (and the infosec officer) open.
             self::PLAIN_USER => $only(array_merge($this->plainTypeIds(), $topics)),
-            // The domain handlers open the requests of the types they handle, and nothing else.
-            self::INFOSEC_OFFICER => $only($this->infosecTypeIds()),
-            self::ICT_HANDLER => $only($this->ictTypeIds()),
-            // The clearance route: the קב"ט submits, the coordinator only schedules.
-            self::SECURITY_OFFICER => $only([$this->clearanceTypeId()]),
-            self::INTERVIEW_COORDINATOR => [],
-            // The management roles open the topic types through the management shortcut.
+            // A person with a special role opens what every employee opens of the topic types (15-25), whatever else they hold ...
+            self::ICT_HANDLER => $only($topics),
+            self::INTERVIEW_COORDINATOR => $only($topics),
             self::ADMIN => $only($topics),
             self::APPROVER => $only($topics),
             self::VICE_APPROVER => $only($topics),
             self::CONTROL_OFFICER => $only($topics),
+            // ... plus the clearance grant for the two who own it: the infosec officer (the במ of the route) and its requester, the קב"ט.
+            self::INFOSEC_OFFICER => $only(array_merge($clearance, $topics)),
+            self::SECURITY_OFFICER => $only(array_merge($clearance, $topics)),
             // The super admin opens everything topic, the clearance grant included.
-            self::SUPER_ADMIN => $only(array_merge([$this->clearanceTypeId()], $topics)),
+            self::SUPER_ADMIN => $only(array_merge($clearance, $topics)),
         ];
 
         foreach ($expected as $personalNumber => $types) {
@@ -330,20 +334,52 @@ class RoleAccessTest extends ManagementTestCase
         $this->as(self::NO_ROLE)->getJson('/api/requester/catalog')->assertForbidden();
     }
 
-    public function test_the_domain_handler_opens_the_form_of_their_type_and_not_the_clearance_grant(): void
+    public function test_everybody_with_a_role_opens_the_topic_forms_and_only_the_owners_open_the_clearance_grant(): void
     {
-        $this->as(self::INFOSEC_OFFICER)->getJson('/api/requester/form/' . $this->infosecTypeIds()[0])->assertOk();
-        $this->as(self::INFOSEC_OFFICER)->getJson('/api/requester/form/' . $this->ictTypeIds()[0])->assertForbidden();
-        $this->as(self::INFOSEC_OFFICER)->getJson('/api/requester/form/' . $this->clearanceTypeId())->assertForbidden();
-        $this->as(self::ICT_HANDLER)->getJson('/api/requester/form/' . $this->ictTypeIds()[0])->assertOk();
-        $this->as(self::INTERVIEW_COORDINATOR)->getJson('/api/requester/form/' . $this->infosecTypeIds()[0])->assertForbidden();
+        $clearance = $this->clearanceTypeId();
 
-        // Submitting follows the same rule: an empty form is refused for what it lacks (422), not for who sends it (403) - and only for their own types.
-        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings/' . $this->infosecTypeIds()[0], [])->assertUnprocessable();
-        $this->as(self::ICT_HANDLER)->postJson('/api/bookings/' . $this->ictTypeIds()[0], [])->assertUnprocessable();
-        $this->as(self::ICT_HANDLER)->postJson('/api/bookings/' . $this->infosecTypeIds()[0], [])->assertForbidden();
-        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings/' . $this->clearanceTypeId(), [])->assertForbidden();
-        $this->as(self::INTERVIEW_COORDINATOR)->postJson('/api/bookings/' . $this->infosecTypeIds()[0], [])->assertForbidden();
+        // The topic types (15-25): the form of every person with a role, whichever domain they handle.
+        foreach ([self::INFOSEC_OFFICER, self::ICT_HANDLER, self::INTERVIEW_COORDINATOR, self::SECURITY_OFFICER, self::APPROVER] as $person) {
+            $this->as($person)->getJson('/api/requester/form/' . $this->infosecTypeIds()[0])->assertOk();
+            $this->as($person)->getJson('/api/requester/form/' . $this->ictTypeIds()[0])->assertOk();
+        }
+
+        // The clearance grant: its requester (the קב"ט) and its owner (the infosec officer, the במ), nobody else - the coordinator, the camp
+        // commander and the other management roles do not.
+        $this->as(self::INFOSEC_OFFICER)->getJson('/api/requester/form/' . $clearance)->assertOk();
+        $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/form/' . $clearance)->assertOk();
+
+        foreach ([self::INTERVIEW_COORDINATOR, self::ICT_HANDLER, self::ADMIN, self::APPROVER, self::VICE_APPROVER, self::PLAIN_USER] as $person) {
+            $this->as($person)->getJson('/api/requester/form/' . $clearance)->assertForbidden();
+        }
+
+        // Submitting follows the same rule: an empty form is refused for what it lacks (422), not for who sends it (403).
+        foreach ([self::INFOSEC_OFFICER, self::ICT_HANDLER, self::INTERVIEW_COORDINATOR] as $person) {
+            $this->as($person)->postJson('/api/bookings/' . $this->infosecTypeIds()[0], [])->assertUnprocessable();
+            $this->as($person)->postJson('/api/bookings/' . $this->ictTypeIds()[0], [])->assertUnprocessable();
+        }
+
+        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings/' . $clearance, [])->assertUnprocessable();
+        $this->as(self::INTERVIEW_COORDINATOR)->postJson('/api/bookings/' . $clearance, [])->assertForbidden();
+        $this->as(self::ICT_HANDLER)->postJson('/api/bookings/' . $clearance, [])->assertForbidden();
+
+        // The ordinary types stay with user_{id}: a special role does not open the cars.
+        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings/1', [])->assertForbidden();
+        $this->as(self::ICT_HANDLER)->getJson('/api/requester/form/1')->assertForbidden();
+    }
+
+    public function test_the_infosec_officer_uses_the_person_lookup_of_the_clearance_grant_like_its_requester(): void
+    {
+        $clearance = $this->clearanceTypeId();
+        $lookup = fn (string $person) => $this->as($person)->getJson('/api/requester/person-lookup?booking_type_id=' . $clearance . '&personal_id=12345');
+
+        // Authorized (the ID number is too short, so the answer is the validation's 422, not the 403 of who asks).
+        $lookup(self::INFOSEC_OFFICER)->assertUnprocessable();
+        $lookup(self::SECURITY_OFFICER)->assertUnprocessable();
+
+        foreach ([self::INTERVIEW_COORDINATOR, self::ICT_HANDLER, self::PLAIN_USER, self::ADMIN] as $person) {
+            $lookup($person)->assertForbidden();
+        }
     }
 
     //----------------------------- What every role sees of the management side --//
@@ -365,9 +401,10 @@ class RoleAccessTest extends ManagementTestCase
         $this->assertSame($plain, $approver['dashboard_booking_types']);
         $this->assertFalse($approver['is_handler_only']);
 
-        // The vice approver handles one stage of every type that has the role (the barber has none) - a queue, no dashboard of their own commander.
+        // The vice approver handles one stage of every type that has the role (the barber has none) - the ICT types too, where
+        // they are the desk's representative - a queue, no dashboard of their own commander.
         $vice = $this->me(self::VICE_APPROVER);
-        $this->assertSame($withoutBarber, $vice['managed_booking_types']);
+        $this->assertSame(array_values(array_merge($withoutBarber, $this->ictTypeIds())), $vice['managed_booking_types']);
         $this->assertTrue($vice['is_handler_only']);
 
         // The control officer handles the transportation type only.
@@ -491,14 +528,14 @@ class RoleAccessTest extends ManagementTestCase
         $this->assignRequester(self::SUPER_ADMIN, $person, [['booking_type_id' => $infosecTypeId, 'is_infosec_officer' => false, 'is_user' => false]])->assertOk();
         $this->assertNotContains('user_' . $infosecTypeId, $person->fresh()->getDirectPermissions()->pluck('name')->all());
 
-        // A type whose requester is not the plain user (the clearance grant) has no such flag, and one sent anyway changes nothing.
+        // A type whose requester is not the plain user (the clearance grant) has no such flag: it cannot be granted (422); taking it away is ignored.
         $rows = collect($this->as(self::SUPER_ADMIN)->getJson(self::ADMIN_BASE . '/get-approver-permissions/' . $person->uuid)->assertOk()->json('data.permissions'))->keyBy('booking_type_id');
         $this->assertArrayNotHasKey('is_user', $rows[$this->clearanceTypeId()]);
         $this->assertArrayHasKey('is_user', $rows[$infosecTypeId]);
 
-        $this->assignRequester(self::SUPER_ADMIN, $person, [[
-            'booking_type_id' => $this->clearanceTypeId(), 'is_infosec_officer' => false, 'is_department_security_officer' => false, 'is_interview_coordinator' => false, 'is_user' => true,
-        ]])->assertOk();
+        $clearanceRow = ['booking_type_id' => $this->clearanceTypeId(), 'is_infosec_officer' => false, 'is_department_security_officer' => false, 'is_interview_coordinator' => false];
+        $this->assignRequester(self::SUPER_ADMIN, $person, [[...$clearanceRow, 'is_user' => true]])->assertUnprocessable();
+        $this->assignRequester(self::SUPER_ADMIN, $person, [[...$clearanceRow, 'is_user' => false]])->assertOk();
         $this->assertNotContains('user_' . $this->clearanceTypeId(), $person->fresh()->getDirectPermissions()->pluck('name')->all());
 
         // Not a boolean: refused like any other flag.
