@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Domain\Workflow\Workflow;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
+use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,6 +45,12 @@ final class AccessScope
     public function workflow(): Workflow
     {
         return $this->workflow ?? app(Workflow::class);
+    }
+
+    /** $actingPermissions narrowed to one booking: a רמ"ד תו"ב acts only on their own department's bookings (User::permissionNamesForBooking). @return array<int, string> */
+    public function actingPermissionsFor(Booking $booking): array
+    {
+        return $this->user->permissionNamesForBooking($this->actingPermissions, $booking);
     }
 
     public function isSuperAdmin(): bool
@@ -258,8 +265,17 @@ final class AccessScope
                 }
 
                 // By position, not status: a booking on hold stays with the handler whose stage it is parked at.
+                // A department-scoped רמ"ד תו"ב sees only their department's bookings and the older ones without a department.
                 foreach ($handlerTypes as $bookingTypeId) {
-                    $where->orWhere(fn (Builder $type) => $type->where('booking_type_id', $bookingTypeId)->atPosition($byType[$bookingTypeId] ?? [-1]));
+                    $where->orWhere(fn (Builder $type) => $type
+                        ->where('booking_type_id', $bookingTypeId)
+                        ->atPosition($byType[$bookingTypeId] ?? [-1])
+                        ->when(
+                            $this->user->isDepartmentScopedControlOfficer($bookingTypeId),
+                            fn (Builder $department) => $department->where(fn (Builder $own) => $own
+                                ->whereNull('department_id')
+                                ->orWhere('department_id', $this->user->department_id))
+                        ));
                 }
             });
         }
@@ -274,10 +290,19 @@ final class AccessScope
             || ($unitId !== null && $unitId === $this->user->unit_id && in_array($bookingTypeId, $this->managedBookingTypeIds(), true));
     }
 
-    /** Managed by the user and, for a handler of a generic type, at a stage they act on. $statusId is the booking's position (Booking::positionStatus()), not its raw status. */
-    public function canSeeBooking(?int $unitId, int $bookingTypeId, ?int $statusId = null): bool
+    /**
+     * Managed by the user and, for a handler of a generic type, at a stage they act on. $statusId is the booking's position (Booking::positionStatus()),
+     * not its raw status. $departmentId is the booking's department: a department-scoped רמ"ד תו"ב does not see another department's booking.
+     */
+    public function canSeeBooking(?int $unitId, int $bookingTypeId, ?int $statusId = null, ?int $departmentId = null): bool
     {
         if (!$this->managesBooking($unitId, $bookingTypeId)) {
+            return false;
+        }
+
+        if ($departmentId !== null
+            && $this->user->isDepartmentScopedControlOfficer($bookingTypeId)
+            && $departmentId !== (int) $this->user->department_id) {
             return false;
         }
 

@@ -7,6 +7,7 @@ use App\Domain\Workflow\Transition;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingStageEnum;
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\StatusBookingEnum;
@@ -154,7 +155,7 @@ class BookingQueryService
             ->where('serial_number', $serial)
             ->first();
 
-        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value)) {
+        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
             return null;
         }
 
@@ -238,6 +239,9 @@ class BookingQueryService
             'unit_id' => $booking->unit_id,
             'owner_name' => $booking->user?->full_name,
             'owner_personal_id' => $booking->user?->personal_id,
+            // The department picked in "בחירת רמ"ד תו"ב" (types 8 and 10), null on the other types.
+            'department_id' => $booking->department_id === null ? null : (int) $booking->department_id,
+            'department_label' => $booking->department_id === null ? null : DepartmentEnum::tryFrom((int) $booking->department_id)?->displayName(),
             'status_id' => $status->value,
             'status_label' => $booking->status?->display_name,
             // The status the booking was parked from: set on the supplier holds (8/9/10) and on the external wait (19),
@@ -278,7 +282,7 @@ class BookingQueryService
         $fieldIds = $scope->workflow()->hasRoute($bookingTypeId) ? $this->handlerFieldIds($bookingTypeId, (int) $booking->unit_id) : [];
         $rows = [];
 
-        foreach ($scope->workflow()->availableActions($position, $scope->actingPermissions, $bookingTypeId, $booking->holdStatus()) as $action) {
+        foreach ($scope->workflow()->availableActions($position, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus()) as $action) {
             /** @var ?Transition $transition */
             $transition = $action['transition'] ?? null;
             $enabled = true;
@@ -341,7 +345,7 @@ class BookingQueryService
             ->get()
             ->keyBy('form_field_id');
 
-        $canEdit = $scope->workflow()->canEditValues($booking->positionStatus(), $scope->actingPermissions, (int) $booking->booking_type_id);
+        $canEdit = $scope->workflow()->canEditValues($booking->positionStatus(), $scope->actingPermissionsFor($booking), (int) $booking->booking_type_id);
 
         return $fields->map(function (FormField $field) use ($values, $canEdit): array {
             $row = $values->get($field->id);

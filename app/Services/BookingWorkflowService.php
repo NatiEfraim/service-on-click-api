@@ -189,7 +189,7 @@ class BookingWorkflowService
         }
 
         // Whose turn it is follows the position: a booking on hold stays with the stage it was put on hold from.
-        if (!$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value)) {
+        if (!$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
             $audit && $this->audit->denied('booking.status_change', 'booking', $serial, 'not_visible', $user, ['booking_serial' => $serial]);
 
             throw new DomainError('הקריאה לא ניתנת לביצוע.', 404);
@@ -205,7 +205,7 @@ class BookingWorkflowService
             throw new DomainError('ביטול על ידי המזמין מתבצע באפליקציה בלבד', 403);
         }
 
-        if (!$scope->workflow()->canChangeTo($booking->positionStatus(), $target, $scope->actingPermissions, $bookingTypeId, $booking->holdStatus())) {
+        if (!$scope->workflow()->canChangeTo($booking->positionStatus(), $target, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus())) {
             $audit && $this->audit->denied('booking.status_change', 'booking', $serial, "transition {$current->value}->{$target->value} not allowed", $user, $context);
 
             throw new DomainError('הפעולה אינה זמינה עבורך בשלב הנוכחי של הקריאה', 403);

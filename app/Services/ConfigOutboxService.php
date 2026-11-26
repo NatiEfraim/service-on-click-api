@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Domain\Sync\ExportFileNames;
 use App\Domain\Sync\PayloadGuard;
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Exceptions\DomainError;
 use App\Models\Department;
 use App\Models\SyncFile;
@@ -76,11 +77,15 @@ class ConfigOutboxService
         return PayloadGuard::violations($payload, $this->internalNames());
     }
 
-    /** @return string[] unit display names and department names, which the mobile app must never be told */
+    /** @return string[] unit display names and department names (except the six shared with the mobile app), which the mobile app must never be told */
     public function internalNames(): array
     {
         return PayloadGuard::usableNames(
-            [...Unit::query()->whereNotNull('internal_name')->pluck('internal_name')->all(), ...Department::query()->pluck('name')->all()],
+            [
+                ...Unit::query()->whereNotNull('internal_name')->pluck('internal_name')->all(),
+                // The רמ"ד תו"ב departments (DepartmentEnum) are shared with the mobile app - their names are its option names.
+                ...Department::query()->whereNotIn('id', array_map(fn (DepartmentEnum $department): int => $department->value, DepartmentEnum::cases()))->pluck('name')->all(),
+            ],
             Unit::query()->pluck('name')->all(),
         );
     }

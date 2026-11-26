@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\DepartmentEnum;
 use App\Enums\RoleEnum;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
@@ -48,10 +49,10 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         ]);
     }
 
-    /** The control officer of the out-unit food type (role 7). */
-    private function controlOfficer(): string
+    /** The control officer of the out-unit food type (role 7), in a department when one is given. */
+    private function controlOfficer(?DepartmentEnum $department = null): string
     {
-        $officer = User::factory()->create(['personal_number' => self::OFFICER, 'unit_id' => 1, 'personal_id' => '300000221']);
+        $officer = User::factory()->create(['personal_number' => self::OFFICER, 'unit_id' => 1, 'personal_id' => '300000221', 'department_id' => $department?->value]);
         $officer->assignRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value);
         $officer->givePermissionTo('out_unit_food_control_officer_10');
 
@@ -211,19 +212,68 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
             $this->assertSame('בחירת רמ"ד תו"ב', $field->field_display_name);
         }
 
-        // Six options per field since the 2026-11-25 flow switch ('ליד' joined the groups), laid as the fresh mobile seed lays them.
+        // Six options per field since the 2026-11-25 flow switch ('ליד' joined the groups), laid as the fresh mobile seed lays them;
+        // since 2026-11-26 each one carries its department's name and id (DepartmentEnum, shared with the mobile app).
         $this->assertSame(
             [
-                351 => 'משקים ומטה', 352 => 'גבולות וחשיפה', 353 => 'תקיפה ואש', 354 => 'רובוטיקה ותמרון', 355 => 'אדרת', 356 => 'ליד',
-                357 => 'משקים ומטה', 358 => 'גבולות וחשיפה', 359 => 'תקיפה ואש', 360 => 'רובוטיקה ותמרון', 361 => 'אדרת', 362 => 'ליד',
+                351 => 'משקים ומטה', 352 => 'גבולות וחשיפה', 353 => 'תקיפה ואש', 354 => 'רובוטיקה ותמרון', 355 => 'אדר"ת', 356 => 'לי"ד',
+                357 => 'משקים ומטה', 358 => 'גבולות וחשיפה', 359 => 'תקיפה ואש', 360 => 'רובוטיקה ותמרון', 361 => 'אדר"ת', 362 => 'לי"ד',
             ],
             OptionField::whereIn('form_field_id', [106, 107])->where('is_active', true)->orderBy('id')->pluck('name', 'id')->all(),
             'the incoming option_id resolves one-to-one'
+        );
+        $this->assertSame(
+            [351 => 2, 352 => 1, 353 => 3, 354 => 4, 355 => 6, 356 => 5, 357 => 2, 358 => 1, 359 => 3, 360 => 4, 361 => 6, 362 => 5],
+            OptionField::whereIn('form_field_id', [106, 107])->orderBy('id')->pluck('department_id', 'id')->map(fn ($id): int => (int) $id)->all(),
+            'each option stands for its department'
         );
         $this->assertSame(
             [351 => 106, 352 => 106, 353 => 106, 354 => 106, 355 => 106, 356 => 106, 357 => 107, 358 => 107, 359 => 107, 360 => 107, 361 => 107, 362 => 107],
             OptionField::whereIn('form_field_id', [106, 107])->orderBy('id')->pluck('form_field_id', 'id')->map(fn ($id): int => (int) $id)->all(),
             'the 106/107 boundary moved again: 356 is ליד of field 106 now, the transport block starts at 357'
         );
+    }
+
+    //----------------------------- Departments ------------------------//
+
+    public function test_the_shared_departments_are_pinned_under_unit_h(): void
+    {
+        foreach (DepartmentEnum::cases() as $department) {
+            $this->assertDatabaseHas('departments', ['id' => $department->value, 'unit_id' => 1, 'name' => $department->displayName()]);
+        }
+    }
+
+    public function test_a_control_officer_sees_and_answers_only_their_department(): void
+    {
+        $officer = $this->controlOfficer(DepartmentEnum::STRIKE_AND_FIRE);
+
+        $this->booking(1, 10, ['serial_number' => 6811, 'department_id' => DepartmentEnum::STRIKE_AND_FIRE->value]);
+        $this->booking(1, 10, ['serial_number' => 6812, 'department_id' => DepartmentEnum::LID->value]);
+        $this->booking(1, 10, ['serial_number' => 6813]);
+
+        // Their own department and the older bookings without one: seen, with the answer buttons.
+        $this->assertSame([17, 18, 19], $this->buttons($officer, 6811));
+        $this->assertSame([17, 18, 19], $this->buttons($officer, 6813));
+        $this->assertSame(DepartmentEnum::STRIKE_AND_FIRE->value, $this->row($officer, 6811)['department_id']);
+        $this->assertSame('תקיפה ואש', $this->row($officer, 6811)['department_label']);
+
+        // Another department's booking: not in the list, and no move goes through.
+        $this->assertNull($this->row($officer, 6812));
+        $this->assertContains($this->move($officer, 17, 1, null, 6812)->status(), [403, 404]);
+
+        // The vice approver and the approver are not scoped: they see every department.
+        $this->assertSame([15, 16, 19], $this->buttons(self::VICE_APPROVER, 6812));
+        $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER, 6812));
+
+        $this->move($officer, 17, 1, null, 6811)->assertOk();
+    }
+
+    public function test_the_users_file_carries_the_shared_department(): void
+    {
+        $this->controlOfficer(DepartmentEnum::ADERET);
+
+        $row = collect(app(UsersExportService::class)->payload())->firstWhere('personal_id', '300000221');
+
+        $this->assertSame(DepartmentEnum::ADERET->value, $row['department_id']);
     }
 }

@@ -22,6 +22,8 @@ class OptionField extends Model
         'is_active',
         // Stable machine key (e.g. a clearance level), independent of the Hebrew name.
         'code',
+        // Only on the "בחירת רמ"ד תו"ב" options (fields 106/107): the department the option stands for (DepartmentEnum).
+        'department_id',
     ];
 
 
@@ -82,6 +84,12 @@ class OptionField extends Model
     public function formField()
     {
         return $this->belongsTo(FormField::class, 'form_field_id');
+    }
+
+    /** The department a "בחירת רמ"ד תו"ב" option stands for; null on every other option. */
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'department_id');
     }
 
     public function fieldType()

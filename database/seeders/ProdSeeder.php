@@ -14,6 +14,7 @@ use Database\Seeders\ProdSeeders\InfosecFormFieldSeeder;
 use Database\Seeders\ProdSeeders\InfosecOptionFieldSeeder;
 use Database\Seeders\ProdSeeders\OptionFieldSeeder;
 use Database\Seeders\ProdSeeders\RoleAndPermissionSeeder;
+use Database\Seeders\ProdSeeders\SharedDepartmentSeeder;
 use Database\Seeders\ProdSeeders\StatusSeeder;
 use Database\Seeders\ProdSeeders\SystemDomainContractSeeder;
 use Database\Seeders\ProdSeeders\SystemReferencesSeeder;
@@ -35,13 +36,15 @@ class ProdSeeder extends Seeder
             BookingTypeSeeder::class,
             RoleAndPermissionSeeder::class,
             UnitSeeder::class,
+            // The רמ"ד תו"ב departments under unit H, pinned to the ids shared with the mobile app (DepartmentEnum).
+            SharedDepartmentSeeder::class,
             ActionTypeSeeder::class,
             FieldTypeSeeder::class,
             StatusSeeder::class,
             BookingTypeHasStatusSeeder::class,
             FormFieldSeeder::class,
             OptionFieldSeeder::class,
-            // The mobile-owned "בחירת רמ"ד תו"ב" fields, pinned to the mobile ids (fields 106/107, options 351-360).
+            // The mobile-owned "בחירת רמ"ד תו"ב" fields, pinned to the mobile ids (fields 106/107, options 351-362), each option with its department.
             ViceApproverHandlerFieldSeeder::class,
             // Each web-only system seeds inside its own id blocks (SystemDomainEnum): ביטחון מידע, then תקשוב.
             InfosecFormFieldSeeder::class,

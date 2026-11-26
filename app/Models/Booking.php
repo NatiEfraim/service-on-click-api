@@ -17,6 +17,8 @@ class Booking extends Model
         'serial_number',
         'unit_id',
         'booking_type_id',
+        // The department picked in "בחירת רמ"ד תו"ב" (types 8 and 10, DepartmentEnum ids shared with the mobile app).
+        'department_id',
         'user_id',
         'status_id',
         'version',
@@ -73,6 +75,22 @@ class Booking extends Model
     public function handler()
     {
         return $this->belongsTo(User::class, 'handler_user_id');
+    }
+
+    /** The department picked in "בחירת רמ"ד תו"ב". */
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'department_id');
+    }
+
+    /** False only for a department-scoped רמ"ד תו"ב of another department; a booking without a department is everyone's. */
+    public function isInDepartmentOf(User $user): bool
+    {
+        if ($this->department_id === null || !$user->isDepartmentScopedControlOfficer((int) $this->booking_type_id)) {
+            return true;
+        }
+
+        return (int) $this->department_id === (int) $user->department_id;
     }
 
     /** Open bookings plus those whose status changed since the given time (legacy rows count from updated_at). */

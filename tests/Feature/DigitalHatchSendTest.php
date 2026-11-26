@@ -76,7 +76,8 @@ class DigitalHatchSendTest extends HatchTestCase
         );
 
         $viceApprover = $this->row($payload, '123456789');
-        $this->assertSame(['personal_id', 'phone', 'unit_id', 'booking_type_roles', 'created_at', 'updated_at'], array_keys($viceApprover));
+        $this->assertSame(['personal_id', 'phone', 'unit_id', 'booking_type_roles', 'department_id', 'created_at', 'updated_at'], array_keys($viceApprover));
+        $this->assertNull($viceApprover['department_id'], 'no department');
         $this->assertSame('0502222222', $viceApprover['phone']);
         $this->assertSame(1, $viceApprover['unit_id']);
         $this->assertTrue(ctype_digit($viceApprover['created_at']) && ctype_digit($viceApprover['updated_at']), 'unix seconds, as strings');

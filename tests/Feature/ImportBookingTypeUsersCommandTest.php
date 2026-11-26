@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
@@ -35,8 +36,20 @@ class ImportBookingTypeUsersCommandTest extends TestCase
     /** The real header row of car_booking_users.xlsx (the unit column is ignored). */
     private const CAR_HEADERS = ['מספר אישי', 'ת.ז', 'תיאור יחידה', 'שם פרטי', 'שם משפחה', 'מספר נייד'];
 
-    /** The real header row of out_unit_food_booking.xlsx (unit, rank and service type are ignored). */
-    private const OUT_UNIT_FOOD_HEADERS = ['מספר אישי', 'ת.ז', 'תיאור יחידה', 'שם פרטי', 'שם משפחה', 'דרגה', 'תיאור דרגה', 'מספר נייד', 'תיאור סוג שירות'];
+    /** The real header row of in_unit_food_booking.xlsx: דרגה holds the department's name, מזהה מחלקה its id (unit, rank and service type are ignored). */
+    private const IN_UNIT_FOOD_HEADERS = ['מספר אישי', 'ת.ז', 'תיאור יחידה', 'שם פרטי', 'שם משפחה', 'דרגה', 'מזהה מחלקה', 'תיאור דרגה', 'מספר נייד', 'תיאור סוג שירות'];
+
+    /** The header row of the in-unit food file before the department id column: the department is read from its name. */
+    private const IN_UNIT_FOOD_HEADERS_WITHOUT_ID = ['מספר אישי', 'ת.ז', 'תיאור יחידה', 'שם פרטי', 'שם משפחה', 'דרגה', 'תיאור דרגה', 'מספר נייד', 'תיאור סוג שירות'];
+
+    /** @return array<int, string> the two רמ"ד תו"ב permissions (transportation_control_officer_8, out_unit_food_control_officer_10) */
+    private function controlOfficerPermissionNames(): array
+    {
+        return array_map(
+            fn (RoleEnum $role): string => (string) $role->toPermissionEnum()->keyForBooking($role->controlOfficerBookingType()),
+            RoleEnum::controlOfficerRoles()
+        );
+    }
 
     /** The real header row of users.xlsx. */
     private const USERS_HEADERS = ['מספר אישי', 'ת.ז', 'שם פרטי', 'שם משפחה', 'מספר נייד'];
@@ -122,7 +135,7 @@ class ImportBookingTypeUsersCommandTest extends TestCase
 
     public function test_each_command_grants_its_file_types_plus_the_common_types(): void
     {
-        // Each file in its real shape: car with headers, maintenance without a header row, the out-unit food file with
+        // Each file in its real shape: car with headers, maintenance without a header row, the in-unit food file with
         // its extra (and mislabeled) columns, and users.xlsx with its 5-column layout.
         $this->putXlsx('car_booking_users.xlsx', [
             [7716506, 123456782, 'חט"ל 99', 'ליאה', 'טל-אור', 528434874],
@@ -132,9 +145,9 @@ class ImportBookingTypeUsersCommandTest extends TestCase
             [7492966, 300000221, 'חט"ל 99', 'תם', 'ברנד', 547477456],
         ], null);
 
-        $this->putXlsx('out_unit_food_booking.xlsx', [
-            [99808781, 300000338, 'חט"ל 99', 'לירז', 'עזרא', 'משקים ומטה', 'ע"ץ', 528707372, 'עובד צה"ל'],
-        ], self::OUT_UNIT_FOOD_HEADERS);
+        $this->putXlsx('in_unit_food_booking.xlsx', [
+            [99808781, 300000338, 'חט"ל 99', 'לירז', 'עזרא', 'משקים ומטה', 2, 'ע"ץ', 528707372, 'עובד צה"ל'],
+        ], self::IN_UNIT_FOOD_HEADERS);
 
         $this->putXlsx('users.xlsx', [
             // Everyone from the other three files is in users.xlsx too: the grants of both commands add up on one user.
@@ -148,7 +161,7 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->artisan('importUser:xlsx')->assertSuccessful();
         $this->artisan('importCarBooking:xlsx')->assertSuccessful();
         $this->artisan('importCarMaintenanceBooking:xlsx')->assertSuccessful();
-        $this->artisan('importOutUnitFoodBooking:xlsx')->assertSuccessful();
+        $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
 
         // The common list today: infosec 15-16 and the 6 ICT types. user_14 has no USER role, so it must not exist
         // and the commands must have succeeded without it.
@@ -161,7 +174,6 @@ class ImportBookingTypeUsersCommandTest extends TestCase
             BookingTypeEnum::EQUIPMENT_BOOKING_FEMALE,
             BookingTypeEnum::BARBER_BOOKING,
             BookingTypeEnum::TRANSPORTATION_BOOKING,
-            BookingTypeEnum::IN_UNIT_FOOD_BOOKING,
             BookingTypeEnum::CONSTRUCTION_BOOKING,
         ];
 
@@ -179,12 +191,15 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->assertSame('תם ברנד', $maintenance->full_name);
         $this->assertSame($this->expectedNames(BookingTypeEnum::CAR_MAINTENANCE_BOOKING, ...$usersTypes), $this->namesOf($maintenance));
 
-        // The out-unit food file was read by header names, its extra columns ignored; 8-digit personal numbers pass.
-        // Transportation now comes from users.xlsx, not from this file.
+        // The in-unit food file was read by header names, its extra columns ignored; 8-digit personal numbers pass.
+        // In-unit food comes from this file alone now - users.xlsx no longer grants it.
         $food = User::where('personal_number', '99808781')->firstOrFail();
         $this->assertSame('לירז עזרא', $food->full_name);
         $this->assertSame('0528707372', $food->phone);
-        $this->assertSame($this->expectedNames(BookingTypeEnum::OUT_UNIT_FOOD_BOOKING, ...$usersTypes), $this->namesOf($food));
+        $expected = [...$this->expectedNames(BookingTypeEnum::IN_UNIT_FOOD_BOOKING, ...$usersTypes), ...$this->controlOfficerPermissionNames()];
+        sort($expected);
+        $this->assertSame($expected, $this->namesOf($food));
+        $this->assertSame(DepartmentEnum::ECONOMY_AND_HQ->value, (int) $food->department_id);
 
         // Someone only in users.xlsx: the ID zero-padded back to 9 digits, the brackets unflipped, and only that file's grants.
         $onlyUsers = User::where('personal_number', '7000111')->firstOrFail();
@@ -193,7 +208,7 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->assertSame($this->expectedNames(...$usersTypes), $this->namesOf($onlyUsers));
 
         // All four files moved on.
-        foreach (['car_booking_users.xlsx', 'car_maintenance_booking.xlsx', 'out_unit_food_booking.xlsx', 'users.xlsx'] as $name) {
+        foreach (['car_booking_users.xlsx', 'car_maintenance_booking.xlsx', 'in_unit_food_booking.xlsx', 'users.xlsx'] as $name) {
             Storage::disk('minio')->assertMissing(self::INBOX . '/' . $name);
             Storage::disk('minio')->assertExists(self::LOADED . '/' . $name);
         }
@@ -202,14 +217,14 @@ class ImportBookingTypeUsersCommandTest extends TestCase
     public function test_only_the_people_in_the_file_keep_its_own_permissions(): void
     {
         $car = $this->permission(BookingTypeEnum::CAR_BOOKING);
-        $outUnitFood = $this->permission(BookingTypeEnum::OUT_UNIT_FOOD_BOOKING);
+        $inUnitFood = $this->permission(BookingTypeEnum::IN_UNIT_FOOD_BOOKING);
         $transportation = $this->permission(BookingTypeEnum::TRANSPORTATION_BOOKING);
         $removableMedia = $this->permission(BookingTypeEnum::REMOVABLE_MEDIA_BOOKING);
 
-        // Someone who holds car, out-unit food, transportation and a common permission, but is in no file.
+        // Someone who holds car, in-unit food, transportation and a common permission, but is in no file.
         $absent = User::factory()->create(['personal_number' => '7000999', 'personal_id' => '300000999', 'unit_id' => UnitEnum::H->value]);
         $absent->assignRole(RoleEnum::USER->value);
-        $absent->givePermissionTo([$car, $outUnitFood, $transportation, $removableMedia]);
+        $absent->givePermissionTo([$car, $inUnitFood, $transportation, $removableMedia]);
         $absent->forceFill(['is_exported_role' => true])->save();
 
         $this->putXlsx('car_booking_users.xlsx', [
@@ -220,20 +235,20 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         // The car file is now the full list of CAR_BOOKING - nothing else was touched.
         $absent->refresh();
         $this->assertFalse($absent->hasDirectPermission($car));
-        $this->assertTrue($absent->hasDirectPermission($outUnitFood));
+        $this->assertTrue($absent->hasDirectPermission($inUnitFood));
         $this->assertTrue($absent->hasDirectPermission($transportation));
         $this->assertTrue($absent->hasDirectPermission($removableMedia));
         $this->assertFalse((bool) $absent->is_exported_role);
         $this->assertTrue(User::where('personal_number', '7716506')->firstOrFail()->hasDirectPermission($car));
 
-        // The out-unit food file takes only out-unit food: transportation now belongs to users.xlsx.
-        $this->putXlsx('out_unit_food_booking.xlsx', [
-            [99808781, 300000338, 'חט"ל 99', 'לירז', 'עזרא', 'משקים ומטה', 'ע"ץ', 528707372, 'עובד צה"ל'],
-        ], self::OUT_UNIT_FOOD_HEADERS);
-        $this->artisan('importOutUnitFoodBooking:xlsx')->assertSuccessful();
+        // The in-unit food file takes only in-unit food: users.xlsx no longer owns it, transportation stays users.xlsx's.
+        $this->putXlsx('in_unit_food_booking.xlsx', [
+            [99808781, 300000338, 'חט"ל 99', 'לירז', 'עזרא', 'משקים ומטה', 2, 'ע"ץ', 528707372, 'עובד צה"ל'],
+        ], self::IN_UNIT_FOOD_HEADERS);
+        $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
 
         $absent->refresh();
-        $this->assertFalse($absent->hasDirectPermission($outUnitFood));
+        $this->assertFalse($absent->hasDirectPermission($inUnitFood));
         $this->assertTrue($absent->hasDirectPermission($transportation));
         $this->assertFalse(User::where('personal_number', '99808781')->firstOrFail()->hasDirectPermission($transportation));
 
@@ -247,6 +262,60 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->assertFalse($absent->hasDirectPermission($transportation));
         $this->assertTrue($absent->hasDirectPermission($removableMedia));
         $this->assertTrue(User::where('personal_number', '99808781')->firstOrFail()->hasDirectPermission($transportation));
+    }
+
+    public function test_the_in_unit_food_file_makes_its_people_control_officers_of_their_department(): void
+    {
+        // Someone who is a רמ"ד תו"ב today but is not in the file.
+        $absent = User::factory()->create(['personal_number' => '7000999', 'personal_id' => '300000999', 'unit_id' => UnitEnum::H->value]);
+        $absent->assignRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value);
+        $absent->givePermissionTo('out_unit_food_control_officer_10');
+
+        // An admin who is in the file keeps their role and gains the two control officer roles.
+        $admin = User::factory()->create(['personal_number' => '7000222', 'personal_id' => '300000445', 'unit_id' => UnitEnum::H->value]);
+        $admin->assignRole(RoleEnum::ADMIN->value);
+
+        $this->putXlsx('in_unit_food_booking.xlsx', [
+            [9810989, 312491517, 'חט"ל 99', 'שיר', 'ביטר מזרחי', 'אדר"ת', 6, null, 507832388, 'עובד צה"ל'],
+            [5743890, 203440292, 'חט"ל 99', 'נופר', 'מלכא', 'לי"ד', 5, null, 523622175, 'קבע'],
+            [7000222, 300000445, 'חט"ל 99', 'מנהל', 'קיים', 'תקיפה ואש', 3, null, 521111111, 'קבע'],
+            // No known department (neither the id nor the name): skipped, and so not kept.
+            [7000333, 300000551, 'חט"ל 99', 'בלי', 'מחלקה', 'לא קיימת', 99, null, 522222222, 'קבע'],
+        ], self::IN_UNIT_FOOD_HEADERS);
+
+        $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
+
+        $shir = User::where('personal_number', '9810989')->firstOrFail();
+        $this->assertSame(DepartmentEnum::ADERET->value, (int) $shir->department_id);
+        $this->assertTrue($shir->hasRole(RoleEnum::TRANSPORTATION_CONTROL_OFFICER->toSpatieRoleName()));
+        $this->assertTrue($shir->hasRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->toSpatieRoleName()));
+        $this->assertTrue($shir->hasRole(RoleEnum::USER->toSpatieRoleName()));
+        foreach ([...$this->controlOfficerPermissionNames(), $this->permission(BookingTypeEnum::IN_UNIT_FOOD_BOOKING)] as $name) {
+            $this->assertTrue($shir->hasDirectPermission($name), $name);
+        }
+
+        $this->assertSame(DepartmentEnum::LID->value, (int) User::where('personal_number', '5743890')->value('department_id'));
+
+        $admin->refresh();
+        $this->assertTrue($admin->hasRole(RoleEnum::ADMIN->toSpatieRoleName()));
+        $this->assertTrue($admin->hasRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->toSpatieRoleName()));
+        $this->assertSame(DepartmentEnum::STRIKE_AND_FIRE->value, (int) $admin->department_id);
+
+        $this->assertSame(0, User::where('personal_number', '7000333')->count());
+
+        // Only the people in the file keep the roles.
+        $absent->refresh();
+        $this->assertFalse($absent->hasRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->toSpatieRoleName()));
+        $this->assertFalse($absent->hasDirectPermission('out_unit_food_control_officer_10'));
+
+        // The older layout without מזהה מחלקה: the department comes from its name under דרגה.
+        $this->putXlsx('in_unit_food_booking.xlsx', [
+            [9810989, 312491517, 'חט"ל 99', 'שיר', 'ביטר מזרחי', 'לי"ד', null, 507832388, 'עובד צה"ל'],
+        ], self::IN_UNIT_FOOD_HEADERS_WITHOUT_ID);
+
+        $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
+        $this->assertSame(DepartmentEnum::LID->value, (int) $shir->fresh()->department_id);
+        $this->assertFalse($admin->fresh()->hasRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->toSpatieRoleName()));
     }
 
     public function test_existing_people_only_have_empty_fields_filled_and_a_second_run_changes_nothing(): void
