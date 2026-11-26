@@ -85,7 +85,7 @@ class BookingResource extends JsonResource
         // Whose turn it is follows the position: a booking on hold stays with the stage it was put on hold from.
         $actions = app(Workflow::class)->availableActions(
             $this->resource->positionStatus(),
-            $user->workflowPermissionNames(),
+            $user->workflowPermissionNamesFor($this->resource),
             $bookingTypeId,
             $this->resource->holdStatus(),
         );

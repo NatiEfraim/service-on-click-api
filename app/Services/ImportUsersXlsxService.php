@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -28,6 +30,9 @@ use Spatie\Permission\PermissionRegistrar;
  * stays in import-xlsx when it failed. A file whose exact bytes already sit in loaded-xlsx under its own name (or a dated
  * copy of it) was imported before: the run says so and touches nothing (--force imports it anyway; a renewed list with
  * the same name has different bytes and imports normally). --dry-run rolls everything back.
+ * A file can also own ROLES ($fileRoles: in_unit_food_booking.xlsx owns the two רמ"ד תו"ב roles): everyone in it gets each role
+ * with its own permission, everyone else loses them. With $withDepartment every row must name a shared department
+ * (מזהה מחלקה, else its name under דרגה); it becomes the person's department and travels to the mobile app in the users file.
  */
 class ImportUsersXlsxService
 {
@@ -62,6 +67,12 @@ class ImportUsersXlsxService
         'מספר נייד' => 'phone',
     ];
 
+    /** Read when present, never required: the department of the רמ"ד תו"ב file (its id, and its name - the column is titled דרגה there). */
+    private const OPTIONAL_HEADERS = [
+        'מזהה מחלקה' => 'department_id',
+        'דרגה' => 'department_name',
+    ];
+
     /** @var array<string, int> */
     private array $counts = [];
 
@@ -71,14 +82,21 @@ class ImportUsersXlsxService
     /** @var array<int, true> ids of the users the file holds: everyone else loses the file's own permissions */
     private array $userIdsInFile = [];
 
+    /** @var array<int, RoleEnum> the roles this file owns */
+    private array $fileRoles = [];
+
+    private bool $withDepartment = false;
+
     /**
      * Imports one file and makes it the full list of its own booking types; throws when it could not be imported
      * (nothing is saved and the file stays in import-xlsx).
      * @param array<int, BookingTypeEnum> $bookingTypes the file's own types
      * @param bool $force import even when the exact same file already sits in loaded-xlsx
+     * @param array<int, RoleEnum> $fileRoles roles only the people in the file keep (with their own permission)
+     * @param bool $withDepartment every row names the person's department
      * @return array{summary: string, messages: array<int, string>}
      */
-    public function importFile(string $fileName, array $bookingTypes, bool $dryRun = false, bool $force = false): array
+    public function importFile(string $fileName, array $bookingTypes, bool $dryRun = false, bool $force = false, array $fileRoles = [], bool $withDepartment = false): array
     {
         // The four commands share the users table; only one import runs at a time.
         $lock = Cache::lock('import-users-xlsx', 600);
@@ -87,9 +105,11 @@ class ImportUsersXlsxService
             throw new \RuntimeException('Another users xlsx import is running; try again when it is done.');
         }
 
-        $this->counts = ['rows' => 0, 'created' => 0, 'updated' => 0, 'granted' => 0, 'unchanged' => 0, 'skipped_rows' => 0, 'revoked' => 0];
+        $this->counts = ['rows' => 0, 'created' => 0, 'updated' => 0, 'granted' => 0, 'unchanged' => 0, 'skipped_rows' => 0, 'revoked' => 0, 'departments_set' => 0];
         $this->messages = [];
         $this->userIdsInFile = [];
+        $this->fileRoles = $fileRoles;
+        $this->withDepartment = $withDepartment;
 
         try {
             $storage = app(StorageService::class);
@@ -112,8 +132,12 @@ class ImportUsersXlsxService
                 return ['summary' => $summary, 'messages' => []];
             }
 
-            $filePermissions = $this->filePermissions($bookingTypes, $fileName);
+            $filePermissions = $this->filePermissions($bookingTypes, $fileName)->merge($this->rolePermissions($fileName));
             $permissions = $filePermissions->merge($this->commonPermissions($filePermissions));
+
+            if ($withDepartment) {
+                $this->assertSharedDepartmentsExist($fileName);
+            }
 
             DB::beginTransaction();
 
@@ -125,8 +149,9 @@ class ImportUsersXlsxService
                     throw new \RuntimeException("{$fileName}: no valid person in the file - nothing was imported and nothing was revoked.");
                 }
 
-                // Only the people in this file keep its own permissions (the common ones are never touched).
+                // Only the people in this file keep its own permissions and roles (the common ones are never touched).
                 $this->revokeMissing($filePermissions);
+                $this->revokeMissingRoles();
 
                 $dryRun ? DB::rollBack() : DB::commit();
             } catch (\Throwable $e) {
@@ -146,7 +171,8 @@ class ImportUsersXlsxService
             . "{$fileName}: {$this->counts['rows']} rows, {$this->counts['created']} people created, "
             . "{$this->counts['updated']} had empty details filled, {$this->counts['granted']} given new grants, "
             . "{$this->counts['unchanged']} already complete, {$this->counts['skipped_rows']} rows skipped, "
-            . "{$this->counts['revoked']} revoked.";
+            . "{$this->counts['revoked']} revoked"
+            . ($withDepartment ? ", {$this->counts['departments_set']} departments set." : '.');
 
         Log::info('ImportUsersXlsxService: ' . $summary);
 
@@ -211,6 +237,47 @@ class ImportUsersXlsxService
         }
 
         return $permissions;
+    }
+
+    /**
+     * The permission of each role the file owns ("{role}_{its booking type}", e.g. out_unit_food_control_officer_10): all must
+     * exist, like the file's user_{id} ones.
+     * @return Collection<string, Permission> by permission name
+     */
+    private function rolePermissions(string $fileName): Collection
+    {
+        $names = [];
+
+        foreach ($this->fileRoles as $role) {
+            $bookingType = $role->controlOfficerBookingType();
+            $name = $bookingType === null ? null : $role->toPermissionEnum()->keyForBooking($bookingType);
+
+            if ($name === null) {
+                throw new \RuntimeException("{$fileName}: the role {$role->name} has no booking type of its own to grant.");
+            }
+
+            $names[] = $name;
+        }
+
+        $permissions = $this->permissionsByName($names);
+        $missing = array_diff($names, $permissions->keys()->all());
+
+        if ($missing !== []) {
+            throw new \RuntimeException("{$fileName}: the permission(s) " . implode(', ', $missing)
+                . ' do not exist. Run RoleAndPermissionSeeder first; nothing is created here.');
+        }
+
+        return $permissions;
+    }
+
+    /** The department rows are pinned by SharedDepartmentSeeder; without them no row could be given its department. */
+    private function assertSharedDepartmentsExist(string $fileName): void
+    {
+        $sharedIds = array_map(fn (DepartmentEnum $department): int => $department->value, DepartmentEnum::cases());
+
+        if (Department::query()->whereIn('id', $sharedIds)->count() !== count($sharedIds)) {
+            throw new \RuntimeException("{$fileName}: the departments are missing. Run SharedDepartmentSeeder (ProdSeeder) first.");
+        }
     }
 
     /**
@@ -329,7 +396,7 @@ class ImportUsersXlsxService
         $columns = [];
 
         foreach ($headerCells as $index => $title) {
-            $field = self::HEADERS[trim((string) $title)] ?? null;
+            $field = self::HEADERS[trim((string) $title)] ?? self::OPTIONAL_HEADERS[trim((string) $title)] ?? null;
 
             if ($field !== null && !isset($columns[$field])) {
                 $columns[$field] = $index;
@@ -342,6 +409,10 @@ class ImportUsersXlsxService
             throw new \RuntimeException("{$fileName}: the column(s) \""
                 . implode('", "', array_keys(array_intersect(self::HEADERS, $missing)))
                 . '" are missing from the header row.');
+        }
+
+        if ($this->withDepartment && !isset($columns['department_id']) && !isset($columns['department_name'])) {
+            throw new \RuntimeException("{$fileName}: the column \"מזהה מחלקה\" is missing from the header row.");
         }
 
         return $columns;
@@ -369,6 +440,15 @@ class ImportUsersXlsxService
             $this->skipRow($fileName, $rowNumber, $personalNumber === null
                 ? 'the personal number "' . $this->rawText($cells, $columns, 'personal_number') . '" is not 5-9 digits'
                 : 'the ID number "' . $this->rawText($cells, $columns, 'personal_id') . '" fails the check digit');
+
+            return;
+        }
+
+        $department = $this->withDepartment ? $this->departmentOf($cells, $columns) : null;
+
+        if ($this->withDepartment && $department === null) {
+            $this->skipRow($fileName, $rowNumber, 'no known department: "מזהה מחלקה" is "' . $this->rawText($cells, $columns, 'department_id')
+                . '" and "דרגה" is "' . $this->rawText($cells, $columns, 'department_name') . '"');
 
             return;
         }
@@ -424,21 +504,50 @@ class ImportUsersXlsxService
             }
         }
 
-        $this->grant($user, $permissions);
+        $departmentChanged = false;
+
+        if ($department !== null && (int) $user->department_id !== $department->value) {
+            $user->forceFill(['department_id' => $department->value])->save();
+            $this->counts['departments_set']++;
+            $departmentChanged = true;
+        }
+
+        $this->grant($user, $permissions, $departmentChanged);
         $this->userIdsInFile[$user->id] = true;
+    }
+
+    /** The row's department: "מזהה מחלקה" (a shared id) first, else the department name (the column titled דרגה). @param array<int, mixed> $cells @param array<string, int> $columns */
+    private function departmentOf(array $cells, array $columns): ?DepartmentEnum
+    {
+        $id = $this->rawText($cells, $columns, 'department_id');
+
+        if (is_numeric($id) && ($department = DepartmentEnum::tryFrom((int) $id)) !== null) {
+            return $department;
+        }
+
+        return DepartmentEnum::fromName($this->rawText($cells, $columns, 'department_name'));
     }
 
     /**
      * The plain user role only for a person with no role at all - someone who is already an admin or approver keeps
-     * their one role and only gains the permissions. @param Collection<string, Permission> $permissions
+     * their one role and only gains the permissions. The roles the file owns are added on top.
+     * @param Collection<string, Permission> $permissions
+     * @param bool $departmentChanged the department was just set, so the users file must carry it
      */
-    private function grant(User $user, Collection $permissions): void
+    private function grant(User $user, Collection $permissions, bool $departmentChanged = false): void
     {
-        $changed = false;
+        $changed = $departmentChanged;
 
         if (!$user->roles()->exists()) {
             $user->assignRole(RoleEnum::USER->value);
             $changed = true;
+        }
+
+        foreach ($this->fileRoles as $role) {
+            if (!$user->hasRole($role->toSpatieRoleName())) {
+                $user->assignRole($role->value);
+                $changed = true;
+            }
         }
 
         $missing = $permissions->diffKeys($user->getDirectPermissions()->keyBy('name'));
@@ -479,6 +588,24 @@ class ImportUsersXlsxService
         }
     }
 
+    /** The roles this file owns are taken from everyone the file does not hold (their permissions went in revokeMissing). */
+    private function revokeMissingRoles(): void
+    {
+        foreach ($this->fileRoles as $role) {
+            $users = User::query()
+                ->whereHas('roles', fn ($query) => $query->where('name', $role->toSpatieRoleName()))
+                ->whereNotIn('id', array_keys($this->userIdsInFile))
+                ->get();
+
+            foreach ($users as $user) {
+                $user->removeRole($role->toSpatieRoleName());
+                $user->markRolesChanged();
+                $this->counts['revoked']++;
+                $this->warn("revoked the role {$role->toSpatieRoleName()} from user #{$user->id} ({$user->personal_number})");
+            }
+        }
+    }
+
     private function skipRow(string $fileName, int $rowNumber, string $reason): void
     {
         $this->warn("{$fileName} row {$rowNumber} skipped: {$reason}.");
@@ -495,6 +622,11 @@ class ImportUsersXlsxService
     /** @param array<int, mixed> $cells @param array<string, int> $columns */
     private function rawText(array $cells, array $columns, string $field): string
     {
+        // An optional column (מזהה מחלקה, דרגה) may be missing from the file.
+        if (!isset($columns[$field])) {
+            return '';
+        }
+
         return trim((string) ($cells[$columns[$field]] ?? ''));
     }
 

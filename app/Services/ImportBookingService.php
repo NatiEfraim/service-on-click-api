@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Domain\Sync\StatusConflictResolver;
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\JsonModelTypeEnum;
 use App\Enums\StatusBookingEnum;
@@ -15,6 +16,7 @@ use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\BookingValue;
 use App\Models\Comment;
+use App\Models\Department;
 use App\Models\File;
 use App\Models\FormField;
 use App\Models\Image;
@@ -32,6 +34,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Saves exported booking files, matching by serial number so a re-read changes nothing.
  * A record without booking_type_id only brings the new status, DATE/TIME values and comments.
+ * "בחירת רמ"ד תו"ב" (fields 106/107): the booking keeps the department of the chosen option (bookings.department_id). The
+ * record's own department_id (DepartmentEnum, shared ids) backs it up: when the option id is unknown here, the option of that
+ * department in the same field is used, so the choice is saved by its department.
  */
 class ImportBookingService
 {
@@ -47,6 +52,12 @@ class ImportBookingService
 
     /** @var array<string, int> "<form field id>|<option name>" => option id */
     private array $customOptionIds = [];
+
+    /** @var array<string, int> "<form field id>|<department id>" => option id of the "בחירת רמ"ד תו"ב" selects */
+    private array $handlerOptionIds = [];
+
+    /** @var ?array<int, true> the shared department ids that exist here (SharedDepartmentSeeder) */
+    private ?array $knownDepartmentIds = null;
 
     public function __construct(
         private readonly StorageService $storageService,
@@ -256,7 +267,20 @@ class ImportBookingService
         $updatedAt = $this->timeFromUnix($bookingData['updated_at'] ?? null) ?? $createdAt ?? now();
         $createdAt ??= $updatedAt;
 
-        [$values, $valuesSkipped] = $this->mapValues($bookingData['booking_values'] ?? null, $bookingTypeId, $serialNumber, $formFields, $optionFields);
+        $recordDepartmentId = is_numeric($bookingData['department_id'] ?? null)
+            ? DepartmentEnum::tryFrom((int) $bookingData['department_id'])?->value
+            : null;
+
+        // Only a department this database has (bookings.department_id is a foreign key).
+        $this->knownDepartmentIds ??= array_fill_keys(Department::query()->pluck('id')->map(fn ($id): int => (int) $id)->all(), true);
+
+        if ($recordDepartmentId !== null && !isset($this->knownDepartmentIds[$recordDepartmentId])) {
+            $recordDepartmentId = null;
+        }
+
+        [$values, $valuesSkipped] = $this->mapValues($bookingData['booking_values'] ?? null, $bookingTypeId, $serialNumber, $formFields, $optionFields, $recordDepartmentId);
+
+        $departmentId = $this->departmentOfValues($values, $optionFields, $serialNumber, $recordDepartmentId);
 
         $unitId = $booking ? (int) $booking->unit_id : $this->unitIdOfNewBooking($bookingTypeId, $values, $formFields);
 
@@ -283,6 +307,7 @@ class ImportBookingService
             'booking_type_id' => $bookingTypeId,
             'owner_personal_id' => $ownerPersonalId,
             'unit_id' => $unitId,
+            'department_id' => $departmentId,
             'status_id' => (int) $bookingData['status_id'],
             'created_at' => $createdAt,
             'updated_at' => $updatedAt,
@@ -328,11 +353,36 @@ class ImportBookingService
     }
 
     /**
+     * The department of the option chosen in "בחירת רמ"ד תו"ב", else the record's own department_id. When both are there and
+     * differ, the chosen option wins (it is what the requester picked) and the mismatch is logged.
+     * @param array<int, array> $values @param array<int, OptionField> $optionFields
+     */
+    private function departmentOfValues(array $values, array $optionFields, int $serialNumber, ?int $recordDepartmentId): ?int
+    {
+        foreach ($values as $value) {
+            $optionDepartmentId = $value['option_field_id'] === null ? null : ($optionFields[$value['option_field_id']]->department_id ?? null);
+
+            if ($optionDepartmentId === null) {
+                continue;
+            }
+
+            if ($recordDepartmentId !== null && $recordDepartmentId !== (int) $optionDepartmentId) {
+                Log::warning("ImportBookingService: booking {$serialNumber}: department_id {$recordDepartmentId} differs from the chosen option's department {$optionDepartmentId}; the option's is kept.");
+            }
+
+            return (int) $optionDepartmentId;
+        }
+
+        return $recordDepartmentId;
+    }
+
+    /**
      * Maps export nodes to booking_values leaves: one row per selected option without a selected child, per value, or per plain choice;
-     * category nodes get no row and nodes outside the booking type are skipped.
+     * category nodes get no row and nodes outside the booking type are skipped. A "בחירת רמ"ד תו"ב" option unknown here is
+     * resolved by $departmentId to the option of that department in the same field.
      * @return array{0: array<int, array>, 1: int} rows and skipped count
      */
-    private function mapValues(mixed $nodes, int $bookingTypeId, int $serialNumber, array $formFields, array $optionFields): array
+    private function mapValues(mixed $nodes, int $bookingTypeId, int $serialNumber, array $formFields, array $optionFields, ?int $departmentId = null): array
     {
         $nodes = $this->listOf($nodes);
         $categoryFieldIds = [];
@@ -398,6 +448,11 @@ class ImportBookingService
                     // An option with a selected child is not saved; the web finds it through the child.
                     if (isset($parentOptionIds[$optionId])) {
                         continue;
+                    }
+
+                    // "בחירת רמ"ד תו"ב": an option id unknown here is matched by the record's department in the same field.
+                    if (!isset($optionFields[$optionId]) && $departmentId !== null && isset($this->handlerOptionIds["{$fieldId}|{$departmentId}"])) {
+                        $optionId = $this->handlerOptionIds["{$fieldId}|{$departmentId}"];
                     }
 
                     $optionField = $optionFields[$optionId] ?? null;
@@ -472,7 +527,15 @@ class ImportBookingService
         $this->customFieldIds = [];
         $this->customOptionIds = [];
 
-        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'form_field_id'])->keyBy('id');
+        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'form_field_id', 'department_id'])->keyBy('id');
+
+        // The "בחירת רמ"ד תו"ב" options (the only ones with a department), for the by-department fallback of mapValues.
+        $this->handlerOptionIds = [];
+
+        foreach (OptionField::whereNotNull('department_id')->get(['id', 'form_field_id', 'department_id']) as $handlerOption) {
+            $this->handlerOptionIds[$handlerOption->form_field_id . '|' . $handlerOption->department_id] = (int) $handlerOption->id;
+            $optionFields->put($handlerOption->id, $handlerOption);
+        }
         $formFieldIds = array_merge($formFieldIds, $optionFields->pluck('form_field_id')->all());
 
         $formFields = FormField::whereIn('id', array_values(array_unique(array_filter($formFieldIds))))
@@ -550,6 +613,7 @@ class ImportBookingService
                 'serial_number' => $row['serial_number'],
                 'unit_id' => $row['unit_id'],
                 'booking_type_id' => $row['booking_type_id'],
+                'department_id' => $row['department_id'],
                 'user_id' => $userIds[$row['owner_personal_id']],
                 'status_id' => $row['status_id'],
                 'ext_status_id' => $row['status_id'],
@@ -564,6 +628,11 @@ class ImportBookingService
             ])->save();
         } else {
             $statusChanged = $this->updateStatus($booking, $row['status_id'], $row['updated_at']);
+
+            // Older bookings were saved before the department travelled: fill it once, never overwrite it.
+            if ($booking->department_id === null && $row['department_id'] !== null) {
+                $this->saveWithoutTouchingTimestamps($booking, ['department_id' => $row['department_id']]);
+            }
         }
 
         $valuesWritten = $this->saveValues($booking, $row['values'], $isNew, $row['updated_at']);

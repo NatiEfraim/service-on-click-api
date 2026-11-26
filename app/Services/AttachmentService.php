@@ -172,9 +172,9 @@ class AttachmentService
     /** Streams one attachment the user may see; 404 for every miss including unauthorized bookings (one error for all). @throws DomainError */
     public function open(AccessScope $scope, int $serial, string $kind, int $id): StreamedResponse
     {
-        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'status_id', 'parked_status_id']);
+        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id']);
 
-        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value)) {
+        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
             throw new DomainError('לא נמצא', 404);
         }
 

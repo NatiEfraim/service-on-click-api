@@ -81,9 +81,10 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => null])->assertOk();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
 
-        $org = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->json('data.0.departments');
-        $this->assertSame('חינוך', $org[0]['name']);
-        $this->assertSame(0, $org[0]['users']);
+        // Unit H also holds the six shared רמ"ד תו"ב departments (SharedDepartmentSeeder): find this one by its id.
+        $org = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->json('data.0.departments'))->firstWhere('id', $id);
+        $this->assertSame('חינוך', $org['name']);
+        $this->assertSame(0, $org['users']);
     }
 
     //----------------------------- People and departments --------------------//

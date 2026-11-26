@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
@@ -146,7 +147,8 @@ class UsersExportService
     /**
      * Builds the user rows for the file: waiting people (is_exported_role=0) who have an ID number, a role and are not deleted. Super admin gets all booking types.
      * @param array<int, ?string> $waiting filled: user id => updated_at
-     * @return array<int, array{personal_id: string, phone: ?string, unit_id: ?int, booking_type_roles: array<int, array{role_id: int, booking_type_ids: array<int, int>}>, created_at: string, updated_at: string}>
+     * department_id travels only for the departments shared with the mobile app (DepartmentEnum), else null.
+     * @return array<int, array{personal_id: string, phone: ?string, unit_id: ?int, booking_type_roles: array<int, array{role_id: int, booking_type_ids: array<int, int>}>, department_id: ?int, created_at: string, updated_at: string}>
      */
     public function payload(array &$waiting = []): array
     {
@@ -217,6 +219,7 @@ class UsersExportService
                 'phone' => $phone === '' ? null : $phone,
                 'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
                 'booking_type_roles' => $bookingTypeRoles,
+                'department_id' => $user->department_id === null ? null : DepartmentEnum::tryFrom((int) $user->department_id)?->value,
                 'created_at' => (string) ($user->created_at?->getTimestamp() ?? 0),
                 'updated_at' => (string) ($user->updated_at?->getTimestamp() ?? 0),
             ];

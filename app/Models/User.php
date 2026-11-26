@@ -171,6 +171,60 @@ class User extends Authenticatable
         return app(PermissionRules::class)->onlyValid($this->getAllPermissions()->pluck('name'));
     }
 
+    /**
+     * A רמ"ד תו"ב of this booking type and nothing above it there (vice approver, approver, admin, super admin): they see and
+     * answer only the bookings of their own department (and the older ones that have none).
+     */
+    public function isDepartmentScopedControlOfficer(int $bookingTypeId): bool
+    {
+        $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
+
+        if ($controlOfficerRole === null || $this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return false;
+        }
+
+        $names = $this->validPermissionNames();
+
+        if (!in_array($controlOfficerRole->toPermissionEnum()->keyForId($bookingTypeId), $names, true)) {
+            return false;
+        }
+
+        foreach ([PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
+            if (in_array($higherPermission->keyForId($bookingTypeId), $names, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The permission names to check against one booking: on another department's booking a department-scoped רמ"ד תו"ב
+     * loses the control officer permission of its type, so the Workflow offers them nothing there.
+     * @param array<int, string> $permissionNames
+     * @return array<int, string>
+     */
+    public function permissionNamesForBooking(array $permissionNames, Booking $booking): array
+    {
+        if ($booking->isInDepartmentOf($this)) {
+            return $permissionNames;
+        }
+
+        $bookingTypeId = (int) $booking->booking_type_id;
+        $controlOfficerNames = array_filter(array_map(
+            fn (RoleEnum $role): ?string => $role->toPermissionEnum()->keyForId($bookingTypeId),
+            RoleEnum::controlOfficerRoles()
+        ));
+
+        return array_values(array_diff($permissionNames, $controlOfficerNames));
+    }
+
+    /** workflowPermissionNames() narrowed to one booking (see permissionNamesForBooking). @return array<int, string> */
+    public function workflowPermissionNamesFor(Booking $booking): array
+    {
+        return $this->permissionNamesForBooking($this->workflowPermissionNames(), $booking);
+    }
+
     /** Permission names that drive Workflow checks; super admin holds none so it acts as admin for every type. Cached per instance. @return array<int, string> */
     public function workflowPermissionNames(): array
     {
