@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Models\ApplicationLog;
 use App\Models\AuditLog;
@@ -88,9 +89,11 @@ class ManagementInsightTest extends ManagementTestCase
     public function test_the_catalog_has_the_lists_of_the_dropdowns_and_each_role_sees_only_its_own_unit(): void
     {
         $super = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
-        // 18 statuses shared with the mobile app + the 5 of the clearance grant route; 9 stages of the approver chains + the route's 4.
-        $this->assertCount(23, $super['statuses']);
-        $this->assertCount(13, $super['stages']);
+        // 19 statuses shared with the mobile app (the external wait included) + the 5 of the clearance grant route
+        // + the ICT desk's in_service_desk (151); 10 stages of the approver chains (external_party included)
+        // + the clearance route's 4 + the desk's 2.
+        $this->assertCount(25, $super['statuses']);
+        $this->assertCount(16, $super['stages']);
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);
@@ -250,6 +253,57 @@ class ManagementInsightTest extends ManagementTestCase
         $this->as(self::NO_ROLE)->getJson(self::BASE . '/overview')->assertForbidden();
     }
 
+    public function test_a_control_officer_gets_their_own_types_on_the_main_screen(): void
+    {
+        // A person whose ONLY role is רמ"ד תו"ב, for each of the two control-officer types (out-unit food since the flow switch).
+        $this->createPerson('1000033', RoleEnum::TRANSPORTATION_CONTROL_OFFICER);
+        $this->createPerson('1000034', RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER);
+
+        foreach (['1000033' => 8, '1000034' => 10] as $personalNumber => $bookingTypeId) {
+            $me = $this->as((string) $personalNumber)->getJson(self::BASE . '/me')->assertOk()->json('data');
+
+            // The main screen is built from these two keys: the officer gets it, with their own type, like a vice approver.
+            $this->assertTrue($me['capabilities']['dashboard.view'], "dashboard.view of {$personalNumber}");
+            $this->assertSame([$bookingTypeId], $me['dashboard_booking_types'], "dashboard types of {$personalNumber}");
+            $this->assertTrue($me['is_handler_only'], 'still a handler: the queue stays scoped to their stage');
+
+            $this->as((string) $personalNumber)->getJson(self::BASE . '/overview')->assertOk();
+
+            // The dashboard does not open the settings of the type: a handler stays out of them.
+            $this->as((string) $personalNumber)->getJson(self::BASE . "/settings/1/{$bookingTypeId}")->assertForbidden();
+        }
+    }
+
+    public function test_an_admin_who_is_also_a_control_officer_gets_both_hats_on_the_main_screen(): void
+    {
+        // Camp commander of type 1 ONLY, and the transportation רמ"ד תו"ב - like the real מפקד מחנה the frontend reported.
+        $both = User::factory()->create(['personal_number' => '1000035', 'unit_id' => 1, 'full_name' => 'מפקד מחנה ורמ"ד']);
+        $both->assignRole('admin');
+        $both->givePermissionTo('admin_1');
+        $both->assignRole('transportation_control_officer');
+        $both->givePermissionTo('transportation_control_officer_8');
+
+        $before = $this->as('1000035')->getJson(self::BASE . '/overview')->assertOk()->json('data.by_type.8') ?? 0;
+
+        // One transport booking at the officer's stage and one past it, at the approver's.
+        $this->booking(['serial_number' => 800000201, 'booking_type_id' => 8, 'status_id' => 1]);
+        $this->booking(['serial_number' => 800000202, 'booking_type_id' => 8, 'status_id' => 15]);
+
+        $me = $this->as('1000035')->getJson(self::BASE . '/me')->assertOk()->json('data');
+
+        // The hats MERGE: the administered type AND the officer's type, not one or the other.
+        $this->assertTrue($me['is_admin']);
+        $this->assertSame([1, 8], $me['dashboard_booking_types']);
+
+        // On type 8 they are only its handler: the overview counts the new booking at the officer's stage, not the one beyond it.
+        $overview = $this->as('1000035')->getJson(self::BASE . '/overview')->assertOk()->json('data');
+        $this->assertSame($before + 1, $overview['by_type'][8] ?? 0);
+
+        // Admin of type 1: its settings open; only the רמ"ד of type 8: its settings stay closed.
+        $this->as('1000035')->getJson(self::BASE . '/settings/1/1')->assertOk();
+        $this->as('1000035')->getJson(self::BASE . '/settings/1/8')->assertForbidden();
+    }
+
     public function test_the_bottlenecks_show_where_bookings_wait_and_how_long_they_took(): void
     {
         $booking = $this->booking(['status_id' => 15, 'status_changed_at' => now()->subHours(5)]);
@@ -322,9 +376,17 @@ class ManagementInsightTest extends ManagementTestCase
 
         $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/settings/1/1')->assertOk()->assertJsonPath('data.can_edit_global', true);
 
-        // Another unit, and a handler, are refused.
+        // Another unit, and a handler, are refused. The admin too is bound to their own unit, and to the types of their admin_N permissions.
         $this->as(self::APPROVER)->getJson(self::BASE . '/settings/2/1')->assertForbidden();
         $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/settings/1/1')->assertForbidden();
+        $this->as(self::ADMIN)->getJson(self::BASE . '/settings/1/1')->assertOk();
+        $this->as(self::ADMIN)->getJson(self::BASE . '/settings/2/1')->assertForbidden();
+
+        // The infosec officer commands the ביטחון מידע system: the settings of their officer types open (view), own unit only.
+        $this->createDomainPeople();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/15')->assertOk();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/2/15')->assertForbidden();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/1')->assertForbidden();
     }
 
     //----------------------------- Blocking dates ----------------------------//

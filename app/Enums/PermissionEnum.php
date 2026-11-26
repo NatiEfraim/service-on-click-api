@@ -10,8 +10,9 @@ enum PermissionEnum: string
     case VICE_APPROVER = 'vice_approver_';
     case USER = 'user_';
 
-    // Only seeded for TRANSPORTATION_BOOKING.
+    // Control officers (רמ"ד תו"ב), each seeded only for their own booking type.
     case TRANSPORTATION_CONTROL_OFFICER = 'transportation_control_officer_';
+    case OUT_UNIT_FOOD_CONTROL_OFFICER = 'out_unit_food_control_officer_';
 
     // Domain-specific handlers: seeded only for their own booking types.
     case INFOSEC_OFFICER = 'infosec_officer_';
@@ -20,6 +21,9 @@ enum PermissionEnum: string
     // The clearance grant route (type 14): its requester role and its interview coordinator.
     case DEPARTMENT_SECURITY_OFFICER = 'department_security_officer_';
     case INTERVIEW_COORDINATOR = 'interview_coordinator_';
+
+    // The ICT service desk commander: seeded only for the ICT types (20-25), through the ICT route.
+    case ADMIN_ICT = 'admin_ict_';
 
     public function trimSuffix(): string
     {
@@ -86,10 +90,12 @@ enum PermissionEnum: string
             self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
             self::USER => RoleEnum::USER,
             self::TRANSPORTATION_CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
+            self::OUT_UNIT_FOOD_CONTROL_OFFICER => RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
             self::INFOSEC_OFFICER => RoleEnum::INFOSEC_OFFICER,
             self::ICT_HANDLER => RoleEnum::ICT_HANDLER,
             self::DEPARTMENT_SECURITY_OFFICER => RoleEnum::DEPARTMENT_SECURITY_OFFICER,
             self::INTERVIEW_COORDINATOR => RoleEnum::INTERVIEW_COORDINATOR,
+            self::ADMIN_ICT => RoleEnum::ADMIN_ICT,
         };
     }
 

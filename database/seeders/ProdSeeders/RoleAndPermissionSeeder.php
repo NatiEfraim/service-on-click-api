@@ -25,14 +25,17 @@ class RoleAndPermissionSeeder extends Seeder
         RoleEnum::VICE_APPROVER,
         // Everyone else: sees only their own bookings.
         RoleEnum::USER,
-        // Linked to the transportation booking type only (BookingTypeHasRoleSeeder): the first stage of its route.
+        // Control officers (רמ"ד תו"ב), each linked to one booking type (BookingTypeHasRoleSeeder): the first stage of its route.
         RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
-        // Domain-specific handlers for infosec and ICT types.
+        RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
+        // Domain-specific handlers for infosec and ICT types (web-only ids, 101+).
         RoleEnum::INFOSEC_OFFICER,
         RoleEnum::ICT_HANDLER,
         // The clearance grant route (type 14): its requester and its interview coordinator.
         RoleEnum::DEPARTMENT_SECURITY_OFFICER,
         RoleEnum::INTERVIEW_COORDINATOR,
+        // The ICT service desk commander (types 20-25 only, through the ICT route).
+        RoleEnum::ADMIN_ICT,
     ];
 
     public function run(): void
@@ -112,7 +115,7 @@ class RoleAndPermissionSeeder extends Seeder
                         'guard_name' => self::GUARD_NAME,
                     ],
                     [
-                        'display_name' => $roleEnum->getPermissionDisplayName() . ' ' . $bookingType->display_name,
+                        'display_name' => $this->roleLabelForType($roleEnum, (int) $bookingType->id) . ' ' . $bookingType->display_name,
                     ]
                 );
             }
@@ -124,5 +127,15 @@ class RoleAndPermissionSeeder extends Seeder
                 $permission->delete();
             }
         }
+    }
+
+    /** The vice approver of an ICT type is the service desk representative (נציג מוקד); every other pair keeps the role's name. */
+    private function roleLabelForType(RoleEnum $roleEnum, int $bookingTypeId): string
+    {
+        if ($roleEnum === RoleEnum::VICE_APPROVER && in_array($bookingTypeId, \App\Domain\Workflow\Routes\IctServiceDeskRoute::bookingTypeIds(), true)) {
+            return 'נציג מוקד';
+        }
+
+        return $roleEnum->getPermissionDisplayName();
     }
 }

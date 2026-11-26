@@ -60,17 +60,8 @@ class BookingTypeHasRoleSeeder extends Seeder
         RoleEnum::INFOSEC_OFFICER->value,
     ];
 
-    /** ICT types: USER submits, ICT_HANDLER handles. No generic ADMIN/APPROVER/VICE_APPROVER. @var array<int> */
-    private array $ictRoleIds = [
-        RoleEnum::USER->value,
-        RoleEnum::ICT_HANDLER->value,
-    ];
-
     /** Infosec booking type ids (resolved once and cached). @var array<int>|null */
     private ?array $infosecIds = null;
-
-    /** ICT booking type ids (resolved once and cached). @var array<int>|null */
-    private ?array $ictIds = null;
 
     /** @return array<int> Every role the booking type has. */
     private function roleIdsByBookingType(int $bookingTypeId): array
@@ -89,10 +80,6 @@ class BookingTypeHasRoleSeeder extends Seeder
 
         if (in_array($bookingTypeId, $this->getInfosecIds(), true)) {
             return $this->infosecRoleIds;
-        }
-
-        if (in_array($bookingTypeId, $this->getIctIds(), true)) {
-            return $this->ictRoleIds;
         }
 
         return [
@@ -115,31 +102,12 @@ class BookingTypeHasRoleSeeder extends Seeder
         return $this->infosecIds;
     }
 
-    /** @return array<int> */
-    private function getIctIds(): array
-    {
-        if ($this->ictIds === null) {
-            $this->ictIds = array_filter([
-                BookingTypeEnum::SOFTWARE_INSTALL_BOOKING->getBookingTypeId(),
-                BookingTypeEnum::PRINTER_INSTALL_BOOKING->getBookingTypeId(),
-                BookingTypeEnum::EMAIL_FAULT_BOOKING->getBookingTypeId(),
-                BookingTypeEnum::USER_RENAME_BOOKING->getBookingTypeId(),
-                BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId(),
-                BookingTypeEnum::USER_MOVE_BOOKING->getBookingTypeId(),
-            ]);
-        }
-
-        return $this->ictIds;
-    }
-
     /** @return array<int> Roles on top of $commonRoleIds, only for specific booking types. */
     private function extraRoleIdsByBookingType(int $bookingTypeId): array
     {
-        return match ($bookingTypeId) {
-            // Its route starts at the control officer: Workflow::hasControlOfficerStage reads this link.
-            BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId() => [RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value],
+        // A type whose route starts at a control officer (transportation 6, in-unit food 7): Workflow::hasControlOfficerStage reads this link.
+        $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
 
-            default => [],
-        };
+        return $controlOfficerRole === null ? [] : [$controlOfficerRole->value];
     }
 }

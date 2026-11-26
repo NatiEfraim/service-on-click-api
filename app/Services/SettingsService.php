@@ -90,6 +90,10 @@ class SettingsService
                 'col_span' => (int) ($field->col_span ?? 1),
                 'lookup_source' => $field->lookup_source,
                 'autofill_key' => $field->autofill_key,
+                'hint' => $field->hint,
+                'help_url' => $field->help_url,
+                'autofill_locked' => (bool) ($field->autofill_locked ?? true),
+                'depends_on' => $field->depends_on,
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
                 // Custom fields only (not the mobile app's) can change type or be removed.
@@ -186,7 +190,7 @@ class SettingsService
     /** Unit members holding a managing permission on the type (or a role of the type's own route), with their roles on it. @return array<int, array<string, mixed>> */
     private function managers(int $unitId, int $bookingTypeId): array
     {
-        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER];
+        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];
 
         foreach (app(Workflow::class)->routeFor($bookingTypeId)?->roles() ?? [] as $role) {
             $prefixes[] = $role->toPermissionEnum();
