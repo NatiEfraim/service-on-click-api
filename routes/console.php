@@ -14,8 +14,10 @@ Schedule::command(AdvanceWorkflowCommand::class)
     ->onOneServer()
     ->withoutOverlapping(10);
 
-// Digital hatch. Every command below does nothing while HATCH_ENABLED=false, and a queue worker must be running:
-// the r2b sends only queue a job, and the b2r import queues its chunk jobs.
+<<<<<<<<< Temporary merge branch 1
+=========
+
+>>>>>>>>> Temporary merge branch 2
 
 // r2b: the users file (people with their roles) goes to the FTP - every 15 minutes.
 Schedule::command(ExportUsersJsonFtpCommand::class)
