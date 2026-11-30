@@ -310,10 +310,12 @@ class RequesterPortalLabTest extends ManagementTestCase
             $label = "type {$bookingTypeId} ({$meta['label']})";
             $requester = $meta['requester'];
 
-            $fields = $this->as($requester)
+            $formResponse = $this->as($requester)
                 ->getJson("/api/requester/form/{$bookingTypeId}")
-                ->assertOk()
-                ->json('data');
+                ->assertOk();
+            $fields = $formResponse->json('data');
+            // The תקשוב types take no attachments (the testers' notes, 2026-11-30): the form says so and the lab obeys.
+            $allowsFiles = (bool) $formResponse->json('allows_attachments');
 
             [$values, $optionValues, $expectations, $blockedBy] = $this->payloadFor($fields ?? [], $bookingTypeId);
 
@@ -321,7 +323,7 @@ class RequesterPortalLabTest extends ManagementTestCase
                 ->post("/api/bookings/{$bookingTypeId}", [
                     'values' => $values,
                     'option_values' => $optionValues,
-                    'files' => [$this->fakePng('תמונה מצורפת.png'), $this->fakePdf('מסמך מצורף.pdf')],
+                    'files' => $allowsFiles ? [$this->fakePng('תמונה מצורפת.png'), $this->fakePdf('מסמך מצורף.pdf')] : [],
                     'comment' => self::COMMENT,
                 ], ['Accept' => 'application/json']);
 
@@ -403,15 +405,18 @@ class RequesterPortalLabTest extends ManagementTestCase
                 $rowsReport[] = ['sent' => $values[$expect['field_id']] ?? null, 'expect' => $expect, 'row' => $row];
             }
 
-            // Both uploads are described, signed and marked available.
+            // Both uploads are described, signed and marked available - and a type that takes none has none.
             $attachments = collect($shown['attachments'] ?? []);
-            $this->assertCount(2, $attachments, "{$label}: both uploaded files are described");
-            $this->assertEqualsCanonicalizing(['file', 'image'], $attachments->pluck('kind')->all(), $label);
+            $this->assertCount($allowsFiles ? 2 : 0, $attachments, $allowsFiles ? "{$label}: both uploaded files are described" : "{$label}: a תקשוב booking never has attachments");
 
-            foreach ($attachments as $attachment) {
-                $this->assertTrue((bool) $attachment['available'], "{$label}: the upload is available");
-                $this->assertTrue((bool) $attachment['inline'], "{$label}: images and PDFs show inline");
-                $this->assertStringStartsWith('https://minio.test/signed/portal-uploads/' . $uuid . '/', (string) $attachment['url'], $label);
+            if ($allowsFiles) {
+                $this->assertEqualsCanonicalizing(['file', 'image'], $attachments->pluck('kind')->all(), $label);
+
+                foreach ($attachments as $attachment) {
+                    $this->assertTrue((bool) $attachment['available'], "{$label}: the upload is available");
+                    $this->assertTrue((bool) $attachment['inline'], "{$label}: images and PDFs show inline");
+                    $this->assertStringStartsWith('https://minio.test/signed/portal-uploads/' . $uuid . '/', (string) $attachment['url'], $label);
+                }
             }
 
             // The comment travelled with the submission.

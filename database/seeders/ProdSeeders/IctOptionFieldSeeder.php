@@ -3,6 +3,7 @@
 namespace Database\Seeders\ProdSeeders;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\SystemDomainEnum;
 use App\Enums\UnitEnum;
@@ -35,6 +36,21 @@ class IctOptionFieldSeeder extends Seeder
             }
 
             $this->seedOptions(BookingTypeEnum::PRINTER_INSTALL_BOOKING, 'install_type', ['מדפסת מחוברת', 'מדפסת חדשה']);
+
+            // The מחלקה choices of פתיחת משתמש: the six departments by their one source of truth (DepartmentEnum - the
+            // same names the departments layer and the mobile app know), in the order the product listed them. The
+            // options are תקשוב rows (the ICT id block): nothing here touches the shared departments table.
+            $this->seedOptions(BookingTypeEnum::USER_OPEN_BOOKING, 'department', array_map(
+                fn (DepartmentEnum $department): string => $department->displayName(),
+                [
+                    DepartmentEnum::BORDERS_AND_EXPOSURE,
+                    DepartmentEnum::ECONOMY_AND_HQ,
+                    DepartmentEnum::STRIKE_AND_FIRE,
+                    DepartmentEnum::ROBOTICS_AND_MANEUVER,
+                    DepartmentEnum::ADERET,
+                    DepartmentEnum::LID,
+                ],
+            ));
 
             // temporary lists of five, until the product owner sends the real ones
             $this->seedOptions(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name', [

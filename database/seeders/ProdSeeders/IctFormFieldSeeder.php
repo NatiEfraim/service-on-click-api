@@ -133,16 +133,17 @@ class IctFormFieldSeeder extends Seeder
         $this->text($id, 'personal_number', 'מ.א', 'יש להזין מספר אישי', 20, position: 20, autofillKey: 'personal_number');
         $this->text($id, 'first_name', 'שם פרטי', 'יש להזין שם פרטי', position: 30, autofillKey: 'first_name');
         $this->text($id, 'last_name', 'שם משפחה', 'יש להזין שם משפחה', position: 40, autofillKey: 'last_name');
-        // מותיקן, נעול - no source holds the rank yet (PersonLookupService returns null), so it stays open until one does
+        // מותיקן, נעול - filled when Vatican serves a rank column (VATICAN_RANK_COLUMN); until then the lookup returns
+        // null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
         $this->text($id, 'rank', 'דרגה', 'יש להזין דרגה', position: 50, autofillKey: 'rank');
         // מותיקן, ניתן לעריכה
         $this->create($id, 'phone', 'טלפון נייד', FieldTypeEnum::TEL, true, [
             'required' => 'יש להזין מספר טלפון',
             self::PHONE_REGEX => 'מספר טלפון לא תקין',
         ], position: 60, autofillKey: 'phone', autofillLocked: false);
-        // the sheet: a list of the departments (מחלקות החט"ל), later from the registry. Free text until the list is agreed - then
-        // change FieldTypeEnum::TEXT to FieldTypeEnum::SELECT here and add the options in IctOptionFieldSeeder.
-        $this->text($id, 'department', 'מחלקה', 'יש לבחור מחלקה', position: 70);
+        // The list is agreed (2026-11-30, the testers' notes): the six departments shared with the departments layer
+        // (DepartmentEnum), seeded as this field's options in IctOptionFieldSeeder - a choice, never free text.
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור מחלקה'], position: 70);
         $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80);
         $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90);
         $this->text($id, 'role', 'תפקיד', 'יש להזין תפקיד', position: 100);
@@ -161,7 +162,8 @@ class IctFormFieldSeeder extends Seeder
 
         $this->text($id, 'ou_upper', 'OU עליון', 'יש להזין OU עליון', position: 10);
         $this->text($id, 'ou_lower', 'OU תחתון', 'יש להזין OU תחתון', position: 20);
-        $this->create($id, 'permissions_removal_ack', 'המשתמש מאשר - בעת העברת יחידה יסירו לו את ההרשאות הקיימות', FieldTypeEnum::CHECKBOX, true, [
+        // First person - the requester confirms for THEMSELF (the testers' note 4 on the forms).
+        $this->create($id, 'permissions_removal_ack', 'אני מאשר/ת - בעת העברת היחידה יוסרו לי ההרשאות הקיימות', FieldTypeEnum::CHECKBOX, true, [
             'accepted' => 'יש לאשר את הסרת ההרשאות',
         ], position: 30);
     }

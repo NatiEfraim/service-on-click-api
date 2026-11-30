@@ -43,6 +43,8 @@ Route::controller(RequesterController::class)
             Route::get('/form/{bookingTypeId}', 'form')->whereNumber('bookingTypeId');
             // A personal-data oracle: its own, tighter limit.
             Route::get('/person-lookup', 'personLookup')->middleware('throttle:20,1');
+            // The הנחיות ביטחון המידע document behind the פתיחת משתמש checkbox (a placeholder until the real one).
+            Route::get('/infosec-guidelines', 'infosecGuidelines');
             Route::get('/counters', 'counters');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');

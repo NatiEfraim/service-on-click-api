@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\BookingTypeEnum;
 use App\Http\Requests\StoreBookingRequest;
 use App\Services\RequesterService;
 use Illuminate\Http\JsonResponse;
@@ -31,7 +32,30 @@ class RequesterController extends Controller
 
         $fields = $this->requesterService->getFormDetails($bookingTypeId);
 
-        return response()->json(['data' => $fields], Response::HTTP_OK);
+        return response()->json([
+            'data' => $fields,
+            // Whether the submission takes files: false on the תקשוב types, whose forms carry no attachments block.
+            'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
+        ], Response::HTTP_OK);
+    }
+
+    /**
+     * GET /requester/infosec-guidelines - the הנחיות ביטחון המידע document the פתיחת משתמש checkbox points at
+     * (form_fields.help_url). Until the real regulations arrive, a clearly marked placeholder PDF is served, so the
+     * requester - and the testers - can open and read SOMETHING before ticking "קראתי ואני מאשר/ת".
+     */
+    public function infosecGuidelines(): Response
+    {
+        $path = (string) (config('services.ict.infosec_guidelines_file') ?: resource_path('docs/infosec-guidelines-placeholder.pdf'));
+
+        if (!is_file($path)) {
+            return response()->json(['message' => 'קובץ ההנחיות אינו זמין כעת'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        return response()->file($path, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="infosec-guidelines.pdf"',
+        ]);
     }
 
     /**

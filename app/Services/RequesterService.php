@@ -190,7 +190,10 @@ class RequesterService
             ]);
 
             $this->storeValues($booking, $values, $fields, $request->input('option_values', []));
-            $this->storeFiles($booking, $request->file('files', []));
+            // Belt and braces after StoreBookingRequest's prohibited rule: a תקשוב booking stores no files, ever.
+            if (BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)) {
+                $this->storeFiles($booking, $request->file('files', []));
+            }
             $this->storeComment($booking, $request->input('comment'));
 
             // The first row of the timeline (the "submitted" step of a progress bar): the creation, by the requester.
