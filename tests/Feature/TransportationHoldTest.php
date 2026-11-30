@@ -380,7 +380,7 @@ class TransportationHoldTest extends HatchTestCase
 
         // The file carries the hold itself, the ID number of whoever put it, and not where the booking is parked here (the app has no use for it).
         $row = $this->localStatusRows()[self::SERIAL];
-        $this->assertSame(['serial_number', 'status_id', 'personal_id', 'updated_at'], array_keys($row));
+        $this->assertSame(['serial_number', 'status_id', 'personal_id', 'comment', 'updated_at'], array_keys($row));
         $this->assertSame(8, $row['status_id']);
         $this->assertSame('323456789', $row['personal_id']);
 

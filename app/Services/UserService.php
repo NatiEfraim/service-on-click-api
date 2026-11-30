@@ -17,6 +17,7 @@ use App\Traits\GrantsIctRequesterPermissions;
 use Spatie\Permission\Models\Permission;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ResponseException;
+use Illuminate\Support\Str;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -278,13 +279,13 @@ class UserService
         return $permissions->pluck('name')->sort()->values()->all();
     }
 
-    /** Public entry-point for a Vatican lookup by personal number; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string} */
+    /** Public entry-point for a Vatican lookup by personal number; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string} */
     public function lookupFromVatican(string $personalNumber): ?array
     {
         return $this->getUserFromVatican($personalNumber);
     }
 
-    /** Looks a person up in Vatican for their ID number and name; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string} */
+    /** Looks a person up in Vatican for their ID number, name and (when a column is configured) rank; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string} */
     private function getUserFromVatican(string $personalNumber): ?array
     {
         try {
@@ -292,13 +293,19 @@ class UserService
             $vaticanUrl = config('services.vatican.url');
             $vaticanToken = config('services.vatican.token');
 
+            // The rank column is asked for only when its Vatican name is known (VATICAN_RANK_COLUMN): an unknown column
+            // must never risk the whole lookup, and without one the rank simply comes back null - the form then asks
+            // the person to type it.
+            $rankColumn = trim((string) config('services.vatican.rank_column', ''));
+
             $queryParams = [
-                'columns' => implode(',', [
+                'columns' => implode(',', array_filter([
                     AdfsColumnsEnum::PERSONAL_NUMBER->value,
                     AdfsColumnsEnum::PERSONAL_ID->value,
                     AdfsColumnsEnum::FIRST_NAME->value,
                     AdfsColumnsEnum::SURNAME->value,
-                ]),
+                    $rankColumn !== '' ? $rankColumn : null,
+                ])),
             ];
 
             $response = $client->post(
@@ -337,6 +344,9 @@ class UserService
 
             $firstName = is_string($userFromVatican['first_name'] ?? null) ? trim($userFromVatican['first_name']) : null;
             $surname = is_string($userFromVatican['surname'] ?? null) ? trim($userFromVatican['surname']) : null;
+            // The response names a requested column in snake_case (personalNumber -> personal_number), the rank too.
+            $rank = $rankColumn === '' ? null : ($userFromVatican[Str::snake($rankColumn)] ?? null);
+            $rank = is_string($rank) ? trim($rank) : null;
 
             return [
                 'personal_number' => (string) $userFromVatican['personal_number'],
@@ -345,6 +355,7 @@ class UserService
                 // The two halves as Vatican keeps them, for forms that hold them apart (the clearance grant).
                 'first_name' => $firstName === '' ? null : $firstName,
                 'surname' => $surname === '' ? null : $surname,
+                'rank' => $rank === '' || $rank === null ? null : $rank,
             ];
         } catch (ResponseException $e) {
             if ($e->getResponse()->getStatusCode() !== 404) {

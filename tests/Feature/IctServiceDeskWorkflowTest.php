@@ -341,7 +341,8 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
             (string) $fields['rank']->id => 'רס"ל',
             // Editable autofill: what the requester typed stays.
             (string) $fields['phone']->id => '0529999999',
-            (string) $fields['department']->id => 'מחלקת תקשוב',
+            // Since the testers' notes (2026-11-30) the department is a choice of the six shared ones, never free text.
+            (string) $fields['department']->id => $this->optionId($fields['department'], 'רובוטיקה ותמרון'),
             (string) $fields['branch']->id => 'ענף תשתיות',
             (string) $fields['section']->id => 'מדור רשתות',
             (string) $fields['role']->id => 'מנהל רשת',

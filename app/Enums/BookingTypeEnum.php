@@ -428,6 +428,22 @@ enum BookingTypeEnum
     }
 
     /**
+     * Whether the web portal takes attachments with a submission of this type. The תקשוב (ICT) service-desk types take
+     * none - the desk works from the form's fields alone (the product's decision, 2026-11-30); every other type keeps
+     * the files block. Enforced in StoreBookingRequest and told to the form screen as allows_attachments.
+     */
+    public static function allowsRequesterAttachments(int $bookingTypeId): bool
+    {
+        foreach (self::ictCases() as $case) {
+            if ($case->getBookingTypeId() === $bookingTypeId) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * The types whose route starts at a control officer (רמ"ד תו"ב): transportation (role 6) and, since the mobile's
      * 2026-11-25 flow switch, OUT-unit food (role 7 - moved from in-unit, which is back on the standard route).
      * They reach the control officer's statuses 17/18 (BookingTypeHasStatusSeeder) and their route has the extra first stage.

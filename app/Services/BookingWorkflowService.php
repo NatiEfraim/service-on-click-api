@@ -51,7 +51,8 @@ class BookingWorkflowService
     public function changeStatus(AccessScope $scope, int $serial, int $targetStatusId, ?string $comment, int $expectedVersion, ?string $idempotencyKey = null, array $values = []): array
     {
         $user = $scope->user;
-        $comment = trim((string) $comment);
+        // One shape from here on: what is checked against the whitelist is what is stored, audited and sent to the mobile app.
+        $comment = Workflow::normalizeComment($comment);
         $values = $this->cleanValues($values);
         $requestHash = hash('sha256', json_encode([$serial, $targetStatusId, $expectedVersion, $comment, $values], JSON_UNESCAPED_UNICODE));
 

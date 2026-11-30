@@ -167,8 +167,8 @@ class RequesterStoreCommentTest extends ManagementTestCase
         $commentsBefore = Comment::count();
 
         foreach ([
-            'English comment',                 // not Hebrew letters and spaces
-            'הערה עם מספר 42',                 // digits are not allowed either
+            'הערה <עם תגית>',                  // < > are outside the whitelist
+            'הערה עם 100% הצלחה',              // and so are % & * | \ { } [ ] ; = ? ` ~ ^
             str_repeat('א', 101),              // longer than 100
         ] as $badComment) {
             $this->app['auth']->forgetGuards();

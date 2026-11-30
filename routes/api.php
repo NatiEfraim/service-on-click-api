@@ -43,6 +43,8 @@ Route::controller(RequesterController::class)
             Route::get('/form/{bookingTypeId}', 'form')->whereNumber('bookingTypeId');
             // A personal-data oracle: its own, tighter limit.
             Route::get('/person-lookup', 'personLookup')->middleware('throttle:20,1');
+            // The הנחיות ביטחון המידע document behind the פתיחת משתמש checkbox (a placeholder until the real one).
+            Route::get('/infosec-guidelines', 'infosecGuidelines');
             Route::get('/counters', 'counters');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');
@@ -165,12 +167,17 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::delete('/remove-option/{formFieldId}', 'removeOption');
         });
 
+        // The organisation: the units (their letter is the mobile app's key, so it never changes) and the departments of
+        // each unit. A department is switched off, never deleted - the people and bookings that point at it keep doing so.
+        // Departments are never ADDED here, by the super admin either: the set is fixed - the six shared with the mobile
+        // app come from SharedDepartmentSeeder, and a new one would be unknown to the app (it would travel as null).
         Route::controller(ManagementOrgController::class)->group(function () {
             Route::get('/org', 'listing');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
-            Route::post('/org/units/{unitId}/departments', 'createDepartment')->whereNumber('unitId');
+            Route::get('/org/units/{unitId}/departments', 'departments')->whereNumber('unitId');
             Route::put('/org/departments/{id}', 'updateDepartment')->whereNumber('id');
+            Route::delete('/org/departments/{id}', 'archiveDepartment')->whereNumber('id');
         });
 
         Route::controller(ManagementSettingsController::class)->group(function () {

@@ -9,9 +9,10 @@ use Illuminate\Support\Facades\Log;
  * Finds a person's details from an ID number (תעודת זהות) for forms whose field carries lookup_source = "person" (the clearance grant):
  * the users table first (the mobile import and the logins fill it), then Vatican by the personal number found there (Vatican is asked
  * by personal number only; it does not look people up by ID number), to split the name into first and last as it holds them.
- * The result keys match form_fields.autofill_key: personal_number, first_name, last_name, rank, phone. Rank is not held by any
- * source today and is always null, so that field stays open for the requester; phone comes from the users table and is offered
- * but never locked (autofill_locked = false on its field).
+ * The result keys match form_fields.autofill_key: personal_number, first_name, last_name, rank, phone. Rank comes from Vatican
+ * when its column name is configured (services.vatican.rank_column); without one - or for a person Vatican has no rank for -
+ * it is null and the screen asks the person to type it. Phone comes from the users table and is offered but never locked
+ * (autofill_locked = false on its field).
  */
 class PersonLookupService
 {
@@ -43,8 +44,10 @@ class PersonLookupService
         [$firstName, $lastName] = $this->splitName($local->full_name);
         $personalNumber = blank($local->personal_number) ? null : (string) $local->personal_number;
         $source = self::SOURCE_LOCAL;
+        $rank = null;
 
-        // Vatican holds the two halves of the name; ask it when we have a personal number to ask with.
+        // Vatican holds the two halves of the name - and the rank, once its column is configured; ask it when we have
+        // a personal number to ask with.
         if ($personalNumber !== null && $this->vaticanConfigured()) {
             try {
                 $vatican = $this->users->lookupFromVatican($personalNumber);
@@ -56,6 +59,7 @@ class PersonLookupService
             if ($vatican !== null) {
                 $firstName = $vatican['first_name'] ?? $firstName;
                 $lastName = $vatican['surname'] ?? $lastName;
+                $rank = $vatican['rank'] ?? null;
                 $source = self::SOURCE_VATICAN;
             }
         }
@@ -68,7 +72,9 @@ class PersonLookupService
                 'personal_number' => $personalNumber,
                 'first_name' => $firstName,
                 'last_name' => $lastName,
-                'rank' => null,
+                // null when Vatican was not asked, holds no rank column yet, or has none for this person: the form
+                // then tells the requester to type it (the FE's "דרגה לא התקבלה מהוותיקן" line).
+                'rank' => $rank,
                 // From the users table (the logins and the mobile import fill it): offered, never locked (autofill_locked = false).
                 'phone' => blank($local->phone) ? null : (string) $local->phone,
             ],

@@ -40,20 +40,26 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }
 
-    /** Add a department. */
-    public function createDepartment(int $unitId, SaveDepartmentRequest $request): JsonResponse
+    /** The departments of one unit (the same rows the /org listing nests under it). */
+    public function departments(int $unitId): JsonResponse
     {
-        $department = $this->orgService->saveDepartment($this->accessScope(), null, $unitId, $request->only(['name']));
-
-        return response()->json(['data' => $department, 'message' => 'המחלקה נוספה'], Response::HTTP_CREATED);
+        return response()->json(['data' => $this->orgService->departments($this->accessScope(), $unitId)], Response::HTTP_OK);
     }
 
-    /** Rename a department or switch it on / off (is_active). */
+    /** Rename a department or switch it on / off (is_active). Departments are never added through the API (routes/api.php). */
     public function updateDepartment(int $id, SaveDepartmentRequest $request): JsonResponse
     {
-        $department = $this->orgService->saveDepartment($this->accessScope(), $id, null, $request->only(['name', 'is_active']));
+        $department = $this->orgService->saveDepartment($this->accessScope(), $id, $request->only(['name', 'is_active']));
 
         return response()->json(['data' => $department, 'message' => 'המחלקה עודכנה'], Response::HTTP_OK);
+    }
+
+    /** Archive a department: it is switched off (is_active = false), never deleted. */
+    public function archiveDepartment(int $id): JsonResponse
+    {
+        $department = $this->orgService->archiveDepartment($this->accessScope(), $id);
+
+        return response()->json(['data' => $department, 'message' => 'המחלקה הושבתה'], Response::HTTP_OK);
     }
 
     /** Put a person in a department of their unit (department_id null = none). */

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Domain\Workflow\Workflow;
+use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
 use App\Http\Resources\RequesterFormResource;
 use App\Models\FormField;
@@ -31,6 +32,14 @@ class StoreBookingRequest extends FormRequest
         return in_array($bookingTypeId, $available, true);
     }
 
+    /** A line break in the comment box becomes a space before the whitelist sees it - pressing Enter never refuses the booking. */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('comment') && is_string($this->input('comment'))) {
+            $this->merge(['comment' => Workflow::normalizeComment($this->input('comment'))]);
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -39,7 +48,10 @@ class StoreBookingRequest extends FormRequest
             // a choice field whose chosen option asks for a typed value: field id => that value
             'option_values'   => ['nullable', 'array'],
             'option_values.*' => ['nullable', 'string', 'max:255'],
-            'files'    => ['nullable', 'array', 'max:10'],
+            // The תקשוב (ICT) types take no attachments at all - the desk works from the form's fields alone.
+            'files'    => BookingTypeEnum::allowsRequesterAttachments((int) $this->route('bookingTypeId'))
+                ? ['nullable', 'array', 'max:10']
+                : ['prohibited'],
             'files.*'  => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf'],
             // the same rule every booking comment follows (the workflow's and the mobile side's)
             'comment'  => ['nullable', 'string', 'max:' . Workflow::COMMENT_MAX_LENGTH, 'regex:' . Workflow::COMMENT_REGEX],
@@ -50,10 +62,11 @@ class StoreBookingRequest extends FormRequest
     {
         return [
             'files.max'    => 'ניתן לצרף עד 10 קבצים',
+            'files.prohibited' => 'לקריאות תקשוב לא ניתן לצרף קבצים',
             'files.*.max'  => 'גודל קובץ מרבי הוא 10MB',
             'files.*.mimes' => 'סוגי קבצים מותרים: תמונות ו-PDF בלבד',
             'comment.max'   => 'ההערה ארוכה מ-' . Workflow::COMMENT_MAX_LENGTH . ' תווים',
-            'comment.regex' => 'ההערה יכולה להכיל אותיות בעברית ורווחים בלבד',
+            'comment.regex' => Workflow::COMMENT_CHARACTERS_ERROR,
         ];
     }
 
