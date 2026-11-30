@@ -22,7 +22,7 @@ class IctFormFieldSeeder extends Seeder
 {
     private const NETWORK_LABEL = 'רשת';
 
-    private const PHONE_REGEX = 'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/';
+    private const PHONE_REGEX = 'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/';
 
     public function run(): void
     {
