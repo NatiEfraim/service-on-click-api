@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\DepartmentRules;
 use App\Domain\Workflow\TypeRoute;
 use App\Enums\BookingStageEnum;
 use App\Enums\FormSectionEnum;
@@ -70,7 +71,15 @@ class CatalogService
             'booking_type_statuses' => BookingTypeHasStatus::query()->orderBy('status_id')->get(['booking_type_id', 'status_id'])
                 ->groupBy('booking_type_id')->map(fn ($rows) => $rows->pluck('status_id')->map(fn ($id): int => (int) $id)->values()->all())->all(),
             'units' => $unitsQuery->get()->map(fn (Unit $unit): array => ['id' => $unit->id, 'code' => $unit->name, 'name' => $unit->displayName()])->all(),
-            'departments' => $departmentsQuery->get(['id', 'unit_id', 'name'])->all(),
+            // is_shared = one of the six מחלקות תו"ב the mobile app knows: the only departments a רמ"ד תו"ב may be put in
+            // (DepartmentRules), so the roles screen offers these when a control-officer flag is set.
+            'departments' => $departmentsQuery->get(['id', 'unit_id', 'name'])
+                ->map(fn (Department $department): array => [
+                    'id' => (int) $department->id,
+                    'unit_id' => (int) $department->unit_id,
+                    'name' => $department->name,
+                    'is_shared' => DepartmentRules::isSharedWithMobile($department),
+                ])->all(),
             // The sections a form may have, and the booking types with a route of their own (steps of the progress bar, roles).
             'sections' => FormSectionEnum::rows(),
             'routes' => $this->routes($scope),

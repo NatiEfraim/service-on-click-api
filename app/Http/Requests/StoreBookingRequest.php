@@ -31,6 +31,14 @@ class StoreBookingRequest extends FormRequest
         return in_array($bookingTypeId, $available, true);
     }
 
+    /** A line break in the comment box becomes a space before the whitelist sees it - pressing Enter never refuses the booking. */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('comment') && is_string($this->input('comment'))) {
+            $this->merge(['comment' => Workflow::normalizeComment($this->input('comment'))]);
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -53,7 +61,7 @@ class StoreBookingRequest extends FormRequest
             'files.*.max'  => 'גודל קובץ מרבי הוא 10MB',
             'files.*.mimes' => 'סוגי קבצים מותרים: תמונות ו-PDF בלבד',
             'comment.max'   => 'ההערה ארוכה מ-' . Workflow::COMMENT_MAX_LENGTH . ' תווים',
-            'comment.regex' => 'ההערה יכולה להכיל אותיות בעברית ורווחים בלבד',
+            'comment.regex' => Workflow::COMMENT_CHARACTERS_ERROR,
         ];
     }
 

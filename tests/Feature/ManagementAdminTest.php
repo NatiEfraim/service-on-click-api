@@ -63,16 +63,22 @@ class ManagementAdminTest extends ManagementTestCase
     {
         $this->as(self::ADMIN)->getJson(self::SUPER . '/org')->assertForbidden();
         $this->as(self::ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף'])->assertForbidden();
-        $this->as(self::APPROVER)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertForbidden();
+        $this->as(self::APPROVER)->putJson(self::SUPER . '/org/departments/1', ['name' => 'לוגיסטיקה'])->assertForbidden();
     }
 
-    public function test_departments_are_added_renamed_and_switched_off_only_when_empty(): void
+    public function test_departments_are_never_added_and_are_renamed_and_switched_off_only_when_empty(): void
     {
-        $id = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])
-            ->assertCreated()->json('data.id');
+        // Adding a department is closed for EVERYONE, the super admin too: the set is fixed (SharedDepartmentSeeder pins
+        // the six the mobile app knows, and a new one would travel as null). The route itself is gone.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertStatus(405);
+        $this->assertDatabaseMissing('departments', ['name' => 'לוגיסטיקה']);
 
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'חינוך'])->assertOk()->assertJsonPath('data.name', 'חינוך');
+        $id = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true])->id;
+        Department::create(['unit_id' => 1, 'name' => 'חינוך', 'is_active' => true]);
+
+        // A sibling's name is still refused on a rename; a free name is taken.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'חינוך'])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'הדרכה'])->assertOk()->assertJsonPath('data.name', 'הדרכה');
 
         // A person in it keeps it from being switched off.
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => $id])->assertOk();
@@ -83,7 +89,7 @@ class ManagementAdminTest extends ManagementTestCase
 
         // Unit H also holds the six shared רמ"ד תו"ב departments (SharedDepartmentSeeder): find this one by its id.
         $org = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->json('data.0.departments'))->firstWhere('id', $id);
-        $this->assertSame('חינוך', $org['name']);
+        $this->assertSame('הדרכה', $org['name']);
         $this->assertSame(0, $org['users']);
     }
 

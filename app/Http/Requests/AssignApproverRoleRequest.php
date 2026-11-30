@@ -45,6 +45,10 @@ class AssignApproverRoleRequest extends FormRequest
             'full_name' => 'required_without:uuid|nullable|string|max:255',
             'personal_number' => ['required_without:uuid', 'nullable', 'string', 'regex:' . self::PERSONAL_NUMBER_REGEX],
             'phone' => ['nullable', 'string', 'regex:' . self::PHONE_REGEX],
+            // The department the person belongs to, REQUIRED together with a רמ"ד תו"ב flag (DepartmentRules; the service
+            // checks it against the person's unit, because the person is resolved there). A null or a missing key leaves the
+            // department as it is - it is taken away on PUT bookings-admin-management/users/{uuid}/department, never here.
+            'department_id' => ['sometimes', 'nullable', 'integer'],
             // Optional; kept in the audit log.
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
@@ -126,6 +130,7 @@ class AssignApproverRoleRequest extends FormRequest
             'personal_number.required_without' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'personal_number.regex' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'phone.regex' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'department_id.integer' => 'יש לבחור מחלקה',
             'role_assignments.required' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.*.booking_type_id.required' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',

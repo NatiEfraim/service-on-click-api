@@ -452,10 +452,27 @@ class WorkflowTest extends TestCase
     {
         $this->assertNotNull(Workflow::validateComment(S::REJECTED, ''), 'a rejection needs a comment');
         $this->assertNull(Workflow::validateComment(S::APPROVED, ''), 'an approval does not');
-        $this->assertNotNull(Workflow::validateComment(S::REJECTED, 'abc'), 'Hebrew only');
         $this->assertNull(Workflow::validateComment(S::REJECTED, 'חסר מידע'));
         $this->assertNotNull(Workflow::validateComment(S::REJECTED, str_repeat('א', 101)), 'at most 100 characters');
         $this->assertNull(Workflow::validateComment(S::REJECTED, str_repeat('א', 100)));
+
+        // The whitelist: Hebrew, English, digits and a few signs are in it; everything else is not.
+        $this->assertNull(Workflow::validateComment(S::REJECTED, 'Rejected 12 times! Call @ 03-1234567 (room #4), 50$.'));
+        $this->assertNull(Workflow::validateComment(S::REJECTED, 'ו/או: "חסר מידע" - יש להשלים'));
+
+        foreach (['<script>', 'a & b', '100%', 'a*b', 'a|b', 'a\\b', 'a{b}', 'a[b]', 'a;b', 'a=b', 'a?b', 'a`b', 'a~b', 'a^b', 'שָׁלוֹם'] as $refused) {
+            $this->assertSame(Workflow::COMMENT_CHARACTERS_ERROR, Workflow::validateComment(S::REJECTED, $refused), $refused . ' is outside the whitelist');
+        }
+
+        // A line break is not refused: it becomes a space, so Enter in the comment box costs nobody their move.
+        $this->assertNull(Workflow::validateComment(S::REJECTED, "שורה\nשורה"));
+        $this->assertSame('שורה שורה', Workflow::normalizeComment("שורה\n  שורה "));
+
+        // What leaves in the r2b file: cleaned, never refused - one bad character must not cost a whole file.
+        $this->assertSame('bשלום/b 50', Workflow::sanitizeComment('<b>שלום</b> 50%'));
+        $this->assertNull(Workflow::sanitizeComment('*** ***'));
+        $this->assertNull(Workflow::sanitizeComment(null));
+        $this->assertSame(Workflow::COMMENT_MAX_LENGTH, mb_strlen((string) Workflow::sanitizeComment(str_repeat('א', 250))));
     }
 
     public function test_the_food_cancellation_deadline_skips_friday_and_saturday(): void

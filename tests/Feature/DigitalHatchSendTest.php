@@ -405,7 +405,8 @@ class DigitalHatchSendTest extends HatchTestCase
 
         $rows = $this->localStatusRows();
         $this->assertSame([5201], array_keys($rows));
-        $this->assertSame(['serial_number', 'status_id', 'personal_id', 'updated_at'], array_keys($rows[5201]));
+        $this->assertSame(['serial_number', 'status_id', 'personal_id', 'comment', 'updated_at'], array_keys($rows[5201]));
+        $this->assertNull($rows[5201]['comment'], 'the key is always there; this decision carried no comment');
         $this->assertSame(15, $rows[5201]['status_id']);
         $this->assertSame('123456789', $rows[5201]['personal_id'], 'the ID number of whoever decided');
         $this->assertTrue(ctype_digit($rows[5201]['updated_at']), 'unix seconds, as a string');

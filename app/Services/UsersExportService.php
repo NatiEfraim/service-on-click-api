@@ -147,7 +147,9 @@ class UsersExportService
     /**
      * Builds the user rows for the file: waiting people (is_exported_role=0) who have an ID number, a role and are not deleted. Super admin gets all booking types.
      * @param array<int, ?string> $waiting filled: user id => updated_at
-     * department_id travels only for the departments shared with the mobile app (DepartmentEnum), else null.
+     * department_id travels only for the departments shared with the mobile app (DepartmentEnum, the ids pinned on both
+     * sides); a department created on the organization screen is unknown there, so it goes out as null and is logged -
+     * that is why a רמ"ד תו"ב may only be put in a shared department (App\Domain\Org\DepartmentRules).
      * @return array<int, array{personal_id: string, phone: ?string, unit_id: ?int, booking_type_roles: array<int, array{role_id: int, booking_type_ids: array<int, int>}>, department_id: ?int, created_at: string, updated_at: string}>
      */
     public function payload(array &$waiting = []): array
@@ -168,6 +170,8 @@ class UsersExportService
 
         $rows = [];
         $waiting = [];
+        /** @var array<int, int> department id the mobile app does not know => how many people went out without it */
+        $unknownDepartments = [];
 
         foreach ($users as $user) {
             $personalId = UserService::normalizePersonalId($user->personal_id);
@@ -213,17 +217,28 @@ class UsersExportService
             }
 
             $phone = trim((string) $user->phone);
+            $departmentId = $user->department_id === null ? null : DepartmentEnum::tryFrom((int) $user->department_id)?->value;
+
+            if ($departmentId === null && $user->department_id !== null) {
+                $unknownDepartments[(int) $user->department_id] = ($unknownDepartments[(int) $user->department_id] ?? 0) + 1;
+            }
 
             $rows[] = [
                 'personal_id' => $personalId,
                 'phone' => $phone === '' ? null : $phone,
                 'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
                 'booking_type_roles' => $bookingTypeRoles,
-                'department_id' => $user->department_id === null ? null : DepartmentEnum::tryFrom((int) $user->department_id)?->value,
+                'department_id' => $departmentId,
                 'created_at' => (string) ($user->created_at?->getTimestamp() ?? 0),
                 'updated_at' => (string) ($user->updated_at?->getTimestamp() ?? 0),
             ];
             $waiting[$user->id] = $user->getRawOriginal('updated_at');
+        }
+
+        // A department the mobile app has never heard of cannot travel: the row goes out with department_id = null, said once per run.
+        if ($unknownDepartments !== []) {
+            Log::warning('UsersExportService: ' . array_sum($unknownDepartments) . ' people go out without their department - the mobile app does not know department id(s) '
+                . implode(', ', array_keys($unknownDepartments)) . '; only the shared departments (' . implode(', ', array_map(fn (DepartmentEnum $department): int => $department->value, DepartmentEnum::cases())) . ') travel.');
         }
 
         usort($rows, fn (array $first, array $second): int => strcmp($first['personal_id'], $second['personal_id']));

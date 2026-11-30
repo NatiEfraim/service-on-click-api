@@ -34,7 +34,23 @@ use App\Enums\StatusBookingEnum as Status;
 final class Workflow
 {
     public const COMMENT_MAX_LENGTH = 100;
-    public const COMMENT_REGEX = '~^[א-ת ]+$~u';
+
+    /**
+     * The characters a comment may hold - the ONE whitelist, used everywhere a comment is written (the web portal, a status change)
+     * and everywhere one leaves (the r2b booking status file). The mobile app's import schema holds the same characters
+     * (BuildsJsonValidationSchema::TEXT_AREA_PATTERN): a comment its schema refuses makes it drop the WHOLE file, so nothing may
+     * leave here that it would not accept - sanitizeComment() guarantees that.
+     * Allowed: Hebrew letters, Latin letters, digits, space and ! @ # $ ' " _ . , : / ( ) + -
+     * Refused: everything else, among it & * % ^ ~ ` | \ { } [ ] < > ; = ? the niqqud and every control character - the characters
+     * an injection (a formula, a tag, a shell word) or a broken encoding is written with.
+     * A line break is deliberately NOT in the list: it becomes a space before anything is validated (normalizeComment), so pressing
+     * Enter in the comment box never refuses the move.
+     */
+    public const COMMENT_CHARACTERS = 'א-תA-Za-z0-9 !@#$\'"_.,:/()+-';
+    public const COMMENT_REGEX = '~^[' . self::COMMENT_CHARACTERS . ']+$~u';
+
+    /** What a person is told when the comment holds a character the whitelist does not. */
+    public const COMMENT_CHARACTERS_ERROR = 'ההערה יכולה להכיל אותיות בעברית ובאנגלית, ספרות, רווח והסימנים ! @ # $ \' " _ . , : / ( ) + - בלבד';
 
     /**
      * @param array<int, int> $controlOfficerBookingTypeIds types whose route starts at the control officer (none by default, or nobody could act)
@@ -476,7 +492,7 @@ final class Workflow
      */
     public static function validateComment(Status $target, ?string $comment, ?bool $required = null): ?string
     {
-        $comment = trim((string) $comment);
+        $comment = self::normalizeComment($comment);
         $required ??= in_array($target, [Status::CONTROL_OFFICER_REJECTED, Status::VICE_APPROVER_REJECTED, Status::REJECTED, Status::CANCELED_BY_APPROVER, Status::CANCELED_BY_BARBER], true);
 
         if ($required && $comment === '') {
@@ -492,10 +508,31 @@ final class Workflow
         }
 
         if (!preg_match(self::COMMENT_REGEX, $comment)) {
-            return 'ההערה יכולה להכיל אותיות בעברית ורווחים בלבד';
+            return self::COMMENT_CHARACTERS_ERROR;
         }
 
         return null;
+    }
+
+    /** A comment as it is read, stored and sent: no space at the edges, every run of whitespace - a line break included - one space. */
+    public static function normalizeComment(?string $comment): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', (string) $comment));
+    }
+
+    /**
+     * A comment ready to leave in an r2b file: normalized, every character outside the whitelist dropped, cut to the maximum length.
+     * Nothing else guards the file - an old row, or one a b2r file brought, may hold anything - and one bad character would make the
+     * mobile app refuse the WHOLE day's file, so what cannot be cleaned is dropped rather than sent.
+     * @return ?string null when nothing is left: the mobile side then sends its own "the details are in the Army system" line, as before
+     */
+    public static function sanitizeComment(?string $comment): ?string
+    {
+        $comment = (string) preg_replace('~[^' . self::COMMENT_CHARACTERS . ']+~u', '', self::normalizeComment($comment));
+        // Cutting may leave a space at an edge; it never ADDS a character (no ellipsis - the whitelist does not hold one).
+        $comment = trim(mb_substr($comment, 0, self::COMMENT_MAX_LENGTH));
+
+        return $comment === '' ? null : $comment;
     }
 
     /** Supply date minus N business days (Sunday to Thursday), end of that day. */

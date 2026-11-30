@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\DepartmentRules;
 use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
 use App\Enums\PaginationEnum;
@@ -11,6 +12,7 @@ use App\Enums\UnitEnum;
 use App\Models\BookingType;
 use App\Exceptions\DomainError;
 use App\Models\BookingTypeHasRole;
+use App\Models\Department;
 use App\Traits\AuditsPermissionChanges;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -46,6 +48,8 @@ class BookingAdminManagementService
             $users = $this->approversQuery($identifier)
                 ->with([
                     'roles',
+                    // The department of a רמ"ד תו"ב belongs on this screen: it is granted there and it scopes what they see.
+                    'department:id,name',
                     'permissions' => function ($query) use ($permissionPrefixes) {
                         $query->where(function ($q) use ($permissionPrefixes) {
                             foreach ($permissionPrefixes as $permissionPrefix) {
@@ -129,7 +133,7 @@ class BookingAdminManagementService
                     ->values();
 
 
-            $user = User::where('uuid', $userUuid)->with(['roles', 'permissions'])
+            $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'department:id,name'])
                 ->where('is_deleted', false)->first();
 
             // A person of another unit is not one an admin deals with, nor a super admin, nor (for an admin) an admin: they are not shown.
@@ -186,9 +190,15 @@ class BookingAdminManagementService
                 'role_options' => $approverManagementRoles
                     ->mapWithKeys(fn(RoleEnum $roleEnum) => [$roleEnum->toSpatieRoleName() => $roleEnum->value])
                     ->all(),
+                // The flags that must be sent with a department_id (the רמ"ד תו"ב roles): read this instead of hard-coding roles.
+                'department_required_flags' => DepartmentRules::flagsRequiringDepartment(),
                 'user' => [
                     'full_name' => $user->full_name,
                     'personal_number' => $user->personal_number,
+                    // The unit decides which departments may be offered (catalog.departments), and the current one is what the dialog shows.
+                    'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
+                    'department_id' => $user->department_id === null ? null : (int) $user->department_id,
+                    'department_name' => $user->department?->name,
                 ],
                 'permissions' => $result->toArray(),
             ];
@@ -209,6 +219,9 @@ class BookingAdminManagementService
 
             // Before the transaction: a refusal is audited, and that row would be rolled back inside it.
             $this->assertMayManage($validated);
+
+            // The department of a רמ"ד תו"ב: refused here (nothing written) when the call would leave them without one.
+            $department = $this->departmentForGrant($validated);
 
             DB::beginTransaction();
 
@@ -283,6 +296,8 @@ class BookingAdminManagementService
                 $this->cleanupRolePermissions(user: $user, rolePrefix: $roleEnum->toPermissionEnum()->trimSuffix());
             }
 
+            $this->putInDepartment($user, $department);
+
             $this->auditPermissionChange($user, $permissionsBefore, $validated['reason'] ?? null);
 
             DB::commit();
@@ -335,6 +350,105 @@ class BookingAdminManagementService
 
         // Nobody changes a super admin's roles or permissions, and an admin changes no admin's.
         $this->assertTargetManageable($target);
+    }
+
+    /**
+     * The department this grant puts the person in, or null to leave the one they have. Refuses (422, audited) a department
+     * that is not an active department of the person's unit, and a grant that would leave a רמ"ד תו"ב without a department -
+     * the role scopes its holder by department and travels with it to the mobile app (DepartmentRules).
+     * Called BEFORE the transaction, so a refusal writes nothing and its audit row survives.
+     * @param array<string, mixed> $validated
+     * @throws DomainError
+     */
+    private function departmentForGrant(array $validated): ?Department
+    {
+        $target = $this->grantTargetOf($validated);
+        // A person who does not exist yet is created in the admin's unit (resolveApproverUser).
+        $unitId = $target?->unit_id ?? Auth::user()?->unit_id;
+        $chosen = ($validated['department_id'] ?? null) === null ? null : (int) $validated['department_id'];
+        $department = null;
+
+        if ($chosen !== null) {
+            $department = Department::query()->where('id', $chosen)->where('unit_id', $unitId)->where('is_active', true)->first()
+                ?? throw new DomainError('המחלקה אינה שייכת ליחידה של המשתמש', 422);
+        }
+
+        if ($error = DepartmentRules::refuseForControlOfficer($department ?? $target?->department, $this->controlOfficerRolesAfter($target, $validated))) {
+            app(AuditService::class)->denied(
+                'user.permissions.change',
+                'user',
+                $target?->actorId() ?? ($validated['personal_number'] ?? null),
+                'department_required',
+                Auth::user(),
+                ['unit_id' => $unitId],
+            );
+
+            throw new DomainError($error, 422);
+        }
+
+        return $department;
+    }
+
+    /**
+     * The department-requiring roles the person will hold AFTER this call: a flag that is true grants the control-officer
+     * permission of its booking type, a false one takes it away, an absent one leaves what they have. Read from the booking
+     * type's own control-officer role, exactly as the grant loop applies it, so a flag the type has no role for counts here
+     * no more than it does there.
+     * @param array<string, mixed> $validated
+     * @return array<int, RoleEnum>
+     */
+    private function controlOfficerRolesAfter(?User $target, array $validated): array
+    {
+        $byValue = [];
+
+        foreach ($target === null ? [] : DepartmentRules::heldRolesRequiringDepartment($target) as $roleEnum) {
+            $byValue[$roleEnum->value] = $roleEnum;
+        }
+
+        foreach ((array) ($validated['role_assignments'] ?? []) as $assignment) {
+            $roleEnum = is_array($assignment) ? RoleEnum::controlOfficerRoleForBookingType((int) ($assignment['booking_type_id'] ?? 0)) : null;
+
+            if ($roleEnum === null || !array_key_exists('is_' . $roleEnum->toSpatieRoleName(), $assignment)) {
+                continue;
+            }
+
+            if ((bool) $assignment['is_' . $roleEnum->toSpatieRoleName()]) {
+                $byValue[$roleEnum->value] = $roleEnum;
+            } else {
+                unset($byValue[$roleEnum->value]);
+            }
+        }
+
+        return array_values($byValue);
+    }
+
+    /**
+     * Puts the person in the department the grant chose, inside the caller's transaction; nothing happens when no department
+     * was sent or they are in it already. A department is never taken away here - that is the department endpoint's job
+     * (PUT bookings-admin-management/users/{uuid}/department), so a screen that always posts the field cannot strip one.
+     */
+    private function putInDepartment(User $user, ?Department $department): void
+    {
+        $before = $user->department_id === null ? null : (int) $user->department_id;
+        $after = $department === null ? null : (int) $department->id;
+
+        if ($after === null || $before === $after) {
+            return;
+        }
+
+        $user->forceFill(['department_id' => $after])->save();
+
+        // The department travels with the role in the r2b users file (UsersExportService): the person waits for the next run.
+        $user->markRolesChanged();
+
+        app(AuditService::class)->record([
+            'action' => 'user.department.change',
+            'entity_type' => 'user',
+            'entity_id' => $user->actorId(),
+            'unit_id' => $user->unit_id,
+            'before' => ['department_id' => $before],
+            'after' => ['department_id' => $after],
+        ], Auth::user());
     }
 
     private function isSuperAdmin(): bool

@@ -111,7 +111,10 @@ class BookingStatusSnapshotService
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['bookings'] ?? []) as $row) {
             if (is_array($row) && isset($row['serial_number'])) {
-                $inFile[(int) $row['serial_number']] = $row;
+                // A row an earlier run wrote may predate a key (comment): every row in the file carries the same keys, or the
+                // mobile app's schema refuses the file over a row nothing changed about. A row that has the key is left exactly
+                // as it was (+, not the spread: the byte comparison below is what keeps an unchanged file from being sent again).
+                $inFile[(int) $row['serial_number']] = $row + ['comment' => null];
             }
         }
 
@@ -135,7 +138,7 @@ class BookingStatusSnapshotService
     /**
      * @param int|null $bookingTypeId optional filter
      * @param int|null $statusId optional filter
-     * @return array{0: array<int, array{serial_number: int, status_id: int, personal_id: ?string, updated_at: string}>, 1: array<int, int>}
+     * @return array{0: array<int, array{serial_number: int, status_id: int, personal_id: ?string, comment: ?string, updated_at: string}>, 1: array<int, int>}
      */
     private function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
     {
@@ -155,15 +158,12 @@ class BookingStatusSnapshotService
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
             ->orderBy('id')
             ->chunkById(2000, function ($bookings) use (&$rows, &$waiting): void {
-                $deciders = $this->statusExport->deciders($bookings->modelKeys());
+                // The rows are built in one place for both channels (BookingStatusExportService::statusRows): the deciders and
+                // their comments are looked up with a few queries per chunk, never one per booking.
+                // array_replace, not the spread: the keys are serial numbers, and spreading would renumber them.
+                $rows = array_replace($rows, $this->statusExport->statusRows($bookings));
 
                 foreach ($bookings as $booking) {
-                    $rows[(int) $booking->serial_number] = [
-                        'serial_number' => (int) $booking->serial_number,
-                        'status_id' => (int) $booking->status_id,
-                        'personal_id' => isset($deciders[$booking->id]) ? preg_replace('/\D/', '', $deciders[$booking->id]) : null,
-                        'updated_at' => (string) $booking->statusSince()->getTimestamp(),
-                    ];
                     $waiting[$booking->id] = (int) $booking->version;
                 }
             });

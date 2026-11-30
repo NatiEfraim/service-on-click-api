@@ -31,7 +31,7 @@ class ApplicationSyncStatusService
         'status:id,display_name',
     ];
 
-    private const USER_RELATIONS = ['roles:id,name', 'unit:id,name,internal_name'];
+    private const USER_RELATIONS = ['roles:id,name', 'unit:id,name,internal_name', 'department:id,name'];
 
     /** @param array<string, mixed> $filters @return array{data: list<array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}} */
     public function bookings(array $filters): array
@@ -215,6 +215,9 @@ class ApplicationSyncStatusService
             'phone'               => $user->phone,
             'unit_id'             => $user->unit_id === null ? null : (int) $user->unit_id,
             'unit_name'           => $user->unit?->displayName(),
+            // The department goes out in the users file beside the unit; only a shared one can (DepartmentRules).
+            'department_id'       => $user->department_id === null ? null : (int) $user->department_id,
+            'department_name'     => $user->department?->name,
             'roles'               => $user->roles->map(fn ($r): array => ['id' => (int) $r->id, 'name' => $r->name])->values()->all(),
             // true = role data has been exported to the mobile application.
             'sent_to_application' => $exported,

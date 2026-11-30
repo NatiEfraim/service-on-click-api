@@ -3,18 +3,25 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Domain\Sync\PayloadGuard;
+use App\Domain\Workflow\Workflow;
 use App\Exceptions\DomainError;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Models\Comment;
 use App\Models\SyncConflict;
 use App\Models\SyncFile;
 use App\Support\AccessScope;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /** Sends r2b export files to the bucket: booking_status (daily snapshot), booking_values (corrections) and system_config (config changes). Failed files retry with exponential back-off. */
 class BookingStatusExportService
 {
+    /** How far before its decision a comment may have been written and still count as that decision's: the two rows are saved in one transaction. */
+    private const COMMENT_WINDOW_SECONDS = 5;
+
     public function __construct(
         private readonly StorageService $storageService,
         private readonly AuditService $audit,
@@ -65,14 +72,7 @@ class BookingStatusExportService
             return ['sent' => false, 'reason' => 'nothing_new'];
         }
 
-        $deciders = $this->deciders($decisions->modelKeys());
-
-        $json = json_encode(['bookings' => $decisions->map(fn (Booking $booking): array => [
-            'serial_number' => (int) $booking->serial_number,
-            'status_id' => (int) $booking->status_id,
-            'personal_id' => isset($deciders[$booking->id]) ? preg_replace('/\D/', '', $deciders[$booking->id]) : null,
-            'updated_at' => (string) $booking->statusSince()->getTimestamp(),
-        ])->values()->all()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $json = json_encode(['bookings' => array_values($this->statusRows($decisions))], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
         // The day in the name identifies the snapshot: decisions still waiting tomorrow go in a new file.
         $file = SyncFile::query()->firstOrCreate(
@@ -300,10 +300,50 @@ class BookingStatusExportService
             ->get();
     }
 
-    /** Personal ID of whoever made the latest decision on each booking. @return array<int, ?string> booking id => personal_id */
-    public function deciders(array $bookingIds): array
+    /**
+     * The r2b rows of these bookings - the ONE shape both channels write (the bucket file here and the FTP file in
+     * BookingStatusSnapshotService), so the two can never drift apart.
+     * @param \Illuminate\Database\Eloquent\Collection<int, Booking> $bookings
+     * @return array<int, array{serial_number: int, status_id: int, personal_id: ?string, comment: ?string, updated_at: string}> by serial number
+     */
+    public function statusRows($bookings): array
     {
-        $deciders = [];
+        $decisions = $this->decisions($bookings->modelKeys());
+        $comments = $this->decisionComments($decisions);
+        // Read once per run, not once per booking: two queries.
+        $internalNames = $this->configOutbox->internalNames();
+        $rows = [];
+        $dropped = 0;
+
+        foreach ($bookings as $booking) {
+            $comment = $this->exportableComment($comments[$booking->id] ?? null, $internalNames, $dropped);
+
+            $rows[(int) $booking->serial_number] = [
+                'serial_number' => (int) $booking->serial_number,
+                'status_id' => (int) $booking->status_id,
+                'personal_id' => isset($decisions[$booking->id]['personal_id']) ? preg_replace('/\D/', '', $decisions[$booking->id]['personal_id']) : null,
+                // The decision's own comment, cleaned; null when the move carried none - the mobile app then sends its general line.
+                'comment' => $comment,
+                'updated_at' => (string) $booking->statusSince()->getTimestamp(),
+            ];
+        }
+
+        if ($dropped > 0) {
+            Log::warning("BookingStatusExportService: {$dropped} comment(s) left out of the booking status file - they name a unit or a department, which must not reach the mobile app.");
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The latest decision made here on each booking: who made it and when. Whoever it was held the turn - a control officer, a vice
+     * approver, an approver, or the admin / super admin acting in one of their turns - so their comment is the decision's comment.
+     * @param array<int, int> $bookingIds
+     * @return array<int, array{personal_id: ?string, user_id: ?int, at: ?Carbon}> booking id => decision
+     */
+    private function decisions(array $bookingIds): array
+    {
+        $decisions = [];
 
         $logs = ApplicationLog::query()
             ->whereIn('booking_id', $bookingIds)
@@ -314,10 +354,77 @@ class BookingStatusExportService
             ->get(['id', 'booking_id', 'user_id', 'created_at']);
 
         foreach ($logs as $log) {
-            $deciders[$log->booking_id] ??= $log->user?->personal_id;
+            $decisions[$log->booking_id] ??= [
+                'personal_id' => $log->user?->personal_id,
+                'user_id' => $log->user_id === null ? null : (int) $log->user_id,
+                'at' => $log->created_at === null ? null : Carbon::parse($log->created_at),
+            ];
         }
 
-        return $deciders;
+        return $decisions;
+    }
+
+    /**
+     * The comment written WITH each decision: BookingWorkflowService saves it in the same transaction as the status, so it is the
+     * decider's own comment, written at the decision. An older note of the same person, and anyone else's comment (the requester's
+     * on submission, one a b2r file brought), is not the decision's and stays here.
+     * @param array<int, array{user_id: ?int, at: ?Carbon}> $decisions booking id => decision
+     * @return array<int, string> booking id => the comment as it is stored
+     */
+    private function decisionComments(array $decisions): array
+    {
+        $withAuthor = array_filter($decisions, fn (array $decision): bool => $decision['user_id'] !== null && $decision['at'] !== null);
+
+        if ($withAuthor === []) {
+            return [];
+        }
+
+        $comments = [];
+
+        // The model's created_at accessor formats the date (d/m/Y), so the rows are read past it, and ordered oldest first:
+        // a later comment of the same decision (there is at most one) overwrites the earlier.
+        $rows = Comment::query()->toBase()
+            ->whereIn('booking_id', array_keys($withAuthor))
+            ->orderBy('id')
+            ->get(['booking_id', 'user_id', 'comment', 'created_at']);
+
+        foreach ($rows as $row) {
+            $decision = $withAuthor[(int) $row->booking_id] ?? null;
+
+            if ($decision === null || (int) $row->user_id !== $decision['user_id']) {
+                continue;
+            }
+
+            // Written at the decision, not before it: the two rows are saved in one transaction, a second or two apart at most.
+            if (Carbon::parse($row->created_at)->gte($decision['at']->copy()->subSeconds(self::COMMENT_WINDOW_SECONDS))) {
+                $comments[(int) $row->booking_id] = (string) $row->comment;
+            }
+        }
+
+        return $comments;
+    }
+
+    /**
+     * One comment ready to leave: inside the whitelist, inside the length, and naming nothing internal.
+     * A comment naming a unit or a department would make the guard block the WHOLE file (and the FTP channel has no guard at all),
+     * so it is left out here instead - the booking's status still goes, only its comment does not.
+     * @param string[] $internalNames
+     */
+    private function exportableComment(?string $comment, array $internalNames, int &$dropped): ?string
+    {
+        $comment = Workflow::sanitizeComment($comment);
+
+        if ($comment === null) {
+            return null;
+        }
+
+        if (PayloadGuard::violations($comment, $internalNames) !== []) {
+            $dropped++;
+
+            return null;
+        }
+
+        return $comment;
     }
 
     /** @return array<int, int|string> serial numbers of the bookings a corrections file covers */
