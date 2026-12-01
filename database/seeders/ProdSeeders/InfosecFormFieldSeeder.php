@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Log;
  */
 class InfosecFormFieldSeeder extends Seeder
 {
-    private const MOBILE_PHONE = 'regex:/^05[012458]\d{7}$/';
+    private const MOBILE_PHONE = 'regex:/^05[0123458]\d{7}$/';
 
     public function run(): void
     {

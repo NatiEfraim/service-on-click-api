@@ -436,7 +436,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -465,7 +465,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר נוסף',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -619,7 +619,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -650,7 +650,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר נוסף',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -1728,7 +1728,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון אינו תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון אינו תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -1757,7 +1757,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר נוסף',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון אינו תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון אינו תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
                 'is_required' => 1,
@@ -1877,7 +1877,7 @@ class FormFieldSeeder extends Seeder
                 'field_type_id' => FieldTypeEnum::TEL->value,
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר טלפון איש קשר',
-                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[012458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
+                    'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/' => 'מספר טלפון לא תקין',
                 ], JSON_UNESCAPED_UNICODE),
                 'editable' => 0,
             ],
