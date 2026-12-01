@@ -110,11 +110,17 @@ class IctFormFieldSeeder extends Seeder
             return;
         }
 
+        // 2026-12-01 (the testers' note 2, resolved): the prefix is a CHOICE of two, never free text; the typed part
+        // is only what comes after it. The two options live in IctOptionFieldSeeder - and, like any select options,
+        // the admins may manage them on the settings screen.
+        $this->create($id, 'username_prefix', 'קידומת', FieldTypeEnum::SELECT, true, [
+            'required' => 'יש לבחור קידומת',
+        ], position: 5, hint: 'הקידומת שלפני שם המשתמש');
         $this->create($id, 'new_username', 'שם משתמש חדש', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין שם משתמש חדש',
             'string' => 'פורמט אינו תקין',
             'max:255' => 'ניתן להזין עד 255 תווים',
-        ], position: 10, hint: 'יש להזין כך: ז"י/אט"ל/החטיבה הטכנולוגית');
+        ], position: 10, hint: 'ההמשך שאחרי הקידומת שנבחרה');
     }
 
     private function seedUserOpenFields(): void
@@ -141,9 +147,19 @@ class IctFormFieldSeeder extends Seeder
             'required' => 'יש להזין מספר טלפון',
             self::PHONE_REGEX => 'מספר טלפון לא תקין',
         ], position: 60, autofillKey: 'phone', autofillLocked: false);
-        // The list is agreed (2026-11-30, the testers' notes): the six departments shared with the departments layer
-        // (DepartmentEnum), seeded as this field's options in IctOptionFieldSeeder - a choice, never free text.
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור מחלקה'], position: 70);
+        // 2026-12-01: the unit first, then a department OF THAT UNIT - both lists come LIVE from the org tables the
+        // super admin manages (options_source), so the form always offers exactly what the org screen holds. The value
+        // stored is the chosen display name (plain text).
+        $this->create($id, 'unit', 'יחידה', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש לבחור יחידה',
+            'string' => 'פורמט אינו תקין',
+            'max:100' => 'ניתן להזין עד 100 תווים',
+        ], position: 65, optionsSource: 'units');
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש לבחור מחלקה',
+            'string' => 'פורמט אינו תקין',
+            'max:100' => 'ניתן להזין עד 100 תווים',
+        ], position: 70, optionsSource: 'unit_departments', dependsOn: ['field' => 'unit']);
         $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80);
         $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90);
         $this->text($id, 'role', 'תפקיד', 'יש להזין תפקיד', position: 100);
@@ -201,6 +217,7 @@ class IctFormFieldSeeder extends Seeder
         ?string $autofillKey = null,
         bool $autofillLocked = true,
         ?array $dependsOn = null,
+        ?string $optionsSource = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -243,6 +260,7 @@ class IctFormFieldSeeder extends Seeder
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
             'depends_on' => $dependsOn,
+            'options_source' => $optionsSource,
         ])->save();
     }
 }

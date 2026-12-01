@@ -38,6 +38,8 @@ class FormField extends Model
         'help_url',
         'autofill_locked',
         'depends_on',
+        // A live choice list (units / unit_departments): options come from the org tables, the value is the chosen name.
+        'options_source',
     ];
 
     protected $hidden = [

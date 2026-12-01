@@ -513,8 +513,11 @@ class RequesterService
         $parentValue = $parent !== null ? (string) ($values[$parent->id] ?? $values[(string) $parent->id] ?? '') : '';
         // A select sends the option's id; the condition names the option.
         $parentLabel = $parentValue !== '' ? (OptionField::query()->whereKey($parentValue)->value('name') ?? $parentValue) : '';
+        $wanted = (array) ($condition['values'] ?? []);
 
-        return in_array($parentLabel, (array) ($condition['values'] ?? []), true);
+        // Named values: the parent must hold one of them. No values: any non-empty parent will do
+        // (the department choice follows the unit choice, whatever unit it is) - the same rule as StoreBookingRequest's.
+        return $wanted === [] ? $parentValue !== '' : in_array($parentLabel, $wanted, true);
     }
 
     /**

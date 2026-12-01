@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Enums\BookingTypeEnum;
 use App\Enums\DepartmentEnum;
-use App\Enums\SystemDomainEnum;
 use App\Models\Booking;
 use App\Models\FormField;
 use App\Models\OptionField;
@@ -119,34 +118,79 @@ class IctFormAdjustmentsTest extends ManagementTestCase
 
     //----------------------------- The מחלקה choice ------------------------------------//
 
-    public function test_the_department_field_is_a_choice_of_the_six_shared_departments(): void
+    public function test_what_the_super_admin_creates_on_the_org_screen_reaches_the_request_form_at_once(): void
     {
-        $response = $this->as(self::PLAIN_USER)
+        // The super admin builds the relation on the org screen: a new unit, and a department under it...
+        $unitId = (int) $this->as(self::SUPER_ADMIN)
+            ->postJson('/api/bookings-super-admin-management/org/units', ['code' => 'K', 'name' => 'כנף בדיקה'])
+            ->assertCreated()->json('data.id');
+
+        $this->as(self::SUPER_ADMIN)
+            ->postJson("/api/bookings-super-admin-management/org/units/{$unitId}/departments", ['name' => 'מחלקת ניסוי'])
+            ->assertCreated();
+
+        // ...and a department under חט"ל too.
+        $this->as(self::SUPER_ADMIN)
+            ->postJson('/api/bookings-super-admin-management/org/units/1/departments', ['name' => 'מחלקה חדשה'])
+            ->assertCreated();
+
+        // The requester's פתיחת משתמש form offers all of it on the very next load - no reseed, no cache.
+        $fields = collect($this->as(self::PLAIN_USER)
             ->getJson('/api/requester/form/' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId())
-            ->assertOk();
+            ->assertOk()->json('data'));
 
-        $field = collect($response->json('data'))->firstWhere('field_name', 'department');
+        $this->assertContains('כנף בדיקה', array_column($fields->firstWhere('field_name', 'unit')['options'], 'name'));
 
-        $this->assertNotNull($field);
-        $this->assertSame('select', strtolower((string) $field['field_type']['name']));
+        $departments = collect($fields->firstWhere('field_name', 'department')['options']);
+        $this->assertSame('כנף בדיקה', $departments->firstWhere('name', 'מחלקת ניסוי')['unit_name']);
+        $this->assertSame('חט"ל', $departments->firstWhere('name', 'מחלקה חדשה')['unit_name']);
 
-        $names = array_column($field['options'], 'name');
-        $expected = array_map(fn (DepartmentEnum $department): string => $department->displayName(), DepartmentEnum::cases());
-
-        sort($names);
-        sort($expected);
-        $this->assertSame($expected, $names, 'exactly the six departments the system shares');
-
-        // תקשוב options live in the ICT id block - these are form options, never rows of the departments table.
-        [$floor, $ceiling] = SystemDomainEnum::ICT->optionRange();
-
-        foreach (array_column($field['options'], 'id') as $optionId) {
-            $this->assertGreaterThanOrEqual($floor, $optionId);
-            $this->assertLessThanOrEqual($ceiling, $optionId);
-        }
+        // And a submission that picks the new pair goes through - the relation is enforced, not decorative.
+        $open = BookingTypeEnum::USER_OPEN_BOOKING;
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $open->getBookingTypeId(), ['values' => [
+            (string) $this->fieldOf($open, 'personal_id')->id => '315552810',
+            (string) $this->fieldOf($open, 'personal_number')->id => '8000123',
+            (string) $this->fieldOf($open, 'first_name')->id => 'ישראל',
+            (string) $this->fieldOf($open, 'last_name')->id => 'ישראלי',
+            (string) $this->fieldOf($open, 'rank')->id => 'סמל',
+            (string) $this->fieldOf($open, 'phone')->id => '0501234567',
+            (string) $this->fieldOf($open, 'unit')->id => 'כנף בדיקה',
+            (string) $this->fieldOf($open, 'department')->id => 'מחלקת ניסוי',
+            (string) $this->fieldOf($open, 'branch')->id => 'ענף א',
+            (string) $this->fieldOf($open, 'section')->id => 'מדור ב',
+            (string) $this->fieldOf($open, 'role')->id => 'בודק',
+            (string) $this->fieldOf($open, 'network')->id => $this->optionIdOf($open, 'network', 'ARMY'),
+            (string) $this->fieldOf($open, 'security_declaration')->id => 1,
+        ]])->assertCreated();
     }
 
-    public function test_a_user_open_submission_takes_a_department_option(): void
+    public function test_the_unit_and_department_are_live_lists_from_the_org_tables(): void
+    {
+        $fields = collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId())
+            ->assertOk()->json('data'));
+
+        $unit = $fields->firstWhere('field_name', 'unit');
+        $department = $fields->firstWhere('field_name', 'department');
+
+        // The unit first: every live unit, the chosen option's id IS its display name.
+        $this->assertSame('units', $unit['options_source']);
+        $unitNames = array_column($unit['options'], 'name');
+        $this->assertContains('חט"ל', $unitNames);
+        $this->assertContains('מקטנא"ר', $unitNames);
+        $this->assertSame(array_column($unit['options'], 'id'), $unitNames, 'the option id IS the name - what is posted is what is stored');
+
+        // Then a department OF that unit: the whole live list, each row naming its unit so the screen can filter.
+        $this->assertSame('unit_departments', $department['options_source']);
+        $this->assertSame('unit', $department['depends_on']['field'] ?? null);
+
+        $byName = collect($department['options'])->keyBy('name');
+        $this->assertSame('חט"ל', $byName['נס"א']['unit_name'], 'a seeded internal department of H');
+        $this->assertSame('חט"ל', $byName[DepartmentEnum::BORDERS_AND_EXPOSURE->displayName()]['unit_name'], 'the shared six are there too');
+        $this->assertSame('מקטנא"ר', $byName['תוא"ם']['unit_name'], 'and the מקטנא"ר departments');
+    }
+
+    public function test_a_user_open_submission_stores_the_chosen_unit_and_its_department(): void
     {
         $open = BookingTypeEnum::USER_OPEN_BOOKING;
         $values = [
@@ -156,7 +200,8 @@ class IctFormAdjustmentsTest extends ManagementTestCase
             (string) $this->fieldOf($open, 'last_name')->id => 'ישראלי',
             (string) $this->fieldOf($open, 'rank')->id => 'סמל',
             (string) $this->fieldOf($open, 'phone')->id => '0501234567',
-            (string) $this->fieldOf($open, 'department')->id => $this->optionIdOf($open, 'department', DepartmentEnum::ADERET->displayName()),
+            (string) $this->fieldOf($open, 'unit')->id => 'חט"ל',
+            (string) $this->fieldOf($open, 'department')->id => 'נס"א',
             (string) $this->fieldOf($open, 'branch')->id => 'ענף א',
             (string) $this->fieldOf($open, 'section')->id => 'מדור ב',
             (string) $this->fieldOf($open, 'role')->id => 'בודק',
@@ -168,12 +213,44 @@ class IctFormAdjustmentsTest extends ManagementTestCase
             ->postJson('/api/bookings/' . $open->getBookingTypeId(), ['values' => $values])
             ->assertCreated();
 
-        // Free text where a choice is demanded is refused.
-        $values[(string) $this->fieldOf($open, 'department')->id] = 'מחלקה כלשהי';
-
+        // A department of ANOTHER unit is refused - the relation the super admin manages is the rule.
+        $values[(string) $this->fieldOf($open, 'department')->id] = 'תוא"ם';
         $this->as(self::PLAIN_USER)
             ->postJson('/api/bookings/' . $open->getBookingTypeId(), ['values' => $values])
-            ->assertUnprocessable();
+            ->assertUnprocessable()
+            ->assertJsonFragment(['values.' . $this->fieldOf($open, 'department')->id => ['יש לבחור מחלקה מהרשימה של היחידה שנבחרה']]);
+
+        // Free text where a choice is demanded is refused; so is a unit nobody defined.
+        $values[(string) $this->fieldOf($open, 'department')->id] = 'מחלקה כלשהי';
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $open->getBookingTypeId(), ['values' => $values])->assertUnprocessable();
+
+        $values[(string) $this->fieldOf($open, 'unit')->id] = 'יחידה שאינה קיימת';
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $open->getBookingTypeId(), ['values' => $values])->assertUnprocessable();
+    }
+
+    public function test_the_username_prefix_is_a_choice_of_two(): void
+    {
+        $rename = BookingTypeEnum::USER_RENAME_BOOKING;
+
+        $field = collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . $rename->getBookingTypeId())
+            ->assertOk()->json('data'))->firstWhere('field_name', 'username_prefix');
+
+        $this->assertSame('select', strtolower((string) $field['field_type']['name']));
+        $this->assertEqualsCanonicalizing(['ז"י/אט"ל/החטיבה הטכנולוגית', 'מקטנא"ר'], array_column($field['options'], 'name'));
+
+        // Chosen, the submission passes; without it, the form is refused.
+        $values = [
+            (string) $this->fieldOf($rename, 'username_prefix')->id => $this->optionIdOf($rename, 'username_prefix', 'מקטנא"ר'),
+            (string) $this->fieldOf($rename, 'new_username')->id => 'מדור תקשורת/ישראל ישראלי',
+        ];
+
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $rename->getBookingTypeId(), ['values' => $values])->assertCreated();
+
+        unset($values[(string) $this->fieldOf($rename, 'username_prefix')->id]);
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $rename->getBookingTypeId(), ['values' => $values])
+            ->assertUnprocessable()
+            ->assertJsonFragment(['values.' . $this->fieldOf($rename, 'username_prefix')->id => ['יש לבחור קידומת']]);
     }
 
     //----------------------------- The rank, מותיקן ------------------------------------//

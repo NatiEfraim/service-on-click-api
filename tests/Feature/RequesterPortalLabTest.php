@@ -178,6 +178,31 @@ class RequesterPortalLabTest extends ManagementTestCase
 
             $expect = ['field_id' => $fieldId, 'name' => $name, 'type_id' => $typeId];
 
+            // An org-driven choice (units / unit_departments, 2026-12-01): the value is the chosen display NAME, and
+            // a department must belong to the unit this very payload chose a moment ago.
+            if (!empty($field['options_source'])) {
+                $options = $field['options'] ?? [];
+
+                if ($field['options_source'] === 'unit_departments') {
+                    $unitField = collect($fields)->first(fn (array $other): bool => ($other['options_source'] ?? null) === 'units');
+                    $chosenUnit = $unitField !== null ? ($values[(int) $unitField['id']] ?? null) : null;
+                    $options = array_values(array_filter($options, fn (array $option): bool => $chosenUnit === null || ($option['unit_name'] ?? null) === $chosenUnit));
+                }
+
+                if ($options === []) {
+                    if (!empty($field['is_required'])) {
+                        $blockedBy[] = $name;
+                    }
+                    continue;
+                }
+
+                $values[$fieldId] = $options[0]['id'];
+                $expect['mode'] = 'exact';
+                $expect['expected'] = $options[0]['name'];
+                $expectations[] = $expect;
+                continue;
+            }
+
             switch ($typeId) {
                 case FieldTypeEnum::SELECT->value:
                     $leaf = $this->leafOption($field['options'] ?? []);

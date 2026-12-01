@@ -52,7 +52,12 @@ return new class extends Migration
             // A field filled by the lookup is locked when the person was found; false = filled but still editable (the mobile phone).
             $table->boolean('autofill_locked')->default(true);
             // {"field": "<field_name>", "values": ["<option>"]}: shown, and required when is_required, only while that field holds one of the values.
+            // Without "values", the field shows once the named field holds anything (the department choice follows the unit choice).
             $table->json('depends_on')->nullable();
+            // A LIVE choice list (2026-12-01): "units" / "unit_departments" - the options come from the org tables at
+            // read time, not from option rows, so what the super admin manages on the org screen is what the form offers.
+            // Such a field stores the chosen DISPLAY NAME as plain text (its field type stays TEXT).
+            $table->string('options_source', 30)->nullable();
             $table->timestamps();
 
             // The seeders' updateOrCreate key, and how the workflow addresses a field.

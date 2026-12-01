@@ -328,7 +328,7 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
 
         $fields = [];
 
-        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'phone', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
+        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'phone', 'unit', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
             $fields[$name] = $this->field(self::USER_OPEN, $name);
         }
 
@@ -341,8 +341,9 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
             (string) $fields['rank']->id => 'רס"ל',
             // Editable autofill: what the requester typed stays.
             (string) $fields['phone']->id => '0529999999',
-            // Since the testers' notes (2026-11-30) the department is a choice of the six shared ones, never free text.
-            (string) $fields['department']->id => $this->optionId($fields['department'], 'רובוטיקה ותמרון'),
+            // 2026-12-01: the unit first, then a department of that unit - both live from the org tables, stored as names.
+            (string) $fields['unit']->id => 'חט"ל',
+            (string) $fields['department']->id => 'רובוטיקה ותמרון',
             (string) $fields['branch']->id => 'ענף תשתיות',
             (string) $fields['section']->id => 'מדור רשתות',
             (string) $fields['role']->id => 'מנהל רשת',

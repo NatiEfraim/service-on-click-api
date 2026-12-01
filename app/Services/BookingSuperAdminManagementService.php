@@ -267,7 +267,11 @@ class BookingSuperAdminManagementService
                 unitId: $unitId,
                 bookingTypeId: $bookingTypeRecord->id,
                 relations: $relations
-            );
+            )
+                // A handler field's choices are the route's machinery (the רמ'ד תו'ב options are a shared mobile
+                // contract), and an org-driven field (options_source) has no option rows - neither is edited here.
+                ->reject(fn ($field) => $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null)
+                ->values();
 
     
             return (new IndexSelectsResource([
@@ -464,6 +468,9 @@ class BookingSuperAdminManagementService
 
     public function updateSelectOptions(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
+        if ($refused = $this->refuseManagedField($formFieldId)) {
+            return $refused;
+        }
         try {
 
             $SelectedFieldTypes = [
@@ -500,6 +507,9 @@ class BookingSuperAdminManagementService
     /** Syncs the option tree of a form field. */
     public function updateOptions(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
+        if ($refused = $this->refuseManagedField($formFieldId)) {
+            return $refused;
+        }
         try {
            
             DB::beginTransaction();
@@ -531,6 +541,9 @@ class BookingSuperAdminManagementService
 
     public function updateOption(int $formFieldId, array $fieldOptions = []): Collection|HttpStatusCodeEnum|OptionField|array
     {
+        if ($refused = $this->refuseManagedField($formFieldId)) {
+            return $refused;
+        }
         $transactionLevel = DB::transactionLevel();
 
         try {
@@ -713,6 +726,9 @@ class BookingSuperAdminManagementService
 
     public function removeSelectOptions(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
+        if ($refused = $this->refuseManagedField($formFieldId)) {
+            return $refused;
+        }
         try {
     
             $SelectedFieldTypes = [
@@ -749,6 +765,9 @@ class BookingSuperAdminManagementService
 
     public function removeOption(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
+        if ($refused = $this->refuseManagedField($formFieldId)) {
+            return $refused;
+        }
         $transactionLevel = DB::transactionLevel();
 
         try {
@@ -1401,6 +1420,23 @@ class BookingSuperAdminManagementService
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
+    }
+
+    /**
+     * Options nobody edits on this screen: a handler field's (the route's machinery - the רמ'ד תו'ב choices are a
+     * shared mobile contract), and an org-driven field's (options_source - its choices live in the org tables).
+     */
+    private function refuseManagedField(int $formFieldId): ?HttpStatusCodeEnum
+    {
+        $field = FormField::query()->find($formFieldId);
+
+        if ($field === null) {
+            return HttpStatusCodeEnum::NOT_FOUND;
+        }
+
+        return $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null
+            ? HttpStatusCodeEnum::FORBIDDEN
+            : null;
     }
 
 }

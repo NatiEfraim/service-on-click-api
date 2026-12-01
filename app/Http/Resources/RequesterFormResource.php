@@ -31,6 +31,9 @@ class RequesterFormResource extends JsonResource
             'help_url'           => $this->help_url,
             'autofill_locked'    => (bool) ($this->autofill_locked ?? true),
             'depends_on'         => $this->depends_on,
+            // A live choice list: "units" / "unit_departments" - the options below come from the org tables, and the
+            // submission stores the chosen option's id, which for these IS the display name (a plain string value).
+            'options_source'     => $this->options_source,
             'field_type'         => [
                 'id'   => $this->fieldType?->id,
                 'name' => $this->fieldType?->name,
@@ -44,11 +47,59 @@ class RequesterFormResource extends JsonResource
 
     private function buildOptions(): ?array
     {
+        if ($this->options_source !== null) {
+            return self::liveOptions((string) $this->options_source);
+        }
+
         if (!$this->relationLoaded('optionField') || $this->optionField->isEmpty()) {
             return null;
         }
 
         return self::optionTree($this->optionField);
+    }
+
+    /**
+     * The live choices of an org-driven field, shaped like option rows. `id` IS the display name - a renderer that
+     * posts the chosen option's id therefore posts exactly what the server validates and stores (the name, as text).
+     * Department rows also carry unit_id / unit_name, so the list can follow the chosen unit on the screen.
+     * @return ?array<int, array<string, mixed>>
+     */
+    public static function liveOptions(string $source): ?array
+    {
+        if ($source === 'units') {
+            return \App\Models\Unit::query()->where('is_deleted', false)->orderBy('id')->get()
+                ->map(fn (\App\Models\Unit $unit): array => [
+                    'id'           => $unit->displayName(),
+                    'name'         => $unit->displayName(),
+                    'code'         => $unit->name,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
+        }
+
+        if ($source === 'unit_departments') {
+            $unitNames = \App\Models\Unit::query()->where('is_deleted', false)->get()
+                ->mapWithKeys(fn (\App\Models\Unit $unit): array => [(int) $unit->id => $unit->displayName()]);
+
+            return \App\Models\Department::query()->where('is_active', true)
+                ->whereIn('unit_id', $unitNames->keys())
+                ->orderBy('unit_id')->orderBy('name')->get()
+                ->map(fn (\App\Models\Department $department): array => [
+                    'id'           => $department->name,
+                    'name'         => $department->name,
+                    'code'         => $department->code_name,
+                    'unit_id'      => (int) $department->unit_id,
+                    'unit_name'    => $unitNames[(int) $department->unit_id] ?? null,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
+        }
+
+        return null;
     }
 
     /**

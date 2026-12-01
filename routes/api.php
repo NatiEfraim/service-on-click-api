@@ -131,6 +131,21 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                 Route::put('/targets', 'setTarget');
             });
 
+            // The select editor for admins (2026-12-01): the same controller the super-admin group uses; a non-super-admin
+            // touches only the choice lists of a type they administer (admin_{type} / admin_ict_{type}), in their own unit
+            // (assertSelectScope). Handler fields and org-driven fields are never editable here, for anyone.
+            Route::controller(BookingSuperAdminManagementController::class)->group(function () {
+                Route::get('/index-selects/{unitId}/{bookingType}', 'indexSelects');
+                Route::get('/get-select-options/{formFieldId}', 'getSelectOptions');
+                Route::get('/get-options', 'getOptions');
+                Route::get('/get-siblings-options/{optionFieldId}', 'getSiblingsOptions');
+                Route::put('/update-select-option/{formFieldId}', 'updateSelectOptions');
+                Route::put('/update-options/{formFieldId}', 'updateOptions');
+                Route::put('/update-option/{formFieldId}', 'updateOption');
+                Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
+                Route::delete('/remove-option/{formFieldId}', 'removeOption');
+            });
+
             Route::controller(ManagementInsightController::class)->group(function () {
                 Route::get('/home', 'home');
                 Route::get('/reports', 'reports');

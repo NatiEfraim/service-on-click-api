@@ -109,8 +109,11 @@ class StoreBookingRequest extends FormRequest
                     $parentValue = $parent ? (string) ($submitted[(string) $parent->id] ?? '') : '';
                     // A select sends the option's id; the condition names the option.
                     $parentLabel = $parentValue !== '' ? (OptionField::query()->whereKey($parentValue)->value('name') ?? $parentValue) : '';
+                    $wanted = (array) ($field->depends_on['values'] ?? []);
 
-                    if (!in_array($parentLabel, (array) ($field->depends_on['values'] ?? []), true)) {
+                    // Named values: the parent must hold one of them. No values: any non-empty parent will do
+                    // (the department choice follows the unit choice, whatever unit it is).
+                    if ($wanted === [] ? $parentValue === '' : !in_array($parentLabel, $wanted, true)) {
                         continue;
                     }
                 }
@@ -159,11 +162,58 @@ class StoreBookingRequest extends FormRequest
                     continue;
                 }
 
+                // An org-driven choice (units / unit_departments): the value is a display NAME and must name a live row.
+                if ($field->options_source !== null) {
+                    if ($error = $this->optionsSourceError($field, (string) $value, $rootFields, $submitted)) {
+                        $v->errors()->add("values.{$fieldId}", $error);
+                    }
+
+                    continue;
+                }
+
                 // A typed value: the field's own rules (regex, max...) and its type.
                 foreach (FieldValueValidator::errorsFor($field, $value) as $error) {
                     $v->errors()->add("values.{$fieldId}", $error);
                 }
             }
         });
+    }
+
+    /**
+     * Whether a submitted org-driven value names a live row: a unit by its display name, or - for the department -
+     * an active department OF THE UNIT the sibling unit field holds (the super admin's org relations, not free text).
+     * @param \Illuminate\Support\Collection<int, FormField> $rootFields
+     * @param array<int|string, mixed> $submitted
+     */
+    private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string
+    {
+        $units = \App\Models\Unit::query()->where('is_deleted', false)->get();
+
+        if ($field->options_source === 'units') {
+            return $units->first(fn (\App\Models\Unit $unit): bool => $unit->displayName() === trim($value)) !== null
+                ? null
+                : 'יש לבחור יחידה מהרשימה';
+        }
+
+        if ($field->options_source === 'unit_departments') {
+            // The unit the form chose: the sibling field named by depends_on (else any field sourced from the units).
+            $unitFieldName = is_array($field->depends_on) ? ($field->depends_on['field'] ?? null) : null;
+            $unitField = $unitFieldName !== null
+                ? $rootFields->firstWhere('field_name', $unitFieldName)
+                : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
+            $unitValue = trim((string) ($submitted[(string) ($unitField?->id)] ?? ''));
+            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
+
+            if ($unit === null) {
+                return 'יש לבחור יחידה לפני בחירת המחלקה';
+            }
+
+            return \App\Models\Department::query()
+                ->where('unit_id', $unit->id)->where('is_active', true)->where('name', trim($value))->exists()
+                    ? null
+                    : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
+        }
+
+        return null;
     }
 }
