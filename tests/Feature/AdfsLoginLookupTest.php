@@ -4,14 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\UserService;
-use GuzzleHttp\Client;
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
-use GuzzleHttp\Psr7\Request;
-use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -19,15 +14,12 @@ use Tests\TestCase;
 /**
  * The ADFS login only finds the person in the database - by personal number, else by the ID number Vatican holds
  * for that personal number - fills in the identifier the row lacks, and never creates anyone.
- * Vatican is a Guzzle mock here; the ADFS controller itself is checked against a mock ADFS outside PHPUnit,
- * because it replaces the app's AuthController only in the Docker image.
+ * Vatican is Laravel's HTTP fake here (VaticanService talks through the Http client); the ADFS controller itself is
+ * checked against a mock ADFS outside PHPUnit, because it replaces the app's AuthController only in the Docker image.
  */
 class AdfsLoginLookupTest extends TestCase
 {
     use RefreshDatabase;
-
-    /** @var array<int, array{request: Request, response: ?Response}> what the app sent to the mock Vatican, in order */
-    private array $vaticanRequests = [];
 
     protected function setUp(): void
     {
@@ -43,10 +35,10 @@ class AdfsLoginLookupTest extends TestCase
     {
         $user = User::factory()->create(['personal_number' => '8000001', 'personal_id' => '123456782']);
 
-        $this->vaticanAnswers([]);
+        Http::fake();
 
         $this->assertTrue($user->is($this->findForAdfsLogin('8000001')));
-        $this->assertCount(0, $this->vaticanRequests);
+        Http::assertNothingSent();
     }
 
     public function test_a_person_found_by_personal_number_without_an_id_number_gets_it_from_vatican(): void
@@ -58,15 +50,16 @@ class AdfsLoginLookupTest extends TestCase
         $this->assertTrue($user->is($this->findForAdfsLogin('8000002')));
         $this->assertSame('123456782', $user->fresh()->personal_id);
 
-        // The systems login first, then the person, asking only for the numbers and the name.
-        $this->assertCount(2, $this->vaticanRequests);
-        $login = $this->vaticanRequests[0]['request'];
-        $lookup = $this->vaticanRequests[1]['request'];
-        $this->assertSame('/api/systems/login', $login->getUri()->getPath());
-        $this->assertSame('/api/users/8000002', $lookup->getUri()->getPath());
-        $this->assertSame('Bearer vatican-token', $lookup->getHeaderLine('Authorization'));
-        parse_str($lookup->getUri()->getQuery(), $query);
-        $this->assertSame('personalNumber,personalId,firstName,surname', $query['columns']);
+        // The systems login first, then the person, asking for the fixed column list - the rank among them.
+        $recorded = Http::recorded();
+        $this->assertCount(2, $recorded);
+        [$login] = $recorded[0];
+        [$lookup] = $recorded[1];
+        $this->assertSame('http://vatican.test/api/systems/login', $login->url());
+        $this->assertStringStartsWith('http://vatican.test/api/users/8000002?', $lookup->url());
+        $this->assertSame('Bearer vatican-token', $lookup->header('Authorization')[0] ?? null);
+        parse_str((string) parse_url($lookup->url(), PHP_URL_QUERY), $query);
+        $this->assertSame('firstName,surname,personalId,phoneNumber,population,classification,rank', $query['columns']);
     }
 
     public function test_a_bare_row_found_by_the_id_number_gets_the_personal_number_and_name_without_a_duplicate(): void
@@ -157,9 +150,9 @@ class AdfsLoginLookupTest extends TestCase
     {
         $user = User::factory()->create(['personal_number' => '8000009', 'personal_id' => null]);
 
-        $this->vaticanAnswers([
-            new Response(200, [], json_encode(['access_token' => 'vatican-token'])),
-            new Response(404, [], json_encode(['message' => 'not found'])),
+        Http::fake([
+            'vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
+            'vatican.test/api/users/*' => Http::response(['message' => 'not found'], 404),
         ]);
 
         $this->assertTrue($user->is($this->findForAdfsLogin('8000009')));
@@ -169,12 +162,10 @@ class AdfsLoginLookupTest extends TestCase
     public function test_an_unreachable_vatican_keeps_a_known_personal_number_in_and_an_unknown_one_out(): void
     {
         $user = User::factory()->create(['personal_number' => '8000010', 'personal_id' => null]);
-        $down = fn() => new ConnectException('Vatican is down', new Request('POST', 'http://vatican.test/api/systems/login'));
 
-        $this->vaticanAnswers([$down()]);
+        Http::fake(fn () => throw new ConnectionException('Vatican is down'));
+
         $this->assertTrue($user->is($this->findForAdfsLogin('8000010')));
-
-        $this->vaticanAnswers([$down()]);
         $this->assertNull($this->findForAdfsLogin('8000011'));
     }
 
@@ -224,51 +215,41 @@ class AdfsLoginLookupTest extends TestCase
     {
         $user = User::factory()->create(['personal_number' => '9810738', 'personal_id' => '666666664']);
 
-        $this->vaticanAnswers([]);
+        Http::fake();
 
         $this->assertTrue($user->is($this->findForAdfsLogin('99810738', '9810738')));
-        $this->assertCount(0, $this->vaticanRequests);
+        Http::assertNothingSent();
     }
 
     public function test_a_deleted_user_is_still_found_so_the_login_can_refuse_them(): void
     {
+        // Registered once: the first phase finds its person without asking Vatican, the second phase consumes it.
+        $this->vaticanKnows('8000016', '777777775');
+
         $byNumber = User::factory()->deleted()->create(['personal_number' => '8000015', 'personal_id' => '555555559']);
-        $this->vaticanAnswers([]);
 
         $found = $this->findForAdfsLogin('8000015');
         $this->assertTrue($byNumber->is($found));
         $this->assertTrue($found->is_deleted);
 
         $byIdNumber = User::factory()->deleted()->bookingOwner()->create(['personal_id' => '777777775']);
-        $this->vaticanKnows('8000016', '777777775');
 
         $found = $this->findForAdfsLogin('8000016');
         $this->assertTrue($byIdNumber->is($found));
         $this->assertTrue($found->is_deleted);
     }
 
-    /** What the mock Vatican answers, in order; every request the app sends is kept in $vaticanRequests. @param array<int, Response|\Throwable> $answers */
-    private function vaticanAnswers(array $answers): void
-    {
-        $this->vaticanRequests = [];
-
-        $stack = HandlerStack::create(new MockHandler($answers));
-        $stack->push(Middleware::history($this->vaticanRequests));
-
-        $this->app->instance(Client::class, new Client(['handler' => $stack]));
-    }
-
-    /** Vatican knows the person: it logs the app in, then returns the record with this ID number. */
+    /** Vatican knows the person: it logs the app in, then returns the record with this ID number - and only for this number's URL. */
     private function vaticanKnows(string $personalNumber, mixed $personalId, ?string $firstName = null, ?string $surname = null): void
     {
-        $this->vaticanAnswers([
-            new Response(200, [], json_encode(['access_token' => 'vatican-token'])),
-            new Response(200, [], json_encode([[
+        Http::fake([
+            'vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
+            'vatican.test/api/users/' . $personalNumber . '*' => Http::response([[
                 'personal_number' => $personalNumber,
                 'personal_id' => $personalId,
                 'first_name' => $firstName,
                 'surname' => $surname,
-            ]])),
+            ]]),
         ]);
     }
 

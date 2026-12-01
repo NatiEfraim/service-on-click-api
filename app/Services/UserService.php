@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Enums\AdfsColumnsEnum;
 use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
 use App\Enums\PaginationEnum;
@@ -15,9 +14,6 @@ use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Traits\GrantsIctRequesterPermissions;
 use Spatie\Permission\Models\Permission;
-use GuzzleHttp\Client;
-use GuzzleHttp\Exception\ResponseException;
-use Illuminate\Support\Str;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +26,7 @@ class UserService
     const MIN_LEN = 1;
     const MAX_LEN = 9;
 
-    public function __construct(private readonly StorageService $storageService) {}
+    public function __construct(private readonly StorageService $storageService, private readonly VaticanService $vatican) {}
 
     /** The authenticated user: name, personal number and role labels (CurrentUserResource). */
     public function user(): mixed
@@ -279,93 +275,22 @@ class UserService
         return $permissions->pluck('name')->sort()->values()->all();
     }
 
-    /** Public entry-point for a Vatican lookup by personal number; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string} */
-    public function lookupFromVatican(string $personalNumber): ?array
+    /**
+     * Public entry-point for a Vatican lookup by personal number, shaped for the screens: the person, or NOT_FOUND /
+     * INTERNAL_SERVER_ERROR (never an exception).
+     * @return HttpStatusCodeEnum|array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string, phone: ?string}
+     */
+    public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
     {
-        return $this->getUserFromVatican($personalNumber);
+        return $this->vatican->person($personalNumber);
     }
 
-    /** Looks a person up in Vatican for their ID number, name and (when a column is configured) rank; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string} */
+    /** The Vatican person for the login flow: null when unknown or unreachable - the login carries on without it. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string, phone: ?string} */
     private function getUserFromVatican(string $personalNumber): ?array
     {
-        try {
-            $client = app(Client::class);
-            $vaticanUrl = config('services.vatican.url');
-            $vaticanToken = config('services.vatican.token');
+        $person = $this->vatican->person($personalNumber);
 
-            // The rank column is asked for only when its Vatican name is known (VATICAN_RANK_COLUMN): an unknown column
-            // must never risk the whole lookup, and without one the rank simply comes back null - the form then asks
-            // the person to type it.
-            $rankColumn = trim((string) config('services.vatican.rank_column', ''));
-
-            $queryParams = [
-                'columns' => implode(',', array_filter([
-                    AdfsColumnsEnum::PERSONAL_NUMBER->value,
-                    AdfsColumnsEnum::PERSONAL_ID->value,
-                    AdfsColumnsEnum::FIRST_NAME->value,
-                    AdfsColumnsEnum::SURNAME->value,
-                    $rankColumn !== '' ? $rankColumn : null,
-                ])),
-            ];
-
-            $response = $client->post(
-                $vaticanUrl . "/api/systems/login",
-                [
-                    'verify' => false,
-                    'headers' => [
-                        'Accept' => 'application/json',
-                    ],
-                    'json' => [
-                        'token' => $vaticanToken,
-                    ]
-                ]
-            );
-            $loginToVatican = json_decode($response->getBody()->getContents(), true);
-            $vaticanAccessToken = $loginToVatican['access_token'];
-
-            $response = $client->get(
-                $vaticanUrl . "/api/users/" . rawurlencode($personalNumber),
-                [
-                    'verify' => false,
-                    'query' => $queryParams,
-                    'headers' => [
-                        'Authorization' => 'Bearer ' . $vaticanAccessToken,
-                    ],
-                ]
-            );
-
-            $userFromVatican = json_decode($response->getBody(), true);
-            if (is_array($userFromVatican) && array_is_list($userFromVatican)) {
-                $userFromVatican = $userFromVatican[0] ?? null;
-            }
-            if (empty($userFromVatican['personal_number'])) {
-                return null;
-            }
-
-            $firstName = is_string($userFromVatican['first_name'] ?? null) ? trim($userFromVatican['first_name']) : null;
-            $surname = is_string($userFromVatican['surname'] ?? null) ? trim($userFromVatican['surname']) : null;
-            // The response names a requested column in snake_case (personalNumber -> personal_number), the rank too.
-            $rank = $rankColumn === '' ? null : ($userFromVatican[Str::snake($rankColumn)] ?? null);
-            $rank = is_string($rank) ? trim($rank) : null;
-
-            return [
-                'personal_number' => (string) $userFromVatican['personal_number'],
-                'personal_id' => $this->normalizePersonalId($userFromVatican['personal_id'] ?? null),
-                'full_name' => $this->fullName($firstName, $surname),
-                // The two halves as Vatican keeps them, for forms that hold them apart (the clearance grant).
-                'first_name' => $firstName === '' ? null : $firstName,
-                'surname' => $surname === '' ? null : $surname,
-                'rank' => $rank === '' || $rank === null ? null : $rank,
-            ];
-        } catch (ResponseException $e) {
-            if ($e->getResponse()->getStatusCode() !== 404) {
-                Log::error('Vatican lookup failed: ' . $e->getMessage());
-            }
-            return null;
-        } catch (\Exception $e) {
-            Log::error('Vatican lookup failed: ' . $e->getMessage());
-            return null;
-        }
+        return $person instanceof HttpStatusCodeEnum ? null : $person;
     }
 
     /**
@@ -404,14 +329,6 @@ class UserService
         }
 
         return $userIds;
-    }
-
-    /** First name and surname as one name; null when Vatican gave neither. */
-    private function fullName(mixed $firstName, mixed $surname): ?string
-    {
-        $parts = array_filter([$firstName, $surname], fn ($part) => is_string($part) && trim($part) !== '');
-
-        return $parts === [] ? null : implode(' ', array_map('trim', $parts));
     }
 
     /** An ID number as stored: nine digits with leading zeros; null for anything else (empty, too long, not digits, all zeros). @return ?string */

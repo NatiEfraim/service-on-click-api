@@ -31,9 +31,10 @@ class BookingSuperAdminManagementController extends Controller
     }
 
     /**
-     * The select editor serves two doors since 2026-12-01: the super-admin group (everything) and the admin group,
-     * where an admin - or the ICT desk commander - manages only the choice lists of a booking type they administer
-     * (admin_{type} / admin_ict_{type}), in their own unit. A super admin passes untouched.
+     * The select editor (and the field-label rename) serves two doors since 2026-12-01: the super-admin group
+     * (everything) and the admin group, where an admin - or the ICT desk commander, or the infosec commander -
+     * manages only a booking type they administer (admin_{type} / admin_ict_{type} / infosec_officer_{type}), in
+     * their own unit. A super admin passes untouched.
      */
     private function assertSelectScope(?int $unitId = null, ?int $bookingTypeId = null, ?int $formFieldId = null, ?int $optionFieldId = null): void
     {
@@ -62,11 +63,67 @@ class BookingSuperAdminManagementController extends Controller
         $administers = $bookingTypeId !== null && (
             in_array(PermissionEnum::ADMIN->keyForId($bookingTypeId), $names, true)
             || in_array(PermissionEnum::ADMIN_ICT->keyForId($bookingTypeId), $names, true)
+            || in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
         );
 
         if ($unitId === null || !$administers || (int) $user->unit_id !== $unitId) {
             throw new DomainError('ניהול הבחירות שמור למנהל סוג הקריאה ביחידתו', 403);
         }
+    }
+
+    /**
+     * PUT …/update-field-label/{formFieldId} - rename a field's Hebrew label (display name ONLY): typed inputs, the
+     * Vatican-filled fields and the declaration checkbox included; the shared mobile contract's fields refused.
+     */
+    public function updateFieldLabel(int $formFieldId, \App\Http\Requests\UpdateFieldLabelRequest $request): JsonResponse
+    {
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
+        $result = $this->bookingSuperAdminManagementService->updateFieldLabel(
+            formFieldId: $formFieldId,
+            displayName: (string) $request->input('field_display_name'),
+        );
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(['message' => 'שדה זה אינו ניתן לשינוי במסך זה'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($result instanceof HttpStatusCodeEnum) {
+            return match ($result) {
+                HttpStatusCodeEnum::NOT_FOUND => response()->json(['message' => 'אין תוצאות'], Response::HTTP_NOT_FOUND),
+                HttpStatusCodeEnum::BAD_REQUEST => response()->json(['message' => 'יש להזין שם שדה'], Response::HTTP_BAD_REQUEST),
+                default => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
+            };
+        }
+
+        return response()->json(['data' => $result], Response::HTTP_OK);
+    }
+
+    /**
+     * POST …/infosec-guidelines - upload the real הנחיות ביטחון המידע PDF. Reserved for the three commanders
+     * (super admin, מפקד תקשוב, מפקד ביטחון מידע): from the moment it lands, GET /requester/infosec-guidelines
+     * serves it to every requester instead of the placeholder.
+     */
+    public function uploadInfosecGuidelines(\App\Http\Requests\UploadInfosecGuidelinesRequest $request): JsonResponse
+    {
+        $user = Auth::user();
+        $mayUpload = $user !== null && (
+            $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::ADMIN_ICT->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::INFOSEC_OFFICER->toSpatieRoleName())
+        );
+
+        if (!$mayUpload) {
+            return response()->json(['message' => 'העלאת ההנחיות שמורה למפקדי ביטחון המידע והתקשוב'], Response::HTTP_FORBIDDEN);
+        }
+
+        $result = $this->bookingSuperAdminManagementService->uploadInfosecGuidelines($request->file('file'));
+
+        if ($result !== HttpStatusCodeEnum::OK) {
+            return response()->json(['message' => 'שירות האחסון אינו זמין כעת, נסו שוב מאוחר יותר'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        return response()->json(['message' => 'קובץ ההנחיות הועלה בהצלחה'], Response::HTTP_OK);
     }
 
     /** Assign/remove admin roles and permissions per booking type. */

@@ -28,9 +28,11 @@ use App\Support\PermissionRules;
 use App\Traits\AuditsConfigChanges;
 use App\Traits\AuditsPermissionChanges;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Illuminate\Support\Str;
@@ -269,8 +271,10 @@ class BookingSuperAdminManagementService
                 relations: $relations
             )
                 // A handler field's choices are the route's machinery (the רמ'ד תו'ב options are a shared mobile
-                // contract), and an org-driven field (options_source) has no option rows - neither is edited here.
-                ->reject(fn ($field) => $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null)
+                // contract), an org-driven field (options_source) has no option rows, and a field that is not a
+                // choice list (the declaration CHECKBOX) takes no options at all - none is edited here.
+                ->reject(fn ($field) => $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null
+                    || !in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true))
                 ->values();
 
     
@@ -1434,9 +1438,81 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::NOT_FOUND;
         }
 
+        // 2026-12-01: a field not DEFINED as a choice list (רשימת בחירה) can never gain options - a checkbox is
+        // binary and a text field takes a typed value, so their "choices" would be nonsense the form never shows.
         return $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null
+            || !in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true)
             ? HttpStatusCodeEnum::FORBIDDEN
             : null;
+    }
+
+    /**
+     * Renames a field's Hebrew label - the one edit the settings screen allows on fields that are NOT choice lists
+     * (typed inputs and the Vatican-filled fields), and on choice lists too. Only the label: the machinery
+     * (field_name, type, rules, autofill) never moves, and the shared mobile contract's fields are untouchable.
+     */
+    public function updateFieldLabel(int $formFieldId, string $displayName): array|HttpStatusCodeEnum
+    {
+        try {
+            $field = FormField::query()->find($formFieldId);
+
+            if ($field === null) {
+                return HttpStatusCodeEnum::NOT_FOUND;
+            }
+
+            if ($field->isMobileOwned()) {
+                return HttpStatusCodeEnum::FORBIDDEN;
+            }
+
+            $displayName = trim($displayName);
+
+            if ($displayName === '') {
+                return HttpStatusCodeEnum::BAD_REQUEST;
+            }
+
+            $before = (string) $field->field_display_name;
+            $field->update(['field_display_name' => $displayName]);
+
+            app(AuditService::class)->record([
+                'action' => 'config.field.rename',
+                'entity_type' => 'form_field',
+                'entity_id' => (string) $field->id,
+                'unit_id' => $field->unit_id,
+                'booking_type_id' => $field->booking_type_id,
+                'before' => ['field_display_name' => $before],
+                'after' => ['field_display_name' => $displayName],
+            ], Auth::user());
+
+            return ['form_field_id' => (int) $field->id, 'field_display_name' => $displayName];
+        } catch (\Exception $e) {
+            Log::error($e->getMessage());
+            $this->storageService->logToS3();
+            return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
+        }
+    }
+
+    /** Where the uploaded הנחיות ביטחון המידע PDF lives in the bucket; GET /requester/infosec-guidelines serves it first. */
+    public const INFOSEC_GUIDELINES_KEY = 'infosec-guidelines/guidelines.pdf';
+
+    /** Stores the real regulations PDF the commanders upload - from then on every requester reads it instead of the placeholder. */
+    public function uploadInfosecGuidelines(UploadedFile $file): HttpStatusCodeEnum
+    {
+        try {
+            Storage::disk(config('filesystems.storage_service'))->put(self::INFOSEC_GUIDELINES_KEY, $file->get());
+
+            app(AuditService::class)->record([
+                'action' => 'config.guidelines.upload',
+                'entity_type' => 'file',
+                'entity_id' => self::INFOSEC_GUIDELINES_KEY,
+                'after' => ['original_name' => $file->getClientOriginalName(), 'size' => $file->getSize()],
+            ], Auth::user());
+
+            return HttpStatusCodeEnum::OK;
+        } catch (\Exception $e) {
+            Log::error('Infosec guidelines upload failed: ' . $e->getMessage());
+            $this->storageService->logToS3();
+            return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
+        }
     }
 
 }

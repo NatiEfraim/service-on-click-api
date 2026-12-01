@@ -58,14 +58,16 @@ class InfosecFormFieldSeeder extends Seeder
         $text = fn (string $required): array => ['required' => $required, 'string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'];
 
         // --- Requester section: פרטים נוספים (positions 10..160) ---
-        $this->create($id, ClearanceGrantFields::PERSONAL_ID, 'תעודת זהות', FieldTypeEnum::TEXT, true, [
-            'required' => 'יש להזין מספר תעודת זהות',
-            'regex:/^\d{9}$/' => 'תעודת זהות חייבת להכיל 9 ספרות בדיוק',
-        ], position: 10, lookupSource: 'person');
+        // 2026-12-01: the lookup key is the PERSONAL NUMBER - Vatican is keyed by it, so it finds candidates the
+        // system never met; the ID number comes back from Vatican and locks.
         $this->create($id, ClearanceGrantFields::PERSONAL_NUMBER, 'מספר אישי', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר אישי',
             'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
-        ], position: 20, autofillKey: 'personal_number');
+        ], position: 10, lookupSource: 'person');
+        $this->create($id, ClearanceGrantFields::PERSONAL_ID, 'תעודת זהות', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש להזין מספר תעודת זהות',
+            'regex:/^\d{9}$/' => 'תעודת זהות חייבת להכיל 9 ספרות בדיוק',
+        ], position: 20, autofillKey: 'personal_id');
         $this->create($id, ClearanceGrantFields::FIRST_NAME, 'שם פרטי', FieldTypeEnum::TEXT, true, $text('יש להזין שם פרטי'), position: 30, autofillKey: 'first_name');
         $this->create($id, ClearanceGrantFields::LAST_NAME, 'שם משפחה', FieldTypeEnum::TEXT, true, $text('יש להזין שם משפחה'), position: 40, autofillKey: 'last_name');
         $this->create($id, 'phone', 'מספר טלפון', FieldTypeEnum::TEL, true, [
@@ -75,13 +77,17 @@ class InfosecFormFieldSeeder extends Seeder
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60);
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70);
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
-        $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג שירות'], position: 90);
+        // 2026-12-01: Vatican's population (קבע/חובה/מילואים/אע"צ) prefills and locks the choice; a person it holds
+        // none for - or a value the list does not offer - leaves the choice to the requester.
+        $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג שירות'], position: 90, autofillKey: 'service_type');
         $this->create($id, 'commander_name', 'שם מפקד', FieldTypeEnum::TEXT, true, $text('יש להזין שם מפקד'), position: 100);
         $this->create($id, 'commander_phone', 'נייד מפקד', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק נייד מפקד',
             self::MOBILE_PHONE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
         ], position: 110);
-        $this->create($id, ClearanceGrantFields::REQUESTED_LEVEL, 'רמת סיווג', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רמת סיווג'], position: 120);
+        // Vatican's current classification is OFFERED as the starting choice but never locked: the whole point of
+        // the request may be a higher level (העלאת רמת סיווג), so the requester may change it.
+        $this->create($id, ClearanceGrantFields::REQUESTED_LEVEL, 'רמת סיווג', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רמת סיווג'], position: 120, autofillKey: 'requested_level', autofillLocked: false);
         $this->create($id, 'preferred_interview_location', 'מיקום מועדף לתחקיר', FieldTypeEnum::SELECT, false, [], position: 130, colSpan: 2);
         $this->create($id, 'candidate_role', 'תפקיד נדרש', FieldTypeEnum::TEXT_AREA, true, [
             'required' => 'יש להזין תפקיד',
@@ -185,6 +191,7 @@ class InfosecFormFieldSeeder extends Seeder
         FormSectionEnum $section = FormSectionEnum::REQUESTER,
         ?string $lookupSource = null,
         ?string $autofillKey = null,
+        bool $autofillLocked = true,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -226,6 +233,7 @@ class InfosecFormFieldSeeder extends Seeder
             'section' => $section->value,
             'lookup_source' => $lookupSource,
             'autofill_key' => $autofillKey,
+            'autofill_locked' => $autofillLocked,
         ])->save();
     }
 

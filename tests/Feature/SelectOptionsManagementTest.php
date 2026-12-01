@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\RoleEnum;
 use App\Models\FormField;
 use App\Models\OptionField;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * The choice-list editor on the admin door (2026-12-01): an admin - or the ICT desk commander - manages the select
@@ -119,6 +122,107 @@ class SelectOptionsManagementTest extends ManagementTestCase
         $listedOpen = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER_BASE . '/index-selects/1/user-open')->assertOk()->json('data.details'))->pluck('id');
         $this->assertNotContains((int) $unitField->id, $listedOpen->all());
         $this->assertNotContains((int) $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'department')->id, $listedOpen->all());
+    }
+
+    public function test_options_land_only_on_fields_defined_as_choice_lists(): void
+    {
+        // The declaration CHECKBOX of פתיחת משתמש is binary - "choices" under it are nonsense the form never shows.
+        $checkbox = $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'security_declaration');
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER_BASE . "/update-option/{$checkbox->id}", [
+            'form_field_id' => $checkbox->id,
+            'option_name' => 'אפשרות על תיבת סימון',
+        ])->assertForbidden()->assertJsonPath('message', 'אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה');
+
+        // A typed field (ענף) all the more so: a field not DEFINED as a choice list can never gain options.
+        $text = $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'branch');
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER_BASE . "/update-option/{$text->id}", [
+            'form_field_id' => $text->id,
+            'option_name' => 'אפשרות על שדה טקסט',
+        ])->assertForbidden();
+
+        $this->assertSame(0, OptionField::query()->whereIn('form_field_id', [$checkbox->id, $text->id])->count());
+
+        // And the editor's listing offers neither - only the real choice lists.
+        $listed = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER_BASE . '/index-selects/1/user-open')->assertOk()->json('data.details'))->pluck('id');
+        $this->assertNotContains((int) $checkbox->id, $listed->all());
+        $this->assertNotContains((int) $text->id, $listed->all());
+        $this->assertContains((int) $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'network')->id, $listed->all(), 'the real choice list stays');
+    }
+
+    public function test_the_infosec_commander_manages_the_clearance_choices_on_the_admin_door(): void
+    {
+        $this->createDomainPeople();
+
+        $level = $this->fieldOf(BookingTypeEnum::CLEARANCE_GRANT_BOOKING, 'requested_level');
+
+        $this->as(self::INFOSEC_OFFICER)->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id,
+            'option_name' => 'סודי במיוחד',
+            'code' => 'extra_secret',
+        ])->assertOk();
+
+        $this->assertNotNull(OptionField::query()->where('form_field_id', $level->id)->where('name', 'סודי במיוחד')->first());
+
+        // Their writ ends at their own domain: an ICT list refuses them, and the camp admin never touches 14.
+        $ict = $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name');
+        $this->as(self::INFOSEC_OFFICER)->putJson(self::ADMIN_BASE . "/update-option/{$ict->id}", [
+            'form_field_id' => $ict->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+    }
+
+    public function test_the_hebrew_label_is_renamable_but_never_the_mobile_contracts(): void
+    {
+        $this->createPerson('1000032', RoleEnum::ADMIN_ICT);
+
+        // The ICT commander renames a Vatican-locked field and the declaration checkbox of פתיחת משתמש.
+        $rank = $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'rank');
+        $this->as('1000032')->putJson(self::ADMIN_BASE . "/update-field-label/{$rank->id}", ['field_display_name' => 'דרגה צבאית'])
+            ->assertOk()->assertJsonPath('data.field_display_name', 'דרגה צבאית');
+
+        $checkbox = $this->fieldOf(BookingTypeEnum::USER_OPEN_BOOKING, 'security_declaration');
+        $this->as('1000032')->putJson(self::ADMIN_BASE . "/update-field-label/{$checkbox->id}", [
+            'field_display_name' => 'קראתי את נוהל אבטחת המידע ואני מאשר/ת',
+        ])->assertOk();
+
+        $byName = collect($this->as(self::PLAIN_USER)->getJson('/api/requester/form/' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId())->json('data'))->keyBy('field_name');
+        $this->assertSame('דרגה צבאית', $byName['rank']['field_display_name']);
+        $this->assertSame('קראתי את נוהל אבטחת המידע ואני מאשר/ת', $byName['security_declaration']['field_display_name']);
+
+        // The shared mobile contract keeps its names, even from the super admin; and a blank label is refused.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER_BASE . '/update-field-label/106', ['field_display_name' => 'שם אחר'])
+            ->assertForbidden();
+        $this->as('1000032')->putJson(self::ADMIN_BASE . "/update-field-label/{$rank->id}", ['field_display_name' => ''])->assertUnprocessable();
+
+        // The camp admin holds no admin_{user-open}: the ICT labels are not theirs.
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/update-field-label/{$rank->id}", ['field_display_name' => 'ניסיון'])->assertForbidden();
+    }
+
+    public function test_the_commanders_upload_the_real_guidelines_pdf(): void
+    {
+        Storage::fake(config('filesystems.storage_service'));
+        $this->createPerson('1000033', RoleEnum::ADMIN_ICT);
+        $this->createDomainPeople();
+
+        $pdf = UploadedFile::fake()->createWithContent('הנחיות אמיתיות.pdf', "%PDF-1.7\nREAL REGULATIONS BODY\n%%EOF");
+
+        // The camp admin may not; the two domain commanders may - and from that moment every requester reads the upload.
+        $this->as(self::ADMIN)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertForbidden();
+        $this->as(self::INFOSEC_OFFICER)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertOk();
+        $this->as('1000033')->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertOk();
+
+        $served = $this->as(self::PLAIN_USER)->get('/api/requester/infosec-guidelines');
+        $served->assertOk();
+        $this->assertStringContainsString('REAL REGULATIONS BODY', (string) $served->getContent());
+        $this->assertSame('application/pdf', $served->headers->get('Content-Type'));
+
+        // A non-PDF is refused; a plain user never reaches the upload at all (the door's roles).
+        $this->as('1000033')->post(self::ADMIN_BASE . '/infosec-guidelines', [
+            'file' => UploadedFile::fake()->createWithContent('לא-מסמך.txt', 'סתם טקסט'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->as(self::PLAIN_USER)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertForbidden();
     }
 
     public function test_the_username_prefix_options_are_manageable_like_any_select(): void

@@ -130,17 +130,21 @@ class IctFormFieldSeeder extends Seeder
             return;
         }
 
-        // text, not a number: an ID number may start with 0. It looks the person up and fills the fields below (מותיקן).
+        // 2026-12-01: the lookup key is the PERSONAL NUMBER (מ.א) - Vatican is keyed by it, so it finds people the
+        // system never met. Typing it looks the person up and fills the fields below (מותיקן).
+        $this->create($id, 'personal_number', 'מ.א', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש להזין מספר אישי',
+            'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
+        ], position: 10, lookupSource: 'person');
+        // מותיקן, נעול (locked once the person is found). Text, not a number: an ID number may start with 0.
         $this->create($id, 'personal_id', 'ת.ז', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר תעודת זהות',
             'regex:/^\d{9}$/' => 'תעודת זהות חייבת להכיל 9 ספרות בדיוק',
-        ], position: 10, lookupSource: 'person');
-        // מותיקן, נעול (locked once the person is found)
-        $this->text($id, 'personal_number', 'מ.א', 'יש להזין מספר אישי', 20, position: 20, autofillKey: 'personal_number');
+        ], position: 20, autofillKey: 'personal_id');
         $this->text($id, 'first_name', 'שם פרטי', 'יש להזין שם פרטי', position: 30, autofillKey: 'first_name');
         $this->text($id, 'last_name', 'שם משפחה', 'יש להזין שם משפחה', position: 40, autofillKey: 'last_name');
-        // מותיקן, נעול - filled when Vatican serves a rank column (VATICAN_RANK_COLUMN); until then the lookup returns
-        // null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
+        // מותיקן, נעול - the rank object's name as Vatican serves it; for a person Vatican holds no rank for, the
+        // lookup returns null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
         $this->text($id, 'rank', 'דרגה', 'יש להזין דרגה', position: 50, autofillKey: 'rank');
         // מותיקן, ניתן לעריכה
         $this->create($id, 'phone', 'טלפון נייד', FieldTypeEnum::TEL, true, [

@@ -121,17 +121,17 @@ class RequesterService
     // -------------------------------------------------------------------------
 
     /**
-     * The details of a person by ID number, for a form that has a lookup field; the attempt is audited.
+     * The details of a person by personal number (מספר אישי), for a form that has a lookup field; the attempt is audited.
      * @return array{found: bool, available: bool, person: ?array<string, ?string>}
      */
-    public function lookupPerson(User $user, int $bookingTypeId, string $personalId): array
+    public function lookupPerson(User $user, int $bookingTypeId, string $personalNumber): array
     {
-        $result = $this->personLookup->byPersonalId($personalId);
+        $result = $this->personLookup->byPersonalNumber($personalNumber);
 
         $this->audit->record([
             'action' => 'person.lookup',
             'entity_type' => 'person',
-            'entity_id' => $personalId,
+            'entity_id' => $personalNumber,
             'unit_id' => $user->unit_id,
             'booking_type_id' => $bookingTypeId,
             'after' => ['found' => $result['found'], 'available' => $result['available'], 'source' => $result['source']],
@@ -403,8 +403,8 @@ class RequesterService
     }
 
     /**
-     * When the form has a person lookup field, looks the submitted ID number up again and overwrites every autofill field with what
-     * the source says; a person who is not found keeps what the requester typed.
+     * When the form has a person lookup field, looks the submitted personal number up again and overwrites every autofill field with
+     * what the source says; a person who is not found keeps what the requester typed.
      * @param \Illuminate\Support\Collection<int, FormField> $fields keyed by id
      * @param array<string, mixed> $values form_field_id => value
      * @return array{0: array<string, mixed>, 1: ?string} the values, and the lookup outcome (null when the form has no lookup field)
@@ -417,13 +417,13 @@ class RequesterService
             return [$values, null];
         }
 
-        $personalId = trim((string) ($values[$lookupField->id] ?? $values[(string) $lookupField->id] ?? ''));
+        $personalNumber = trim((string) ($values[$lookupField->id] ?? $values[(string) $lookupField->id] ?? ''));
 
-        if ($personalId === '') {
+        if ($personalNumber === '') {
             return [$values, null];
         }
 
-        $result = $this->personLookup->byPersonalId($personalId);
+        $result = $this->personLookup->byPersonalNumber($personalNumber);
 
         if (!$result['found']) {
             return [$values, $result['available'] ? 'not_found' : 'unavailable'];
@@ -439,9 +439,29 @@ class RequesterService
 
             $looked = $result['person'][$key] ?? null;
 
-            if ($looked !== null && $looked !== '') {
-                $values[$field->id] = $looked;
+            if ($looked === null || $looked === '') {
+                continue;
             }
+
+            // A choice field stores an option id, and the source speaks in display NAMES (סוג שירות from Vatican's
+            // population): the looked-up value lands only when the field really offers it - anything else keeps
+            // what the requester chose.
+            if (in_array((int) $field->field_type_id, FieldTypeEnum::selectedFieldTypeIds(), true)) {
+                $optionId = OptionField::query()
+                    ->where('form_field_id', $field->id)
+                    ->whereNull('option_field_id')
+                    ->where('is_active', true)
+                    ->where('name', trim((string) $looked))
+                    ->value('id');
+
+                if ($optionId !== null) {
+                    $values[$field->id] = (int) $optionId;
+                }
+
+                continue;
+            }
+
+            $values[$field->id] = $looked;
         }
 
         return [$values, 'found'];

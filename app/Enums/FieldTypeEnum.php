@@ -73,6 +73,20 @@ enum FieldTypeEnum: int
         ];
     }
 
+    /**
+     * The "רשימת בחירה" family: the only field types whose CHOICES the settings screen may edit (2026-12-01). A
+     * checkbox is binary - options under it are meaningless - and every other type takes a typed value, so a field
+     * not defined as a choice list can never gain options.
+     */
+    public static function choiceListTypeIds(): array
+    {
+        return [
+            self::SELECT->value,
+            self::RADIO->value,
+            self::MULTI_SELECT->value,
+        ];
+    }
+
     /** File/image type ids; stored on booking_has_files/images, never in booking_value or exports. */
     public static function uploadFieldTypeIds(): array
     {

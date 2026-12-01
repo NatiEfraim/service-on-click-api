@@ -32,9 +32,6 @@ return [
     'vatican' => [
         'url' => env('VATICAN_URL'),
         'token' => env('VATICAN_TOKEN'),
-        // The Vatican column holding a person's rank (e.g. "rank" / "rankName"), once its name is confirmed. Unset,
-        // the lookup asks for the four known columns exactly as before and rank comes back null - no risk to the names.
-        'rank_column' => env('VATICAN_RANK_COLUMN'),
     ],
 
     // The infosec guidelines the user-open declaration links to (טופס פתיחת משתמש).

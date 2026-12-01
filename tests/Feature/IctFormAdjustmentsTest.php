@@ -8,25 +8,19 @@ use App\Models\Booking;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\User;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
-use GuzzleHttp\Psr7\Response as GuzzleResponse;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
  * The testers' notes on the תקשוב forms (2026-11-30): no attachments on any ICT type, מחלקה is a choice of the six
- * shared departments, the rank comes from Vatican once its column is configured (null tells the screen to ask for it),
+ * shared departments, the rank comes from Vatican as the rank object's name (null tells the screen to ask for it),
  * the infosec checkbox opens a real (placeholder) PDF, and the user-move acknowledgment speaks in first person.
+ * 2026-12-01: the person lookup is keyed by the PERSONAL NUMBER, straight against Vatican.
  */
 class IctFormAdjustmentsTest extends ManagementTestCase
 {
-    /** @var array<int, array{request: \Psr\Http\Message\RequestInterface, response: ?\Psr\Http\Message\ResponseInterface}> */
-    private array $vaticanRequests = [];
-
     private function as(string $personalNumber): static
     {
         $this->app['auth']->forgetGuards();
@@ -333,49 +327,53 @@ class IctFormAdjustmentsTest extends ManagementTestCase
 
     //----------------------------- The rank, מותיקן ------------------------------------//
 
-    public function test_the_lookup_sends_rank_null_while_vatican_has_no_rank_column(): void
+    public function test_the_lookup_finds_the_person_in_the_users_table_when_vatican_is_not_configured(): void
     {
         User::factory()->create(['personal_id' => '315552810', 'full_name' => 'ישראל ישראלי', 'personal_number' => '8000123', 'unit_id' => 1]);
 
         $this->as(self::PLAIN_USER)
-            ->getJson('/api/requester/person-lookup?booking_type_id=' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId() . '&personal_id=315552810')
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId() . '&personal_number=8000123')
             ->assertOk()
             ->assertJsonPath('data.found', true)
+            ->assertJsonPath('data.person.personal_id', '315552810')
+            // Only Vatican holds ranks; the screen then asks the person to type it.
             ->assertJsonPath('data.person.rank', null);
     }
 
-    public function test_the_rank_arrives_once_the_vatican_column_is_configured(): void
+    public function test_the_rank_arrives_from_vatican_as_the_rank_objects_name(): void
     {
         config([
             'services.vatican.url' => 'http://vatican.test',
             'services.vatican.token' => 'vatican-secret',
-            'services.vatican.rank_column' => 'rankName',
         ]);
 
-        $stack = HandlerStack::create(new MockHandler([
-            new GuzzleResponse(200, [], json_encode(['access_token' => 'vatican-token'])),
-            new GuzzleResponse(200, [], json_encode([[
-                'personal_number' => '8000123',
+        Http::fake([
+            'vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
+            'vatican.test/api/users/*' => Http::response([[
                 'personal_id' => '315552810',
                 'first_name' => 'ישראל',
                 'surname' => 'ישראלי',
-                'rank_name' => 'סרן',
-            ]])),
-        ]));
-        $stack->push(Middleware::history($this->vaticanRequests));
-        $this->app->instance(Client::class, new Client(['handler' => $stack]));
+                'phone_number' => '0501234567',
+                // The rank is an OBJECT; its display name sits in its "name" (seen live, 2026-12-01).
+                'rank' => ['id' => 7, 'name' => 'סרן'],
+            ]]),
+        ]);
 
-        User::factory()->create(['personal_id' => '315552810', 'full_name' => 'ישראל ישראלי', 'personal_number' => '8000123', 'unit_id' => 1]);
-
+        // NOBODY in the users table: Vatican is keyed by the personal number, so the person is found anyway.
         $this->as(self::PLAIN_USER)
-            ->getJson('/api/requester/person-lookup?booking_type_id=' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId() . '&personal_id=315552810')
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId() . '&personal_number=8000123')
             ->assertOk()
+            ->assertJsonPath('data.found', true)
             ->assertJsonPath('data.person.rank', 'סרן')
-            ->assertJsonPath('data.person.first_name', 'ישראל');
+            ->assertJsonPath('data.person.first_name', 'ישראל')
+            ->assertJsonPath('data.person.personal_id', '315552810')
+            ->assertJsonPath('data.person.phone', '0501234567');
 
-        // The configured column rode along with the four known ones - and only because it was configured.
-        parse_str($this->vaticanRequests[1]['request']->getUri()->getQuery(), $query);
-        $this->assertSame('personalNumber,personalId,firstName,surname,rankName', $query['columns']);
+        // One fixed column list on every lookup - the rank always among them.
+        $lookup = Http::recorded()[1][0];
+        $this->assertStringStartsWith('http://vatican.test/api/users/8000123?', $lookup->url());
+        parse_str((string) parse_url($lookup->url(), PHP_URL_QUERY), $query);
+        $this->assertSame('firstName,surname,personalId,phoneNumber,population,classification,rank', $query['columns']);
     }
 
     //----------------------------- The guidelines PDF ------------------------------------//
@@ -393,6 +391,9 @@ class IctFormAdjustmentsTest extends ManagementTestCase
 
     public function test_the_guidelines_endpoint_serves_the_placeholder_pdf(): void
     {
+        // Nothing uploaded in the bucket (the commanders' real PDF would win): the placeholder answers.
+        Storage::fake(config('filesystems.storage_service'));
+
         $response = $this->as(self::PLAIN_USER)->get('/api/requester/infosec-guidelines');
 
         $response->assertOk();

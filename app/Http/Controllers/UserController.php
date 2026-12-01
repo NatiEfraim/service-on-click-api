@@ -13,7 +13,6 @@ use App\Traits\ImportsBookingJson;
 use App\Traits\ImportsFile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 class UserController extends Controller
@@ -63,7 +62,7 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Look up a person in Vatican by personal number; 404 when not found, 400 on a bad number, 503 when Vatican is unreachable. */
+    /** Look up a person in Vatican by personal number (ID number, names, rank, phone); 404 when not found, 400 on a bad number, 503 when Vatican is unreachable. */
     public function lookupVatican(Request $request): JsonResponse
     {
         $personalNumber = trim((string) $request->query('personal_number', ''));
@@ -72,15 +71,14 @@ class UserController extends Controller
             return response()->json(['message' => 'מספר אישי חייב להכיל 7 או 8 ספרות'], Response::HTTP_BAD_REQUEST);
         }
 
-        try {
-            $result = $this->userService->lookupFromVatican($personalNumber);
-        } catch (\Exception $e) {
-            Log::error('Vatican lookup endpoint error: ' . $e->getMessage());
-            return response()->json(['message' => 'שגיאה בגישה לשירות הפנים'], Response::HTTP_SERVICE_UNAVAILABLE);
+        $result = $this->userService->lookupFromVatican($personalNumber);
+
+        if ($result === HttpStatusCodeEnum::NOT_FOUND) {
+            return response()->json(['message' => 'המשתמש לא נמצא'], Response::HTTP_NOT_FOUND);
         }
 
-        if ($result === null) {
-            return response()->json(['message' => 'המשתמש לא נמצא'], Response::HTTP_NOT_FOUND);
+        if ($result instanceof HttpStatusCodeEnum) {
+            return response()->json(['message' => 'שגיאה בגישה לשירות הפנים'], Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
         return response()->json(['data' => $result], Response::HTTP_OK);
