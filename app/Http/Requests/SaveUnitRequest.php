@@ -19,6 +19,9 @@ class SaveUnitRequest extends FormRequest
         return [
             'code' => ['required', 'string', 'max:10'],
             'name' => ['required', 'string', 'max:100'],
+            // The future-export fields (optional; OrgRules::validateExportCodes holds the real rules).
+            'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'code_num' => ['sometimes', 'nullable', 'integer'],
         ];
     }
 

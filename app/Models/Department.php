@@ -10,6 +10,9 @@ class Department extends Model
     protected $fillable = [
         'unit_id',
         'name',
+        'name_en',
+        'code_name',
+        'code_num',
         'is_active',
     ];
 
@@ -30,5 +33,16 @@ class Department extends Model
     public function users()
     {
         return $this->hasMany(User::class, 'department_id');
+    }
+
+    /** The stable numeric code for the future export schema: what was set, else the row id. */
+    public function codeNum(): int
+    {
+        return (int) ($this->code_num ?? $this->id);
+    }
+
+    public function departmentHasBookingTypes()
+    {
+        return $this->hasMany(DepartmentHasBookingType::class);
     }
 }

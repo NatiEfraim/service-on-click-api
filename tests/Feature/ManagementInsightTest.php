@@ -97,7 +97,7 @@ class ManagementInsightTest extends ManagementTestCase
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);
-        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'H'], $super['units'][0]);
+        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'חט"ל'], $super['units'][0]);
         $this->assertNotEmpty($super['booking_type_statuses'][1]);
 
         // What no screen reads is not sent: the role, group and action type lists, a route's assignment rules and the two type columns.

@@ -28,7 +28,8 @@ class ManagementAdminTest extends ManagementTestCase
     {
         $units = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->assertOk()->json('data');
         $this->assertSame(['H', 'N', 'M', 'R'], array_column($units, 'code'));
-        $this->assertSame('H', $units[0]['name'], 'a unit shows its letter until it is given a name');
+        $this->assertSame('חט"ל', $units[0]['name'], 'the seeded display name (2026-12-01)');
+        $this->assertSame('N', $units[1]['name'], 'a unit shows its letter until it is given a name');
 
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'name' => 'כנף צפון'])
             ->assertCreated()
@@ -66,14 +67,19 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::APPROVER)->putJson(self::SUPER . '/org/departments/1', ['name' => 'לוגיסטיקה'])->assertForbidden();
     }
 
-    public function test_departments_are_never_added_and_are_renamed_and_switched_off_only_when_empty(): void
+    public function test_departments_are_added_renamed_and_switched_off_only_when_empty(): void
     {
-        // Adding a department is closed for EVERYONE, the super admin too: the set is fixed (SharedDepartmentSeeder pins
-        // the six the mobile app knows, and a new one would travel as null). The route itself is gone.
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertStatus(405);
-        $this->assertDatabaseMissing('departments', ['name' => 'לוגיסטיקה']);
+        // Creation is open again (2026-12-01, the product's word): an added department is internal, the mobile app
+        // still knows only the shared six. The new future-export fields ride along.
+        $id = $this->as(self::SUPER_ADMIN)
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'code_name' => 'LOG'])
+            ->assertCreated()
+            ->assertJsonPath('data.name_en', 'Logistics')
+            ->assertJsonPath('data.code_name', 'LOG')
+            ->json('data.id');
 
-        $id = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true])->id;
+        // The same name twice in one unit is refused.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertUnprocessable();
         Department::create(['unit_id' => 1, 'name' => 'חינוך', 'is_active' => true]);
 
         // A sibling's name is still refused on a rename; a free name is taken.
@@ -124,7 +130,7 @@ class ManagementAdminTest extends ManagementTestCase
 
         $this->as(self::ADMIN)->postJson('/api/users', [
             'personal_number' => '3000009', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'department_id' => $department->id,
-        ])->assertCreated()->assertJsonPath('data.department_name', 'לוגיסטיקה')->assertJsonPath('data.unit_name', 'H');
+        ])->assertCreated()->assertJsonPath('data.department_name', 'לוגיסטיקה')->assertJsonPath('data.unit_name', 'חט"ל');
 
         // A department of another unit is refused.
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);

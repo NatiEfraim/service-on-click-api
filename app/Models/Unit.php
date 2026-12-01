@@ -9,6 +9,8 @@ class Unit extends Model
     protected $fillable = [
         'name',
         'internal_name',
+        'name_en',
+        'code_num',
         'is_deleted',
         'created_at',
         'updated_at'
@@ -24,6 +26,12 @@ class Unit extends Model
     public function displayName(): string
     {
         return $this->internal_name ?: $this->name;
+    }
+
+    /** The stable numeric code for the future export schema: what was set, else the row id. */
+    public function codeNum(): int
+    {
+        return (int) ($this->code_num ?? $this->id);
     }
 
     public function departments()

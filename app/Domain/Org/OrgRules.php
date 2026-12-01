@@ -60,6 +60,44 @@ final class OrgRules
         return $activeUsers > 0 ? "למחלקה משויכים {$activeUsers} משתמשים פעילים. יש להעביר אותם למחלקה אחרת לפני ההשבתה" : null;
     }
 
+    /**
+     * The future-export fields (2026-12-01), units and departments alike: a technical English name, a short latin
+     * code name (departments only - a unit's code name IS its letter) and a stable positive numeric code. All optional.
+     * @param array{name_en?: ?string, code_name?: ?string, code_num?: int|string|null} $data
+     * @param array<int, int> $takenCodeNums code_nums the OTHER rows of the same table already set
+     * @return ?string Hebrew error, or null when valid
+     */
+    public static function validateExportCodes(array $data, array $takenCodeNums = [], bool $withCodeName = false): ?string
+    {
+        $nameEn = trim((string) ($data['name_en'] ?? ''));
+
+        if ($nameEn !== '' && (mb_strlen($nameEn) > 100 || !preg_match('/^[A-Za-z0-9 _.\-]+$/', $nameEn))) {
+            return 'השם באנגלית יכול להכיל אותיות באנגלית, ספרות, רווח והסימנים _ . - בלבד, עד 100 תווים';
+        }
+
+        if ($withCodeName) {
+            $codeName = trim((string) ($data['code_name'] ?? ''));
+
+            if ($codeName !== '' && !preg_match('/^[A-Za-z0-9_\-]{1,10}$/', $codeName)) {
+                return 'קוד השם יכול להכיל עד 10 אותיות באנגלית, ספרות, מקף וקו תחתון';
+            }
+        }
+
+        if (array_key_exists('code_num', $data) && $data['code_num'] !== null && $data['code_num'] !== '') {
+            $codeNum = filter_var($data['code_num'], FILTER_VALIDATE_INT);
+
+            if ($codeNum === false || $codeNum < 1 || $codeNum > 999999999) {
+                return 'הקוד המספרי חייב להיות מספר חיובי';
+            }
+
+            if (in_array($codeNum, $takenCodeNums, true)) {
+                return "הקוד המספרי {$codeNum} כבר בשימוש";
+            }
+        }
+
+        return null;
+    }
+
     private static function validateName(string $name): ?string
     {
         if (mb_strlen($name) < 2 || mb_strlen($name) > 40) {

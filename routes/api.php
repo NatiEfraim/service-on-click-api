@@ -168,16 +168,23 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
         });
 
         // The organisation: the units (their letter is the mobile app's key, so it never changes) and the departments of
-        // each unit. A department is switched off, never deleted - the people and bookings that point at it keep doing so.
-        // Departments are never ADDED here, by the super admin either: the set is fixed - the six shared with the mobile
-        // app come from SharedDepartmentSeeder, and a new one would be unknown to the app (it would travel as null).
+        // each unit. Full CRUD since 2026-12-01 (department creation is open again, at the product's word) - but a unit
+        // or a department is ARCHIVED, never deleted: the people and bookings that point at it keep doing so. Each unit,
+        // and each department within its unit's set, is wired to the booking types the super admin picks for it.
         Route::controller(ManagementOrgController::class)->group(function () {
             Route::get('/org', 'listing');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
+            Route::delete('/org/units/{id}', 'archiveUnit')->whereNumber('id');
             Route::get('/org/units/{unitId}/departments', 'departments')->whereNumber('unitId');
+            Route::post('/org/units/{unitId}/departments', 'createDepartment')->whereNumber('unitId');
             Route::put('/org/departments/{id}', 'updateDepartment')->whereNumber('id');
             Route::delete('/org/departments/{id}', 'archiveDepartment')->whereNumber('id');
+            // Which booking types a unit offers (live: its people's catalog follows), and which of those each department is wired to.
+            Route::get('/org/units/{unitId}/booking-types', 'unitBookingTypes')->whereNumber('unitId');
+            Route::put('/org/units/{unitId}/booking-types', 'syncUnitBookingTypes')->whereNumber('unitId');
+            Route::get('/org/departments/{id}/booking-types', 'departmentBookingTypes')->whereNumber('id');
+            Route::put('/org/departments/{id}/booking-types', 'syncDepartmentBookingTypes')->whereNumber('id');
         });
 
         Route::controller(ManagementSettingsController::class)->group(function () {
