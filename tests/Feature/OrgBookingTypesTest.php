@@ -149,6 +149,34 @@ class OrgBookingTypesTest extends ManagementTestCase
         $this->as(self::ADMIN)->putJson(self::SUPER . '/org/units/1/booking-types', ['booking_type_ids' => $keep])->assertForbidden();
     }
 
+    public function test_a_units_wiring_reaches_its_departments_explicitly(): void
+    {
+        $openTypeId = (int) BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId();
+        $allTypes = \App\Models\BookingType::query()->count();
+
+        // The seeder made every H department's wiring explicit: the dialog shows checked boxes, not an implied state.
+        $aderet = Department::query()->where('unit_id', 1)->where('name', 'אדר"ת')->firstOrFail();
+        $this->assertSame($allTypes, DepartmentHasBookingType::query()->where('department_id', $aderet->id)->count());
+
+        $rows = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . "/org/departments/{$aderet->id}/booking-types")->assertOk()->json('data');
+        $this->assertTrue(collect($rows)->firstWhere('id', $openTypeId)['assigned']);
+
+        // מקטנא"ר (unit 3) starts unwired; wiring it to one type reaches its three departments at once.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/3/booking-types', ['booking_type_ids' => [$openTypeId]])
+            ->assertOk()->assertJsonPath('data.added_to_departments', 3);
+
+        $toam = Department::query()->where('unit_id', 3)->where('name', 'תוא"ם')->firstOrFail();
+        $this->assertSame(1, DepartmentHasBookingType::query()->where('department_id', $toam->id)->where('booking_type_id', $openTypeId)->count());
+
+        $rows = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . "/org/departments/{$toam->id}/booking-types")->assertOk()->json('data');
+        $this->assertTrue(collect($rows)->firstWhere('id', $openTypeId)['assigned'], 'the department dialog shows the inherited wiring');
+
+        // A new department under the wired unit inherits it at birth.
+        $newId = (int) $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/3/departments', ['name' => 'מחלקה חדשה'])
+            ->assertCreated()->json('data.id');
+        $this->assertSame(1, DepartmentHasBookingType::query()->where('department_id', $newId)->where('booking_type_id', $openTypeId)->count());
+    }
+
     //----------------------------- Wiring booking types to a department ------------------------------------//
 
     public function test_a_department_is_wired_within_its_units_set_and_loses_what_the_unit_loses(): void

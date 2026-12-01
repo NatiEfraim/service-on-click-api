@@ -48,7 +48,7 @@ class RequesterFormResource extends JsonResource
     private function buildOptions(): ?array
     {
         if ($this->options_source !== null) {
-            return self::liveOptions((string) $this->options_source);
+            return self::liveOptions((string) $this->options_source, (int) $this->booking_type_id);
         }
 
         if (!$this->relationLoaded('optionField') || $this->optionField->isEmpty()) {
@@ -59,15 +59,19 @@ class RequesterFormResource extends JsonResource
     }
 
     /**
-     * The live choices of an org-driven field, shaped like option rows. `id` IS the display name - a renderer that
-     * posts the chosen option's id therefore posts exactly what the server validates and stores (the name, as text).
-     * Department rows also carry unit_id / unit_name, so the list can follow the chosen unit on the screen.
+     * The live choices of an org-driven field, shaped like option rows, IN FULL SYNC with the org screen's wiring
+     * (2026-12-01): a units field on booking type X offers only the units WIRED to X (unit_has_booking_types - the
+     * "סוגי קריאות" the super admin sets per unit), and the departments list offers those units' active departments -
+     * except a department the super admin wired explicitly to OTHER types (department_has_booking_types), which only
+     * appears on the types it was wired to. A department with no wiring of its own simply follows its unit.
+     * `id` IS the display name - a renderer that posts the chosen option's id posts exactly what the server validates
+     * and stores (the name, as text). Department rows also carry unit_id / unit_name, so the list follows the chosen unit.
      * @return ?array<int, array<string, mixed>>
      */
-    public static function liveOptions(string $source): ?array
+    public static function liveOptions(string $source, int $bookingTypeId): ?array
     {
         if ($source === 'units') {
-            return \App\Models\Unit::query()->where('is_deleted', false)->orderBy('id')->get()
+            return self::wiredUnits($bookingTypeId)
                 ->map(fn (\App\Models\Unit $unit): array => [
                     'id'           => $unit->displayName(),
                     'name'         => $unit->displayName(),
@@ -80,11 +84,10 @@ class RequesterFormResource extends JsonResource
         }
 
         if ($source === 'unit_departments') {
-            $unitNames = \App\Models\Unit::query()->where('is_deleted', false)->get()
-                ->mapWithKeys(fn (\App\Models\Unit $unit): array => [(int) $unit->id => $unit->displayName()]);
+            $units = self::wiredUnits($bookingTypeId);
+            $unitNames = $units->mapWithKeys(fn (\App\Models\Unit $unit): array => [(int) $unit->id => $unit->displayName()]);
 
-            return \App\Models\Department::query()->where('is_active', true)
-                ->whereIn('unit_id', $unitNames->keys())
+            return self::wiredDepartmentsQuery($bookingTypeId, $unitNames->keys()->all())
                 ->orderBy('unit_id')->orderBy('name')->get()
                 ->map(fn (\App\Models\Department $department): array => [
                     'id'           => $department->name,
@@ -100,6 +103,31 @@ class RequesterFormResource extends JsonResource
         }
 
         return null;
+    }
+
+    /** The live units this booking type is wired to, in id order. @return \Illuminate\Support\Collection<int, \App\Models\Unit> */
+    public static function wiredUnits(int $bookingTypeId)
+    {
+        return \App\Models\Unit::query()
+            ->where('is_deleted', false)
+            ->whereIn('id', \App\Models\UnitHasBookingType::query()->where('booking_type_id', $bookingTypeId)->select('unit_id'))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * The departments a form of this booking type may offer, within the given units: active, and either unwired
+     * (following the unit) or wired to this very type.
+     * @param array<int, int> $unitIds
+     */
+    public static function wiredDepartmentsQuery(int $bookingTypeId, array $unitIds): \Illuminate\Database\Eloquent\Builder
+    {
+        return \App\Models\Department::query()
+            ->where('is_active', true)
+            ->whereIn('unit_id', $unitIds)
+            ->where(fn ($query) => $query
+                ->whereDoesntHave('departmentHasBookingTypes')
+                ->orWhereHas('departmentHasBookingTypes', fn ($wired) => $wired->where('booking_type_id', $bookingTypeId)));
     }
 
     /**

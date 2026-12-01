@@ -180,14 +180,17 @@ class StoreBookingRequest extends FormRequest
     }
 
     /**
-     * Whether a submitted org-driven value names a live row: a unit by its display name, or - for the department -
-     * an active department OF THE UNIT the sibling unit field holds (the super admin's org relations, not free text).
+     * Whether a submitted org-driven value names a choice the form really offered (2026-12-01: in FULL sync with the
+     * org screen's wiring): a unit WIRED to this booking type, by its display name - or, for the department, a
+     * department of that wired unit that this type may offer (unwired, or wired to this very type). The same helpers
+     * the form payload is built from (RequesterFormResource), so what is offered is exactly what is accepted.
      * @param \Illuminate\Support\Collection<int, FormField> $rootFields
      * @param array<int|string, mixed> $submitted
      */
     private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string
     {
-        $units = \App\Models\Unit::query()->where('is_deleted', false)->get();
+        $bookingTypeId = (int) $this->route('bookingTypeId');
+        $units = RequesterFormResource::wiredUnits($bookingTypeId);
 
         if ($field->options_source === 'units') {
             return $units->first(fn (\App\Models\Unit $unit): bool => $unit->displayName() === trim($value)) !== null
@@ -208,8 +211,8 @@ class StoreBookingRequest extends FormRequest
                 return 'יש לבחור יחידה לפני בחירת המחלקה';
             }
 
-            return \App\Models\Department::query()
-                ->where('unit_id', $unit->id)->where('is_active', true)->where('name', trim($value))->exists()
+            return RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [(int) $unit->id])
+                ->where('name', trim($value))->exists()
                     ? null
                     : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
         }

@@ -120,6 +120,8 @@ class IctFormAdjustmentsTest extends ManagementTestCase
 
     public function test_what_the_super_admin_creates_on_the_org_screen_reaches_the_request_form_at_once(): void
     {
+        $typeId = (int) BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId();
+
         // The super admin builds the relation on the org screen: a new unit, and a department under it...
         $unitId = (int) $this->as(self::SUPER_ADMIN)
             ->postJson('/api/bookings-super-admin-management/org/units', ['code' => 'K', 'name' => 'כנף בדיקה'])
@@ -134,9 +136,18 @@ class IctFormAdjustmentsTest extends ManagementTestCase
             ->postJson('/api/bookings-super-admin-management/org/units/1/departments', ['name' => 'מחלקה חדשה'])
             ->assertCreated();
 
-        // The requester's פתיחת משתמש form offers all of it on the very next load - no reseed, no cache.
+        // FULL SYNC with the wiring: before the unit is wired to this booking type, the form does not offer it.
+        $before = collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . $typeId)->assertOk()->json('data'));
+        $this->assertNotContains('כנף בדיקה', array_column($before->firstWhere('field_name', 'unit')['options'], 'name'));
+
+        $this->as(self::SUPER_ADMIN)
+            ->putJson("/api/bookings-super-admin-management/org/units/{$unitId}/booking-types", ['booking_type_ids' => [$typeId]])
+            ->assertOk();
+
+        // Wired - the requester's פתיחת משתמש form offers all of it on the very next load. No reseed, no cache.
         $fields = collect($this->as(self::PLAIN_USER)
-            ->getJson('/api/requester/form/' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId())
+            ->getJson('/api/requester/form/' . $typeId)
             ->assertOk()->json('data'));
 
         $this->assertContains('כנף בדיקה', array_column($fields->firstWhere('field_name', 'unit')['options'], 'name'));
@@ -164,30 +175,97 @@ class IctFormAdjustmentsTest extends ManagementTestCase
         ]])->assertCreated();
     }
 
-    public function test_the_unit_and_department_are_live_lists_from_the_org_tables(): void
+    public function test_the_unit_and_department_lists_follow_the_org_wiring(): void
     {
+        $typeId = (int) BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId();
+
+        // The seeder wires only unit H to the booking types: the form offers it - and ONLY it.
         $fields = collect($this->as(self::PLAIN_USER)
-            ->getJson('/api/requester/form/' . BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId())
-            ->assertOk()->json('data'));
+            ->getJson('/api/requester/form/' . $typeId)->assertOk()->json('data'));
+
+        $unit = $fields->firstWhere('field_name', 'unit');
+        $this->assertSame('units', $unit['options_source']);
+        $this->assertSame(['חט"ל'], array_column($unit['options'], 'name'), 'unwired units (מקטנא"ר, N, R) are not offered');
+        $this->assertSame(array_column($unit['options'], 'id'), array_column($unit['options'], 'name'), 'the option id IS the name');
+
+        // The super admin wires מקטנא"ר (unit 3) to this type on the org screen...
+        $keep = \App\Models\UnitHasBookingType::query()->where('unit_id', 3)->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->push($typeId)->unique()->values()->all();
+        $this->as(self::SUPER_ADMIN)
+            ->putJson('/api/bookings-super-admin-management/org/units/3/booking-types', ['booking_type_ids' => $keep])
+            ->assertOk();
+
+        // ...and the form follows at once: both units, and the departments of both.
+        $fields = collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . $typeId)->assertOk()->json('data'));
 
         $unit = $fields->firstWhere('field_name', 'unit');
         $department = $fields->firstWhere('field_name', 'department');
 
-        // The unit first: every live unit, the chosen option's id IS its display name.
-        $this->assertSame('units', $unit['options_source']);
-        $unitNames = array_column($unit['options'], 'name');
-        $this->assertContains('חט"ל', $unitNames);
-        $this->assertContains('מקטנא"ר', $unitNames);
-        $this->assertSame(array_column($unit['options'], 'id'), $unitNames, 'the option id IS the name - what is posted is what is stored');
-
-        // Then a department OF that unit: the whole live list, each row naming its unit so the screen can filter.
+        $this->assertEqualsCanonicalizing(['חט"ל', 'מקטנא"ר'], array_column($unit['options'], 'name'));
         $this->assertSame('unit_departments', $department['options_source']);
         $this->assertSame('unit', $department['depends_on']['field'] ?? null);
 
         $byName = collect($department['options'])->keyBy('name');
         $this->assertSame('חט"ל', $byName['נס"א']['unit_name'], 'a seeded internal department of H');
         $this->assertSame('חט"ל', $byName[DepartmentEnum::BORDERS_AND_EXPOSURE->displayName()]['unit_name'], 'the shared six are there too');
-        $this->assertSame('מקטנא"ר', $byName['תוא"ם']['unit_name'], 'and the מקטנא"ר departments');
+        $this->assertSame('מקטנא"ר', $byName['תוא"ם']['unit_name'], 'and the מקטנא"ר departments, once the unit is wired');
+    }
+
+    public function test_a_seeded_unit_wired_later_appears_in_the_unit_choice(): void
+    {
+        $typeId = (int) BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId();
+
+        // R (unit 4) is seeded with no name and no wiring: the form does not offer it...
+        $unitOptions = fn (): array => array_column(collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . $typeId)->assertOk()->json('data'))
+            ->firstWhere('field_name', 'unit')['options'], 'name');
+
+        $this->assertNotContains('R', $unitOptions());
+
+        // ...until the super admin ticks this booking type for it in the סוגי קריאות dialog.
+        $this->as(self::SUPER_ADMIN)
+            ->putJson('/api/bookings-super-admin-management/org/units/4/booking-types', ['booking_type_ids' => [$typeId]])
+            ->assertOk();
+
+        $this->assertContains('R', $unitOptions(), 'a nameless unit shows its letter');
+    }
+
+    public function test_a_department_wired_to_other_types_only_leaves_this_form(): void
+    {
+        $typeId = (int) BookingTypeEnum::USER_OPEN_BOOKING->getBookingTypeId();
+        $otherTypeId = (int) BookingTypeEnum::SOFTWARE_INSTALL_BOOKING->getBookingTypeId();
+        $department = \App\Models\Department::query()->where('unit_id', 1)->where('name', 'נס"א')->firstOrFail();
+
+        // The super admin wires נס"א explicitly to התקנת תוכנה alone: it follows its wiring, not its unit, from now on.
+        $this->as(self::SUPER_ADMIN)
+            ->putJson("/api/bookings-super-admin-management/org/departments/{$department->id}/booking-types", ['booking_type_ids' => [$otherTypeId]])
+            ->assertOk();
+
+        $options = collect($this->as(self::PLAIN_USER)
+            ->getJson('/api/requester/form/' . $typeId)->assertOk()->json('data'))
+            ->firstWhere('field_name', 'department')['options'];
+
+        $this->assertNotContains('נס"א', array_column($options, 'name'), 'wired elsewhere - not offered here');
+        $this->assertContains('לשכת רחט"ל', array_column($options, 'name'), 'an unwired department still follows its unit');
+
+        // And a submission naming it is refused with the department message.
+        $open = BookingTypeEnum::USER_OPEN_BOOKING;
+        $this->as(self::PLAIN_USER)->postJson('/api/bookings/' . $typeId, ['values' => [
+            (string) $this->fieldOf($open, 'personal_id')->id => '315552810',
+            (string) $this->fieldOf($open, 'personal_number')->id => '8000123',
+            (string) $this->fieldOf($open, 'first_name')->id => 'ישראל',
+            (string) $this->fieldOf($open, 'last_name')->id => 'ישראלי',
+            (string) $this->fieldOf($open, 'rank')->id => 'סמל',
+            (string) $this->fieldOf($open, 'phone')->id => '0501234567',
+            (string) $this->fieldOf($open, 'unit')->id => 'חט"ל',
+            (string) $this->fieldOf($open, 'department')->id => 'נס"א',
+            (string) $this->fieldOf($open, 'branch')->id => 'ענף א',
+            (string) $this->fieldOf($open, 'section')->id => 'מדור ב',
+            (string) $this->fieldOf($open, 'role')->id => 'בודק',
+            (string) $this->fieldOf($open, 'network')->id => $this->optionIdOf($open, 'network', 'ARMY'),
+            (string) $this->fieldOf($open, 'security_declaration')->id => 1,
+        ]])->assertUnprocessable()
+            ->assertJsonFragment(['values.' . $this->fieldOf($open, 'department')->id => ['יש לבחור מחלקה מהרשימה של היחידה שנבחרה']]);
     }
 
     public function test_a_user_open_submission_stores_the_chosen_unit_and_its_department(): void

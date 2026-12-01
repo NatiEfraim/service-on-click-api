@@ -308,6 +308,14 @@ class OrgService
 
             $department->save();
 
+            // A new department INHERITS its unit's booking types (2026-12-01): the relation is explicit from birth,
+            // and the super admin refines it per department afterwards.
+            if (!$id) {
+                foreach (UnitHasBookingType::query()->where('unit_id', $department->unit_id)->pluck('booking_type_id') as $bookingTypeId) {
+                    DepartmentHasBookingType::query()->firstOrCreate(['department_id' => $department->id, 'booking_type_id' => (int) $bookingTypeId]);
+                }
+            }
+
             $this->audit->record([
                 'action' => $id ? 'org.department.update' : 'org.department.create',
                 'entity_type' => 'department',
@@ -368,12 +376,25 @@ class OrgService
                 UnitHasBookingType::query()->firstOrCreate(['unit_id' => $unit->id, 'booking_type_id' => $bookingTypeId]);
             }
 
-            // The subset rule: a department of this unit may not keep a type the unit just lost.
             $departmentIds = Department::query()->where('unit_id', $unit->id)->pluck('id');
+
+            // The subset rule: a department of this unit may not keep a type the unit just lost.
             $removedFromDepartments = DepartmentHasBookingType::query()
                 ->whereIn('department_id', $departmentIds)
                 ->whereNotIn('booking_type_id', $ids)
                 ->delete();
+
+            // And the INHERITANCE (2026-12-01): a type the unit gains reaches every one of its departments too, so the
+            // department dialogs SHOW the truth instead of implying it - the super admin then unticks per department.
+            $addedToDepartments = 0;
+
+            foreach (array_diff($ids, $before) as $bookingTypeId) {
+                foreach ($departmentIds as $departmentId) {
+                    $addedToDepartments += (int) DepartmentHasBookingType::query()
+                        ->firstOrCreate(['department_id' => $departmentId, 'booking_type_id' => $bookingTypeId])
+                        ->wasRecentlyCreated;
+                }
+            }
 
             $this->audit->record([
                 'action' => 'org.unit.booking_types',
@@ -381,10 +402,17 @@ class OrgService
                 'entity_id' => $unit->id,
                 'unit_id' => $unit->id,
                 'before' => ['booking_type_ids' => $before],
-                'after' => ['booking_type_ids' => $ids] + ($removedFromDepartments > 0 ? ['removed_from_departments' => $removedFromDepartments] : []),
+                'after' => ['booking_type_ids' => $ids]
+                    + ($removedFromDepartments > 0 ? ['removed_from_departments' => $removedFromDepartments] : [])
+                    + ($addedToDepartments > 0 ? ['added_to_departments' => $addedToDepartments] : []),
             ], $scope->user);
 
-            return ['unit_id' => (int) $unit->id, 'booking_type_ids' => $ids, 'removed_from_departments' => (int) $removedFromDepartments];
+            return [
+                'unit_id' => (int) $unit->id,
+                'booking_type_ids' => $ids,
+                'removed_from_departments' => (int) $removedFromDepartments,
+                'added_to_departments' => $addedToDepartments,
+            ];
         });
     }
 
