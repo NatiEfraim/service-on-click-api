@@ -18,7 +18,6 @@ class ImportApplicationLogJsonChunkJob implements ShouldQueue
 
     public int $tries;
 
-    /** Seconds before retrying, or before looking again for a booking that is not saved yet. */
     public int $backoff;
 
     public int $timeout;
@@ -34,7 +33,6 @@ class ImportApplicationLogJsonChunkJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.import_application_log_json.timeout');
     }
 
-    /** Saves log rows; releases itself if a booking is not in DB yet; throws on last try so the chunk surfaces in failed_jobs. @return array<string, int> */
     public function handle(): array
     {
         try {

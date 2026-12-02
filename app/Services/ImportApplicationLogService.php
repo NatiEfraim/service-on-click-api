@@ -13,7 +13,6 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/** Saves b2r application log files; a log is matched by booking, action, person and time, so re-importing adds nothing. */
 class ImportApplicationLogService
 {
     use ReadsImportJsonFiles;
@@ -39,7 +38,6 @@ class ImportApplicationLogService
         return new ImportApplicationLogJsonChunkJob($rows, $chunkIndex);
     }
 
-    /** Saved here and some logs have no booking yet: the file stays in its folder, so they are not lost - the bookings first, then read it again. */
     protected function pendingReason(array $stats, string $directory): ?string
     {
         $waiting = (int) ($stats['booking_not_found'] ?? 0);
@@ -49,7 +47,6 @@ class ImportApplicationLogService
             : "{$waiting} logs have no booking saved yet: import the bookings first and run this again (the logs whose booking is saved were saved; the file stays in {$directory})";
     }
 
-    /** Saves one chunk; logs without a booking increment booking_not_found (the job retries). @return array<string, int> */
     public function importChunk(array $logsChunk, int $chunkIndex): array
     {
         $stats = ['created' => 0, 'already_saved' => 0, 'skipped' => 0, 'booking_not_found' => 0];
@@ -129,7 +126,6 @@ class ImportApplicationLogService
         return $stats;
     }
 
-    /** @return array|string the reason a row is unusable, or the row ready to save */
     private function prepareRow(mixed $logData): array|string
     {
         if (!is_array($logData)) {
@@ -156,7 +152,6 @@ class ImportApplicationLogService
             return 'missing or invalid created_at';
         }
 
-        // A status unknown to this system is left out; the log is saved anyway.
         $statusId = is_numeric($logData['status_id'] ?? null) && StatusBookingEnum::tryFrom((int) $logData['status_id']) !== null
             ? (int) $logData['status_id']
             : null;
@@ -170,7 +165,6 @@ class ImportApplicationLogService
         ];
     }
 
-    /** The logs these bookings already have, as keys for logKey(). @return array<string, true> */
     private function savedLogKeys(array $bookingIds): array
     {
         if ($bookingIds === []) {

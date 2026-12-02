@@ -31,13 +31,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Saves exported booking files, matching by serial number so a re-read changes nothing.
- * A record without booking_type_id only brings the new status, DATE/TIME values and comments.
- * "בחירת רמ"ד תו"ב" (fields 106/107): the booking keeps the department of the chosen option (bookings.department_id). The
- * record's own department_id (DepartmentEnum, shared ids) backs it up: when the option id is unknown here, the option of that
- * department in the same field is used, so the choice is saved by its department.
- */
 class ImportBookingService
 {
     use ReadsImportJsonFiles, ResolvesBarberSchedule;
@@ -47,16 +40,12 @@ class ImportBookingService
 
     private ?int $barberSlotMinutes = null;
 
-    /** @var array<string, int> field_name => id of the custom fields in the current chunk */
     private array $customFieldIds = [];
 
-    /** @var array<string, int> "<form field id>|<option name>" => option id */
     private array $customOptionIds = [];
 
-    /** @var array<string, int> "<form field id>|<department id>" => option id of the "בחירת רמ"ד תו"ב" selects */
     private array $handlerOptionIds = [];
 
-    /** @var ?array<int, true> the shared department ids that exist here (SharedDepartmentSeeder) */
     private ?array $knownDepartmentIds = null;
 
     public function __construct(
@@ -81,10 +70,6 @@ class ImportBookingService
         return new ImportBookingJsonChunkJob($rows, $chunkIndex);
     }
 
-    /**
-     * Saves one chunk. Failed rows are logged and the chunk throws at the end so the job retries (saving is idempotent).
-     * @return array<string, int> counters: created, updated, unchanged, skipped, failed, values_skipped, comments_added, attachments_added
-     */
     public function importChunk(array $bookingsChunk, int $chunkIndex): array
     {
         $stats = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'failed' => 0, 'values_skipped' => 0, 'comments_added' => 0, 'attachments_added' => 0];
@@ -116,7 +101,6 @@ class ImportBookingService
             $prepared[$index] = $row;
         }
 
-        // Owners and comment authors need user rows before the bookings are saved.
         $unitIdByPersonalId = [];
 
         foreach ($prepared as $row) {
@@ -154,7 +138,6 @@ class ImportBookingService
         return $stats;
     }
 
-    /** Imported data for review: totals, counts per type and status, and one page of bookings. */
     public function importedData(int $perPage = 10, ?int $bookingTypeId = null, ?string $serialNumber = null): array
     {
         $page = Booking::query()
@@ -219,7 +202,6 @@ class ImportBookingService
         ];
     }
 
-    /** @return array|string the reason a row is unusable, or the row ready to save */
     private function prepareRow(mixed $bookingData, array $existingBookings, array $bookingTypeIds, array $formFields, array $optionFields): array|string
     {
         if (!is_array($bookingData)) {
@@ -271,7 +253,6 @@ class ImportBookingService
             ? DepartmentEnum::tryFrom((int) $bookingData['department_id'])?->value
             : null;
 
-        // Only a department this database has (bookings.department_id is a foreign key).
         $this->knownDepartmentIds ??= array_fill_keys(Department::query()->pluck('id')->map(fn ($id): int => (int) $id)->all(), true);
 
         if ($recordDepartmentId !== null && !isset($this->knownDepartmentIds[$recordDepartmentId])) {
@@ -320,12 +301,6 @@ class ImportBookingService
         ];
     }
 
-    /**
-     * Stored names of the files/images a row lists; names that are not plain are logged and skipped, never used for bucket lookups.
-     * The mobile may include a file extension in the path (e.g. "SrvOnClickFiles_xxx.jpeg"); we strip it so the DB always
-     * holds the base name, and AttachmentService::resolve() probes extensions to find the bytes.
-     * @return array<int, string>
-     */
     private function attachmentNames(mixed $list, int $serialNumber): array
     {
         $names = [];
@@ -338,7 +313,6 @@ class ImportBookingService
                 continue;
             }
 
-            // Strip a served extension the mobile may include; store only the base name.
             if (AttachmentService::servedExtension($name) !== null) {
                 $base = pathinfo($name, PATHINFO_FILENAME);
                 if (AttachmentService::isValidName($base)) {
@@ -352,11 +326,6 @@ class ImportBookingService
         return array_values(array_unique($names));
     }
 
-    /**
-     * The department of the option chosen in "בחירת רמ"ד תו"ב", else the record's own department_id. When both are there and
-     * differ, the chosen option wins (it is what the requester picked) and the mismatch is logged.
-     * @param array<int, array> $values @param array<int, OptionField> $optionFields
-     */
     private function departmentOfValues(array $values, array $optionFields, int $serialNumber, ?int $recordDepartmentId): ?int
     {
         foreach ($values as $value) {
@@ -376,12 +345,6 @@ class ImportBookingService
         return $recordDepartmentId;
     }
 
-    /**
-     * Maps export nodes to booking_values leaves: one row per selected option without a selected child, per value, or per plain choice;
-     * category nodes get no row and nodes outside the booking type are skipped. A "בחירת רמ"ד תו"ב" option unknown here is
-     * resolved by $departmentId to the option of that department in the same field.
-     * @return array{0: array<int, array>, 1: int} rows and skipped count
-     */
     private function mapValues(mixed $nodes, int $bookingTypeId, int $serialNumber, array $formFields, array $optionFields, ?int $departmentId = null): array
     {
         $nodes = $this->listOf($nodes);
@@ -404,15 +367,12 @@ class ImportBookingService
         foreach ($nodes as $node) {
             $fieldId = (int) ($node['field_id'] ?? 0);
 
-            // Custom fields are matched by field_name; the mobile app's id means nothing here.
             $isCustom = is_string($node['field_name'] ?? null) && isset($this->customFieldIds[$node['field_name']]);
 
             if ($isCustom) {
                 $fieldId = $this->customFieldIds[$node['field_name']];
             }
 
-            // Every other field - the mobile-owned "גורם מטפל" ones (106/107) included - resolves by its raw id:
-            // the shared-id contract (FormField::MOBILE_SHARED_MAX) keeps both systems' ids identical.
             $formField = $formFields[$fieldId] ?? null;
 
             if ($formField === null || (int) $formField->booking_type_id !== $bookingTypeId) {
@@ -420,7 +380,6 @@ class ImportBookingService
                 continue;
             }
 
-            // Uploads live in booking_has_files / booking_has_images, not in booking_values.
             if (FieldTypeEnum::isUploadFieldTypeId((int) $formField->field_type_id)) {
                 $skip("form field {$fieldId} is an upload field");
                 continue;
@@ -440,17 +399,14 @@ class ImportBookingService
                 foreach ($options as $option) {
                     $optionId = (int) ($option['option_id'] ?? 0);
 
-                    // Options of custom fields are matched by name (custom ids differ between systems by design).
                     if ($isCustom && is_string($option['display_name'] ?? null)) {
                         $optionId = $this->customOptionIds[$fieldId . '|' . trim($option['display_name'])] ?? 0;
                     }
 
-                    // An option with a selected child is not saved; the web finds it through the child.
                     if (isset($parentOptionIds[$optionId])) {
                         continue;
                     }
 
-                    // "בחירת רמ"ד תו"ב": an option id unknown here is matched by the record's department in the same field.
                     if (!isset($optionFields[$optionId]) && $departmentId !== null && isset($this->handlerOptionIds["{$fieldId}|{$departmentId}"])) {
                         $optionId = $this->handlerOptionIds["{$fieldId}|{$departmentId}"];
                     }
@@ -486,7 +442,6 @@ class ImportBookingService
         return [array_values($rows), $skipped];
     }
 
-    /** Encodes a value for the JSON column: scalars as JSON strings, lists as JSON lists, none as NULL. */
     private function encodeValue(mixed $value): ?string
     {
         if ($value === null) {
@@ -496,10 +451,6 @@ class ImportBookingService
         return json_encode(is_scalar($value) ? (string) $value : $value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
-    /**
-     * Loads the form fields and options a chunk mentions; custom fields (field_name "int_...") are found by name, their options by display_name.
-     * @return array{0: array<int, FormField>, 1: array<int, OptionField>} by id
-     */
     private function loadFormFields(array $bookingsChunk): array
     {
         $formFieldIds = [];
@@ -529,7 +480,6 @@ class ImportBookingService
 
         $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'form_field_id', 'department_id'])->keyBy('id');
 
-        // The "בחירת רמ"ד תו"ב" options (the only ones with a department), for the by-department fallback of mapValues.
         $this->handlerOptionIds = [];
 
         foreach (OptionField::whereNotNull('department_id')->get(['id', 'form_field_id', 'department_id']) as $handlerOption) {
@@ -559,7 +509,6 @@ class ImportBookingService
         return [$formFields->all(), $optionFields->all()];
     }
 
-    /** Unit of the form fields of the new booking, else the unit offering its booking type. */
     private function unitIdOfNewBooking(int $bookingTypeId, array $values, array $formFields): ?int
     {
         foreach ($values as $value) {
@@ -578,7 +527,6 @@ class ImportBookingService
         return $this->unitIdByBookingType[$bookingTypeId];
     }
 
-    /** Saves one prepared row in a transaction. @return array{outcome: string, comments_added: int, attachments_added: int} */
     private function saveRow(array $row, array $userIds): array
     {
         try {
@@ -595,13 +543,11 @@ class ImportBookingService
         }
     }
 
-    /** Reloads the booking locked, so the status merge sees decisions made since the chunk was read. */
     private function lockedBooking(?Booking $booking): ?Booking
     {
         return $booking === null ? null : (Booking::query()->whereKey($booking->id)->lockForUpdate()->first() ?? $booking);
     }
 
-    /** @return array{outcome: string, comments_added: int, attachments_added: int} */
     private function saveBooking(array $row, ?Booking $booking, array $userIds): array
     {
         $isNew = $booking === null;
@@ -629,7 +575,6 @@ class ImportBookingService
         } else {
             $statusChanged = $this->updateStatus($booking, $row['status_id'], $row['updated_at']);
 
-            // Older bookings were saved before the department travelled: fill it once, never overwrite it.
             if ($booking->department_id === null && $row['department_id'] !== null) {
                 $this->saveWithoutTouchingTimestamps($booking, ['department_id' => $row['department_id']]);
             }
@@ -637,7 +582,6 @@ class ImportBookingService
 
         $valuesWritten = $this->saveValues($booking, $row['values'], $isNew, $row['updated_at']);
 
-        // Changed values count as a booking change, so open editors see the version move.
         if (!$isNew && $valuesWritten > 0) {
             $this->saveWithoutTouchingTimestamps($booking, ['version' => (int) $booking->version + 1]);
         }
@@ -655,13 +599,8 @@ class ImportBookingService
         return ['outcome' => $outcome, 'comments_added' => $commentsAdded, 'attachments_added' => $attachmentsAdded];
     }
 
-    /**
-     * Takes the row's status and time unless the saved one is newer. While a decision awaits mobile confirmation the status is
-     * merged three-way (StatusConflictResolver) and a crossing change opens a sync conflict instead of being applied.
-     */
     private function updateStatus(Booking $booking, int $statusId, Carbon $updatedAt): bool
     {
-        // status_changed_at, not updated_at, which a value correction also touches.
         $storedAt = $booking->statusSince();
 
         $decisionWaiting = $booking->status_source !== 'external'
@@ -674,7 +613,6 @@ class ImportBookingService
 
         switch ($outcome) {
             case StatusConflictResolver::CONFIRM:
-                // The mobile app shows our decision: nothing waits any more and any open conflict is closed.
                 $this->saveWithoutTouchingTimestamps($booking, ['ext_status_id' => $statusId, 'status_source' => 'external', 'is_status_exported' => true]);
                 $this->settleOpenConflict($booking, SyncConflict::CONFIRMED_BY_MOBILE, 'האפליקציה הציגה את הסטטוס שנקבע כאן', $statusId);
 
@@ -694,10 +632,6 @@ class ImportBookingService
         }
     }
 
-    /**
-     * Applies the row's status unless it is older than the saved one, except when it overrides a decision waiting to be sent.
-     * A newer record with the same status does not restart the stage clock.
-     */
     private function applyIncomingStatus(Booking $booking, int $statusId, Carbon $updatedAt, Carbon $storedAt, bool $decisionWaiting): bool
     {
         $moves = (int) $booking->status_id !== $statusId;
@@ -716,7 +650,6 @@ class ImportBookingService
 
         $booking->forceFill([
             'status_id' => $statusId,
-            // Where a booking on hold is parked follows the status it has, as for a decision made here: another hold keeps it, any other clears it.
             'parked_status_id' => $booking->parkedStatusFor(StatusBookingEnum::from($statusId)),
             'updated_at' => $updatedAt,
             'ext_status_id' => $statusId,
@@ -733,12 +666,10 @@ class ImportBookingService
         return true;
     }
 
-    /** Closes the open conflict once nothing is left to decide and audits an overridden decision. */
     private function settleOpenConflict(Booking $booking, string $resolution, string $reason, int $statusId, ?int $overriddenStatusId = null): void
     {
         $conflict = SyncConflict::query()->where('booking_id', $booking->id)->where('state', SyncConflict::STATE_OPEN)->first();
 
-        // A confirmed decision without a conflict is the normal case and needs no row.
         if ($conflict === null && $overriddenStatusId === null) {
             return;
         }
@@ -767,7 +698,6 @@ class ImportBookingService
         ]);
     }
 
-    /** Holds our decision back and asks a person; the base moves to the mobile status so the same row opens nothing twice. */
     private function openConflict(Booking $booking, int $externalStatusId, Carbon $changedAt): void
     {
         $conflict = SyncConflict::query()->firstOrCreate(
@@ -811,7 +741,6 @@ class ImportBookingService
         $booking->timestamps = true;
     }
 
-    /** Adds missing values and updates changed ones. @return int rows written */
     private function saveValues(Booking $booking, array $values, bool $isNew, Carbon $at): int
     {
         if ($values === []) {
@@ -826,7 +755,6 @@ class ImportBookingService
             }
         }
 
-        // A pending local correction is not overwritten by an older mobile record.
         $corrected = [];
 
         if (!$isNew && $booking->is_updated_value) {
@@ -868,10 +796,6 @@ class ImportBookingService
         return $written + count($inserts);
     }
 
-    /**
-     * Comments carry no id or time: they are matched by author and text, only the surplus is added, and the row's time is used.
-     * @return int comments added
-     */
     private function saveComments(Booking $booking, array $comments, array $userIds, bool $isNew, Carbon $at): int
     {
         if ($comments === []) {
@@ -915,7 +839,6 @@ class ImportBookingService
         return count($inserts);
     }
 
-    /** @return array{date: ?string, time: ?string} from the DATE and TIME values */
     private function barberDateAndTime(array $values, array $formFields): array
     {
         $dateAndTime = ['date' => null, 'time' => null];
@@ -938,7 +861,6 @@ class ImportBookingService
         return $dateAndTime;
     }
 
-    /** Saves the barber slot: date, start and end (haircut plus cleaning); is_deleted once the status frees it. */
     private function saveBarberSlot(Booking $booking, array $dateAndTime): void
     {
         $freed = StatusBookingEnum::from((int) $booking->status_id)->freesBarberSlot();
@@ -975,7 +897,6 @@ class ImportBookingService
         BarberBooking::create($changes + ['booking_id' => $booking->id, 'user_id' => $booking->user_id]);
     }
 
-    /** Normalizes the export's single-object, list or null form to a list. */
     private function listOf(mixed $value): array
     {
         if (!is_array($value) || $value === []) {
@@ -985,7 +906,6 @@ class ImportBookingService
         return array_values(array_filter(array_is_list($value) ? $value : [$value], 'is_array'));
     }
 
-    /** Unix time (number or numeric string) in the app's time zone, or null. */
     private function timeFromUnix(mixed $value): ?Carbon
     {
         if ((!is_int($value) && !is_string($value)) || !is_numeric($value) || (int) $value <= 0) {

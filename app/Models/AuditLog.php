@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
-/** Append-only: written only by AuditService (hash chain); update or delete throws. */
 class AuditLog extends Model
 {
     protected $table = 'audit_log';

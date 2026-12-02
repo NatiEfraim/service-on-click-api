@@ -75,7 +75,6 @@ class User extends Authenticatable
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /** Identifier used in the audit log and mobile files: personal number, else ID number. */
     public function actorId(): ?string
     {
         return $this->personal_number ?? $this->personal_id;
@@ -98,13 +97,10 @@ class User extends Authenticatable
         return $role ? RoleEnum::fromSpatieRole($role) : null;
     }
 
-    /** Role names that make a person unmanageable: super_admin for everyone; the three system commanders for non-super-admins too. @return array<int, string> */
     public function unmanageableRoleNames(): array
     {
         $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
 
-        // The commanders of the three systems (admin - מפקדת מחנה, infosec_officer - ביטחון מידע, admin_ict - תקשוב) are peers:
-        // none of them sees or changes another (themselves included). Only the super admin manages commanders.
         if (!$this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
             $names[] = RoleEnum::ADMIN->toSpatieRoleName();
             $names[] = RoleEnum::INFOSEC_OFFICER->toSpatieRoleName();
@@ -114,25 +110,21 @@ class User extends Authenticatable
         return $names;
     }
 
-    /** The people $actor may list and manage; the unit is limited by the caller. Keep in step with isManageableBy(). */
     public function scopeManageableBy(Builder $query, User $actor): Builder
     {
         return $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
     }
 
-    /** Whether $actor may see this person and change their roles and permissions. Keep in step with scopeManageableBy(). */
     public function isManageableBy(User $actor): bool
     {
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
-    /** Marks is_exported_role=0 and touches updated_at so the next users file picks up this person; call in every transaction that grants or takes a role. */
     public function markRolesChanged(): void
     {
         $this->forceFill(['is_exported_role' => false])->touch();
     }
 
-    /** Sets is_exported_role=1 on people whose roles went in the file; a newer updated_at (changed during the build) keeps them waiting. @param array<int, ?string> $versions user id => updated_at snapshot @return int marked */
     public static function markRolesExported(array $versions): int
     {
         $idsByVersion = [];
@@ -161,20 +153,11 @@ class User extends Authenticatable
         return $marked;
     }
 
-    /**
-     * The person's permission names that are real grants (PermissionRules): "{role}_{type}" only where the type has the role. What decides what
-     * a person may open, see or press is read from here - a stray permission of a pair the type does not have never counts.
-     * @return array<int, string>
-     */
     public function validPermissionNames(): array
     {
         return app(PermissionRules::class)->onlyValid($this->getAllPermissions()->pluck('name'));
     }
 
-    /**
-     * A רמ"ד תו"ב of this booking type and nothing above it there (vice approver, approver, admin, super admin): they see and
-     * answer only the bookings of their own department (and the older ones that have none).
-     */
     public function isDepartmentScopedControlOfficer(int $bookingTypeId): bool
     {
         $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
@@ -198,12 +181,6 @@ class User extends Authenticatable
         return true;
     }
 
-    /**
-     * The permission names to check against one booking: on another department's booking a department-scoped רמ"ד תו"ב
-     * loses the control officer permission of its type, so the Workflow offers them nothing there.
-     * @param array<int, string> $permissionNames
-     * @return array<int, string>
-     */
     public function permissionNamesForBooking(array $permissionNames, Booking $booking): array
     {
         if ($booking->isInDepartmentOf($this)) {
@@ -219,13 +196,11 @@ class User extends Authenticatable
         return array_values(array_diff($permissionNames, $controlOfficerNames));
     }
 
-    /** workflowPermissionNames() narrowed to one booking (see permissionNamesForBooking). @return array<int, string> */
     public function workflowPermissionNamesFor(Booking $booking): array
     {
         return $this->permissionNamesForBooking($this->workflowPermissionNames(), $booking);
     }
 
-    /** Permission names that drive Workflow checks; super admin holds none so it acts as admin for every type. Cached per instance. @return array<int, string> */
     public function workflowPermissionNames(): array
     {
         if ($this->workflowPermissionNames !== null) {

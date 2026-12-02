@@ -24,13 +24,11 @@ class ManagementSettingsController extends Controller
     ) {
     }
 
-    /** System references, form fields and options, statement and managers of a booking type in a unit. */
     public function settings(int $unitId, int $bookingTypeId): JsonResponse
     {
         return response()->json(['data' => $this->settingsService->view($this->accessScope(), $unitId, $bookingTypeId)], Response::HTTP_OK);
     }
 
-    /** Which bookings blocking these dates would cancel (nothing is saved). */
     public function restrictionImpact(int $id, RestrictionImpactRequest $request): JsonResponse
     {
         return response()->json(['data' => $this->settingsService->restrictionImpact($this->accessScope(), $id, $request->input('dates'))], Response::HTTP_OK);
@@ -52,7 +50,6 @@ class ManagementSettingsController extends Controller
         return response()->json(['data' => $field, 'message' => 'השדה נוסף'], Response::HTTP_CREATED);
     }
 
-    /** Change a field's name, type, required or editable (send the version). */
     public function updateField(int $id, UpdateFormFieldRequest $request): JsonResponse
     {
         $field = $this->formFieldService->update($this->accessScope(), $id, $request->safe()->except('version'), $request->integer('version'));
@@ -68,7 +65,6 @@ class ManagementSettingsController extends Controller
         return response()->json(['data' => $result, 'message' => 'סדר השדות נשמר'], Response::HTTP_OK);
     }
 
-    /** Archives the field when bookings hold values for it, deletes it otherwise (?version= optional). */
     public function removeField(int $id, Request $request): JsonResponse
     {
         $version = $request->input('version');
@@ -86,7 +82,6 @@ class ManagementSettingsController extends Controller
         return response()->json(['data' => $this->slaTargetService->list($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Set (or remove, with target_hours null) the handling target of a booking type. */
     public function setTarget(SetSlaTargetRequest $request): JsonResponse
     {
         $result = $this->slaTargetService->set(

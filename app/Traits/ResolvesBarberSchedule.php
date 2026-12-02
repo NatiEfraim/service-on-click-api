@@ -6,10 +6,8 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\SystemReferenceEnum;
 use Carbon\Carbon;
 
-/** Resolves the barber service window from the barber system references. */
 trait ResolvesBarberSchedule
 {
-    /** Open service dates from today up to the configured advance window, excluding Friday/Saturday. */
     protected function barberServiceDates(): array
     {
         $dates = [];
@@ -59,7 +57,6 @@ trait ResolvesBarberSchedule
         );
     }
 
-    /** Clean-up minutes after a haircut; a slot is haircut time plus this. */
     protected function barberCleanTime(): int
     {
         return (int) (

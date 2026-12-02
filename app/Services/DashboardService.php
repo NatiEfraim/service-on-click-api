@@ -11,7 +11,6 @@ use App\Models\SlaTarget;
 use App\Models\SyncConflict;
 use App\Support\AccessScope;
 
-/** Main screen (tile per booking type) and type dashboard; super admin/admin see all, approver sees their own, handlers none. */
 class DashboardService
 {
     public function __construct(
@@ -21,7 +20,6 @@ class DashboardService
     ) {
     }
 
-    /** @return array{domains: array<int, array<string, mixed>>, by_type_stage: array<int, array<string, int>>} */
     public function home(AccessScope $scope): array
     {
         if (!$scope->isSuperAdmin() && !$scope->isAdmin()) {
@@ -36,7 +34,6 @@ class DashboardService
 
         // Counted in the database: only the figures are read.
         $totals = (clone $base)->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->pluck('total', 'booking_type_id');
-        // Grouped by position, not status: a booking on hold counts in the stage it was put on hold from.
         $openByStatus = (clone $base)
             ->whereNotIn('status_id', $terminal)
             ->selectRaw('booking_type_id, ' . Booking::positionSql() . ' AS position_status_id, COUNT(*) AS total')
@@ -76,11 +73,6 @@ class DashboardService
         return ['domains' => $domains, 'by_type_stage' => $byTypeStage];
     }
 
-    /**
-     * Dashboard of one or more booking types: totals, handling times, where open bookings wait, the trend and the oldest bookings.
-     * @param array<int, int|string> $requestedTypeIds booking types asked for (cut to those the user may open; empty = all)
-     * @return array<string, mixed>
-     */
     public function domain(AccessScope $scope, array $requestedTypeIds, int $days = 30): array
     {
         if (!$scope->can('dashboard.view')) {
@@ -94,7 +86,6 @@ class DashboardService
             throw new DomainError('אין לך הרשאה לדשבורד של תחום זה', 403);
         }
 
-        // An approver's or vice approver's visit, shown to the camp commander (last_activity below).
         $this->activity->recordView($scope, $typeIds);
 
         $days = max(1, min(365, $days));
@@ -104,7 +95,6 @@ class DashboardService
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
-        // Totals over the whole history are counted in the database; the bookings read are the open ones
         // and those that moved in the window.
         $totalAll = (clone $base)->count();
         $closedAll = (clone $base)->whereIn('status_id', $terminal)->count();
@@ -123,7 +113,6 @@ class DashboardService
             ->values()
             ->all();
 
-        // A subquery, not an id list: a long list does not fit in one statement.
         $conflicts = SyncConflict::query()
             ->whereIn('booking_id', (clone $base)->whereNotIn('status_id', $terminal)->select('id'))
             ->where('state', SyncConflict::STATE_OPEN)
@@ -156,7 +145,6 @@ class DashboardService
             'booking_type_ids' => $typeIds,
             'window_days' => $days,
             'target' => count($typeIds) === 1 ? ($targets[$typeIds[0]] ?? null) : null,
-            // Camp commander only (null for everyone else and for several types): the approver's and vice approver's last view and action.
             'last_activity' => count($typeIds) === 1 ? $this->activity->lastActivity($scope, $typeIds[0]) : null,
             'totals' => [
                 'open' => $open->count(),
@@ -187,7 +175,6 @@ class DashboardService
         ];
     }
 
-    /** @return array<int, array{target_hours: float, warn_ratio: float}> by booking type id */
     private function targets(): array
     {
         return SlaTarget::query()

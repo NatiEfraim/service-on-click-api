@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** Which booking types a department is wired to (the org screen's choice); the shape of UnitHasBookingType, one level down. */
 class DepartmentHasBookingType extends Model
 {
     protected $fillable = [

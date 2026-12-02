@@ -33,7 +33,6 @@ use Illuminate\Support\Str;
 
 class RequesterService
 {
-    /** @var ?array<int, array<int, RoleEnum>> booking type id => its requester roles (from booking_type_has_roles) */
     private ?array $requesterRolesByType = null;
 
     public function __construct(
@@ -43,14 +42,8 @@ class RequesterService
     ) {
     }
 
-    // -------------------------------------------------------------------------
     // GET /requester/catalog
-    // -------------------------------------------------------------------------
 
-    /**
-     * Returns the booking types the authenticated user may submit,
-     * split into topic-groups (infosec / ICT) and plain domains (all others).
-     */
     public function getCatalog(): array
     {
         /** @var User $user */
@@ -84,15 +77,8 @@ class RequesterService
         ];
     }
 
-    // -------------------------------------------------------------------------
     // GET /requester/form/{bookingTypeId}
-    // -------------------------------------------------------------------------
 
-    /**
-     * Returns the root form fields (with options and children) for one booking type: the requester's section only - the
-     * handler fields of a route type are filled during the handling, never on submission.
-     * 403 is enforced at the route level via StoreBookingRequest::authorize().
-     */
     public function getFormDetails(int $bookingTypeId): ?AnonymousResourceCollection
     {
         /** @var User $user */
@@ -116,14 +102,8 @@ class RequesterService
         return RequesterFormResource::collection($fields);
     }
 
-    // -------------------------------------------------------------------------
     // GET /requester/person-lookup
-    // -------------------------------------------------------------------------
 
-    /**
-     * The details of a person by personal number (מספר אישי), for a form that has a lookup field; the attempt is audited.
-     * @return array{found: bool, available: bool, person: ?array<string, ?string>}
-     */
     public function lookupPerson(User $user, int $bookingTypeId, string $personalNumber): array
     {
         $result = $this->personLookup->byPersonalNumber($personalNumber);
@@ -140,7 +120,6 @@ class RequesterService
         return ['found' => $result['found'], 'available' => $result['available'], 'person' => $result['person']];
     }
 
-    /** Whether the type's form (in the user's unit) has a field that looks a person up. */
     public function hasPersonLookup(int $bookingTypeId, ?int $unitId): bool
     {
         return FormField::query()
@@ -151,14 +130,8 @@ class RequesterService
             ->exists();
     }
 
-    // -------------------------------------------------------------------------
     // POST /bookings/{bookingTypeId}
-    // -------------------------------------------------------------------------
 
-    /**
-     * Creates a new booking from a web-portal submission.
-     * Returns the created Booking with its type and status loaded, or throws.
-     */
     public function createBooking(StoreBookingRequest $request, int $bookingTypeId): Booking
     {
         /** @var User $user */
@@ -174,7 +147,6 @@ class RequesterService
                 ->get()
                 ->keyBy('id');
 
-            // The server does not trust the client for the fields a person lookup fills: look the person up again.
             [$values, $lookup] = $this->applyPersonLookup($fields, $request->input('values', []));
 
             $booking = Booking::create([
@@ -185,18 +157,15 @@ class RequesterService
                 'status_source' => 'web',
                 'status_changed_at' => now(),
                 'is_exported' => false,
-                // A web-only type has nothing to send to the mobile app; every other type waits for the next status file as before.
                 'is_status_exported' => $webOnly,
             ]);
 
             $this->storeValues($booking, $values, $fields, $request->input('option_values', []));
-            // Belt and braces after StoreBookingRequest's prohibited rule: a תקשוב booking stores no files, ever.
             if (BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)) {
                 $this->storeFiles($booking, $request->file('files', []));
             }
             $this->storeComment($booking, $request->input('comment'));
 
-            // The first row of the timeline (the "submitted" step of a progress bar): the creation, by the requester.
             ApplicationLog::query()->create([
                 'booking_id' => $booking->id,
                 'action_type_id' => ActionTypeEnum::STORE_BOOKING->value,
@@ -222,13 +191,8 @@ class RequesterService
         });
     }
 
-    // -------------------------------------------------------------------------
     // GET /requester/counters
-    // -------------------------------------------------------------------------
 
-    /**
-     * Returns four counters for the authenticated user's bookings.
-     */
     public function getCounters(): array
     {
         $userId = Auth::id();
@@ -242,7 +206,6 @@ class RequesterService
             ->get(['status_id']);
 
         $open = $bookings->whereNotIn('status_id', $terminalIds)->count();
-        // Completed (5), or the successful end of a type's own route (the clearance was granted).
         $done = $bookings->whereIn('status_id', $doneIds)->count();
 
         // "action" = waiting for the user (PENDING_FILE = 8).
@@ -257,24 +220,8 @@ class RequesterService
         return compact('open', 'action', 'handling', 'done');
     }
 
-    // -------------------------------------------------------------------------
     // Private helpers
-    // -------------------------------------------------------------------------
 
-    /**
-     * The booking types the user may submit. The unit offers the type, and one of:
-     *  1. the user holds "{requester role}_{id}" for one of the type's requester roles (user_{id} on every type but the ones with a requester
-     *     role of their own: department_security_officer_14 on the clearance grant);
-     *  2. the user is the DOMAIN HANDLER / COMMANDER of the type (infosec_officer_N, admin_ict_N): the infosec officer opens 14, 15 and 16,
-     *     the ICT commander 20-25 - the clearance grant too, although its requester is the קב"ט (the desk representative opens by rule 3);
-     *  3. the type is an infosec / ICT topic type whose requester is the plain user (15, 16, 20-25) and the user holds ANY role besides the plain user's
-     *     (admin, approver, vice approver, control officer, the domain handlers, the קב"ט, the interview coordinator): a person with a special role
-     *     opens what every employee opens, whether or not they also hold user_{id};
-     *  4. the user is the super admin: every topic type, the clearance grant included.
-     * A plain user (the user role alone) needs user_{id}: that is what the roles screen's is_user flag grants and takes away. Permissions of a role
-     * the type does not have never count (PermissionRules). The camp commander and the other management roles do NOT open the clearance grant.
-     * @return array<int> booking_type ids the user may submit
-     */
     public function availableBookingTypeIds(User $user): array
     {
         $unitIds = UnitHasBookingType::where('unit_id', $user->unit_id)->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->all();
@@ -323,7 +270,6 @@ class RequesterService
         return $permitted;
     }
 
-    /** @return array<int, array<int, RoleEnum>> booking type id => the requester roles the type has */
     private function requesterRolesByType(): array
     {
         if ($this->requesterRolesByType !== null) {
@@ -343,15 +289,10 @@ class RequesterService
         return $this->requesterRolesByType = $byType;
     }
 
-    /**
-     * Groups topic-based booking types under their topics.
-     * @return array<int, mixed>
-     */
     private function buildTopicTree(
         \Illuminate\Database\Eloquent\Collection $topicGroups,
         array $availableIds,
     ): array {
-        // topic string => ['id','name','display_name','icon','position','groups'[]]
         $tree = [];
 
         foreach ($topicGroups as $group) {
@@ -402,13 +343,6 @@ class RequesterService
         };
     }
 
-    /**
-     * When the form has a person lookup field, looks the submitted personal number up again and overwrites every autofill field with
-     * what the source says; a person who is not found keeps what the requester typed.
-     * @param \Illuminate\Support\Collection<int, FormField> $fields keyed by id
-     * @param array<string, mixed> $values form_field_id => value
-     * @return array{0: array<string, mixed>, 1: ?string} the values, and the lookup outcome (null when the form has no lookup field)
-     */
     private function applyPersonLookup($fields, array $values): array
     {
         $lookupField = $fields->first(fn (FormField $field): bool => $field->lookup_source === 'person' && (bool) $field->is_active);
@@ -432,7 +366,6 @@ class RequesterService
         foreach ($fields as $field) {
             $key = $field->autofill_key;
 
-            // An editable autofill field (the mobile phone) keeps what the requester typed; only the locked ones are written again.
             if ($key === null || !(bool) $field->is_active || !($field->autofill_locked ?? true)) {
                 continue;
             }
@@ -443,8 +376,6 @@ class RequesterService
                 continue;
             }
 
-            // A choice field stores an option id, and the source speaks in display NAMES (סוג שירות from Vatican's
-            // population): the looked-up value lands only when the field really offers it - anything else keeps
             // what the requester chose.
             if (in_array((int) $field->field_type_id, FieldTypeEnum::selectedFieldTypeIds(), true)) {
                 $optionId = OptionField::query()
@@ -467,12 +398,6 @@ class RequesterService
         return [$values, 'found'];
     }
 
-    /**
-     * Stores booking_values rows from the submitted values map: the requester's root fields only.
-     * @param array<string, mixed> $values form_field_id => value
-     * @param \Illuminate\Support\Collection<int, FormField> $fields the type's fields keyed by id
-     * @param array<int|string, string|null> $typed a chosen "type in a value" choice's value, by its field id
-     */
     private function storeValues(Booking $booking, array $values, $fields, array $typed = []): void
     {
         foreach ($values as $fieldId => $value) {
@@ -481,7 +406,6 @@ class RequesterService
                 continue;
             }
 
-            // The handler section is written during the route, never by the submission (the request refuses it too).
             if ($field->isHandlerField()) {
                 continue;
             }
@@ -491,7 +415,6 @@ class RequesterService
                 continue;
             }
 
-            // A value sent for a field whose condition does not hold (the printer IP of a new printer) is not stored.
             if (!$this->dependsOnHolds($field, $fields, $values)) {
                 continue;
             }
@@ -499,7 +422,6 @@ class RequesterService
             $optionFieldId = null;
             if ((int) $field->field_type_id === FieldTypeEnum::SELECT->value) {
                 $optionFieldId = $value !== null ? (int) $value : null;
-                // the value typed with a "type in a value" choice is kept next to the chosen choice
                 $typedValue = trim((string) ($typed[$fieldId] ?? ''));
                 $option = $optionFieldId ? OptionField::find($optionFieldId) : null;
                 $isInput = $option && RequesterFormResource::asksForValue($option);
@@ -510,17 +432,11 @@ class RequesterService
                 'booking_id' => $booking->id,
                 'form_field_id' => $field->id,
                 'option_field_id' => $optionFieldId,
-                // A scalar, as every other writer stores it (the import's encodeValue shape) - never wrapped in a list.
                 'value' => $value === null ? null : (is_scalar($value) ? (string) $value : $value),
             ]);
         }
     }
 
-    /**
-     * Whether a field's depends_on condition holds: the field it names holds one of the named option values. A field
-     * without a condition always counts. The same rule as StoreBookingRequest's, so what is refused is also not stored.
-     * @param \Illuminate\Support\Collection<int, FormField> $fields keyed by id @param array<string, mixed> $values
-     */
     private function dependsOnHolds(FormField $field, $fields, array $values): bool
     {
         $condition = $field->depends_on;
@@ -531,19 +447,12 @@ class RequesterService
 
         $parent = $fields->first(fn (FormField $candidate): bool => $candidate->field_name === $condition['field']);
         $parentValue = $parent !== null ? (string) ($values[$parent->id] ?? $values[(string) $parent->id] ?? '') : '';
-        // A select sends the option's id; the condition names the option.
         $parentLabel = $parentValue !== '' ? (OptionField::query()->whereKey($parentValue)->value('name') ?? $parentValue) : '';
         $wanted = (array) ($condition['values'] ?? []);
 
-        // Named values: the parent must hold one of them. No values: any non-empty parent will do
-        // (the department choice follows the unit choice, whatever unit it is) - the same rule as StoreBookingRequest's.
         return $wanted === [] ? $parentValue !== '' : in_array($parentLabel, $wanted, true);
     }
 
-    /**
-     * Uploads files to the bucket and links them to the booking.
-     * @param array<int, \Illuminate\Http\UploadedFile> $files
-     */
     private function storeFiles(Booking $booking, array $files): void
     {
         $disk = config('filesystems.storage_service');
@@ -599,7 +508,6 @@ class RequesterService
         }
     }
 
-    /** Saves the requester's comment on the new booking when the text is not empty (as the mobile side's createBookingComment does). */
     private function storeComment(Booking $booking, mixed $comment): void
     {
         $comment = is_string($comment) ? trim($comment) : '';

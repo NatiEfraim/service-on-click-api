@@ -16,7 +16,6 @@ class ManagementSyncController extends Controller
     ) {
     }
 
-    /** Health, recent files, conflicts and the decisions waiting to be sent. */
     public function overview(): JsonResponse
     {
         return response()->json(['data' => $this->syncService->overview($this->accessScope())], Response::HTTP_OK);
@@ -36,7 +35,6 @@ class ManagementSyncController extends Controller
         return response()->json(['data' => $result], $result['sent'] ? Response::HTTP_OK : Response::HTTP_BAD_GATEWAY);
     }
 
-    /** Settle a conflict (accept_external | keep_internal, with a reason). */
     public function resolve(int $id, ResolveSyncConflictRequest $request): JsonResponse
     {
         $result = $this->syncService->resolveConflict($this->accessScope(), $id, $request->input('resolution'), $request->input('reason'));

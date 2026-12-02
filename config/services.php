@@ -34,11 +34,7 @@ return [
         'token' => env('VATICAN_TOKEN'),
     ],
 
-    // The infosec guidelines the user-open declaration links to (טופס פתיחת משתמש).
     'ict' => [
-        // What the פתיחת משתמש checkbox links to (seeded into form_fields.help_url): our own endpoint by default, which
-        // serves infosec_guidelines_file - the committed placeholder until the real regulations PDF replaces it (set
-        // ICT_INFOSEC_GUIDELINES_FILE to its path, or point ICT_INFOSEC_GUIDELINES_URL somewhere else entirely).
         'infosec_guidelines_url' => env('ICT_INFOSEC_GUIDELINES_URL', '/api/requester/infosec-guidelines'),
         'infosec_guidelines_file' => env('ICT_INFOSEC_GUIDELINES_FILE'),
     ],

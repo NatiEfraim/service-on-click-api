@@ -16,12 +16,6 @@ use App\Models\OptionField;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The moves the system makes on its own on the route types: a request whose interview moment has passed goes on (Transition::AUTO_DUE), and -
- * when workflow.clearance.auto_close is on - a request waiting for its clearance is closed once the registry (ותיקן) shows the requested level
- * (Transition::AUTO_REGISTRY). Each move is its own transaction on a locked row, re-checked inside the lock, with no human actor: the timeline
- * row and the audit row say "system". Run by `php artisan workflow:advance`.
- */
 class WorkflowAutomationService
 {
     public function __construct(
@@ -32,7 +26,6 @@ class WorkflowAutomationService
     ) {
     }
 
-    /** Moves on every request whose stage_due_at has passed. @return array{moved: int, checked: int} */
     public function advanceDue(): array
     {
         $moved = 0;
@@ -65,7 +58,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /** Moves on every request whose type's automation (config workflow.ict.automation) reports success. @return array{moved: int, checked: int} */
     public function advanceAutomated(): array
     {
         $moved = 0;
@@ -107,11 +99,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /**
-     * Closes the requests waiting for their clearance whose candidate the registry shows at (or above) the requested level. A registry failure
-     * stops the round: nothing moves on a guess.
-     * @return array{moved: int, checked: int, skipped?: string}
-     */
     public function closeGranted(): array
     {
         if (!config('workflow.clearance.auto_close', false)) {
@@ -163,7 +150,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /** The candidate's ID number and the code of the requested level, from the request's values. @return array{personal_id: ?string, requested_code: ?string} */
     private function candidate(Booking $booking): array
     {
         $fields = FormField::query()
@@ -195,7 +181,6 @@ class WorkflowAutomationService
         return ['personal_id' => $personalId, 'requested_code' => $requestedCode === null ? null : (string) $requestedCode];
     }
 
-    /** One automatic move, in its own transaction on the locked row; false when the request moved on meanwhile or no longer qualifies. */
     private function move(int $bookingId, Transition $transition, callable $stillApplies, string $reason): bool
     {
         return (bool) DB::transaction(function () use ($bookingId, $transition, $stillApplies, $reason): bool {

@@ -8,7 +8,6 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/** Reads waiting import-json files, dispatches chunk jobs, moves each to loaded-json, records in digital_hatch_fetched_files. Requires $this->storageService. */
 trait ReadsImportJsonFiles
 {
     abstract protected function jsonModelType(): JsonModelTypeEnum;
@@ -17,18 +16,15 @@ trait ReadsImportJsonFiles
 
     abstract protected function makeChunkJob(array $rows, int $chunkIndex): object;
 
-    /** Override to return a reason a sync-imported file must stay in place despite no errors (e.g. logs waiting for bookings); null = move it. @param array<string, int> $stats */
     protected function pendingReason(array $stats, string $directory): ?string
     {
         return null;
     }
 
-    /** Imports all waiting files oldest-first; each failure is logged, and the run throws at the end when any file failed or still waits. @param bool $sync run chunks inline */
     public function importFromBucket(bool $sync = false): void
     {
         $type = $this->jsonModelType();
 
-        // The scheduler and a manual run may overlap; only one reads the folder at a time.
         $lock = Cache::lock('import-json:' . $type->name, 600);
 
         if (!$lock->get()) {
@@ -62,7 +58,6 @@ trait ReadsImportJsonFiles
         }
     }
 
-    /** Imports one file and moves it to loaded-json; throws when a chunk failed or rows still wait (the file then stays in place for the next run). */
     private function importFile(JsonModelTypeEnum $type, string $fileName, string $directory, bool $sync): void
     {
         $payload = $this->storageService->readJsonFromBucket($fileName, $directory);
@@ -111,7 +106,6 @@ trait ReadsImportJsonFiles
         Log::info("Import of {$fileName}: " . count($rows) . ' rows in ' . count($chunks) . ' chunks ' . ($sync ? 'saved' : 'queued') . ", file moved to {$movedTo}.");
     }
 
-    /** Notes in the digital hatch ledger that this bucket file was imported; non-fatal (the import does not depend on it). */
     private function noteImported(JsonModelTypeEnum $type, string $fileName): void
     {
         try {

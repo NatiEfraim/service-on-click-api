@@ -57,21 +57,17 @@ class ShowBookingResource extends JsonResource
             'attachments' => app(AttachmentService::class)->describe($this->resource),
             'comments' => $this->getCommentsData(),
             'vice_approver' => $this->getViceApproverData(),
-            // Route types (the clearance grant): the handler's name and the progress bar; absent for every other type.
             'handler' => $this->getHandlerData(),
             'progress' => app(ProgressService::class)->progress($this->resource),
             'is_cancelable' => $cancellationData['is_cancelable'],
             'cancellation_advance_days' => $cancellationData['cancellation_advance_days'],
         ]);
 
-        // After removeNullValues: null is an answer here (not parked), not a missing field; when the booking is
-        // parked (19, and the supplier holds 8/9/10) this is the status it left - where the timeline splits.
         $data['parked_status_id'] = $this->parked_status_id !== null ? (int) $this->parked_status_id : null;
 
         return $data;
     }
 
-    /** The assigned handler of a route-type request, as the requester may see it (the name only). */
     private function getHandlerData(): ?array
     {
         if (!app(Workflow::class)->hasRoute((int) $this->booking_type_id)) {
@@ -162,10 +158,8 @@ class ShowBookingResource extends JsonResource
             ->all() ?? [];
     }
     
-    /** Whether the booking can still be cancelled (as UpdateBookingRequest checks), plus cancellation_advance_days. */
     private function getCancellationData(): array
     {
-        // A request of a route type is refused or closed by its handlers; the requester does not cancel it.
         if (app(Workflow::class)->hasRoute((int) $this->booking_type_id)) {
             return ['is_cancelable' => false, 'cancellation_advance_days' => null];
         }

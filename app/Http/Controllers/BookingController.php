@@ -31,7 +31,6 @@ class BookingController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Auth user's bookings, filtered by status_id[], booking_type_id[], serial_number. */
     public function myBookings(Request $request): JsonResponse
     {
         // Cast: a single ?status_id=1 works as well as ?status_id[]=1.

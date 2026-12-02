@@ -28,7 +28,6 @@ class UserService
 
     public function __construct(private readonly StorageService $storageService, private readonly VaticanService $vatican) {}
 
-    /** The authenticated user: name, personal number and role labels (CurrentUserResource). */
     public function user(): mixed
     {
         try {
@@ -46,14 +45,11 @@ class UserService
         }
     }
 
-    /** Paginates users, optionally by personal number / personal id prefix or full-name prefix. */
     public function index(?string $identifier = null): mixed
     {
         try {
             $query = User::with(['roles', 'permissions', 'unit', 'department'])->where('is_deleted', false);
 
-            // Nobody sees a super admin here and an admin sees no admin; an admin sees their own unit's people only (assertMayManage), the super admin every unit.
-            /** @var User $actor Auth::user() is typed as the Authenticatable contract, which has no hasRole(). */
             $actor = Auth::user();
             $query->manageableBy($actor);
 
@@ -86,10 +82,6 @@ class UserService
         }
     }
 
-    /**
-     * Creates a user: the plain user role and, with it, the permission to open a request of every type their unit offers to a plain user
-     * (grantRequesterPermissions) - a person made here could open nothing otherwise. @param array $data personal_number, full_name, phone, unit_id, department_id (optional)
-     */
     public function store(array $data): mixed
     {
         try {
@@ -127,7 +119,6 @@ class UserService
         }
     }
 
-    /** The user of a login; with several matching personal numbers the highest role wins (a deleted user only if nothing else matches). */
     public function findForLogin(array $personalNumbers): ?User
     {
         $priority = [
@@ -148,17 +139,10 @@ class UserService
             ->first();
     }
 
-    /**
-     * The user of an ADFS login, from the database only (nobody is created). Found by personal number, else by the ID number Vatican holds
-     * for it; whatever the row lacks (personal number, ID number, full name) is filled in from Vatican, so a bare row the mobile app
-     * created from an ID number alone becomes the full person instead of a duplicate.
-     * @param ?string $usernameNumber the number the ADFS user name ends with (ARMY\c9810738)
-     */
     public function findForAdfsLogin(string $personalNumber, ?string $usernameNumber = null): ?User
     {
         $user = $this->findForLogin([$personalNumber, $usernameNumber]);
 
-        // Vatican is asked only when it can matter: no row has this personal number, or the row lacks an ID number or a name.
         $vatican = is_null($user) || is_null($user->personal_id) || blank($user->full_name) ? $this->getUserFromVatican($personalNumber) : null;
 
         if (is_null($user) && !is_null($vatican['personal_id'] ?? null)) {
@@ -177,11 +161,6 @@ class UserService
         return $user;
     }
 
-    /**
-     * Fills in what the row lacks from Vatican, never overwriting a value the row has. The personal/ID number is skipped when another row
-     * holds it (both columns are unique).
-     * @param array{personal_number: string, personal_id: ?string, full_name: ?string} $vatican
-     */
     private function fillMissingDetails(User $user, array $vatican): void
     {
         $fromVatican = [
@@ -208,11 +187,6 @@ class UserService
         }
     }
 
-    /**
-     * Gives a person with no role the plain user role (e.g. after their last manager role was removed) so they still see their own bookings,
-     * with the permissions that role needs to open a request (grantRequesterPermissions). A person who already has a role is left as they are:
-     * what an admin took away from them stays taken away.
-     */
     public function ensureUserRole(User $user): void
     {
         if ($user->roles()->doesntExist()) {
@@ -221,11 +195,6 @@ class UserService
         }
     }
 
-    /**
-     * The booking types of the unit whose requester is the plain user: the unit offers the type and the type has the user role - every
-     * type but the clearance grant, whose requester is the קב"ט. These are the types user_{id} is granted for.
-     * @return array<int, int>
-     */
     public function requesterBookingTypeIdsOfUnit(?int $unitId): array
     {
         if ($unitId === null) {
@@ -241,12 +210,6 @@ class UserService
             ->all();
     }
 
-    /**
-     * What a person with the user role needs to open a request: user_{id} for every booking type of their unit whose requester is the plain
-     * user (requesterBookingTypeIdsOfUnit). Without it the requester screen is empty - no role carries permissions of its own. A permission
-     * the person has already is left alone. Runs in the caller's transaction; the mobile app hears of the change through the users file.
-     * @return array<int, string> the permission names granted now
-     */
     public function grantRequesterPermissions(User $user): array
     {
         $typeIds = $this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id);
@@ -267,7 +230,6 @@ class UserService
 
         $user->givePermissionTo($permissions);
 
-        // The mobile app knows the plain user's types (not the web-only infosec / ICT ones): it hears of the change only when it concerns it.
         if (collect($typeIds)->contains(fn (int $id): bool => !BookingTypeEnum::isWebOnlyId($id))) {
             $user->markRolesChanged();
         }
@@ -275,17 +237,11 @@ class UserService
         return $permissions->pluck('name')->sort()->values()->all();
     }
 
-    /**
-     * Public entry-point for a Vatican lookup by personal number, shaped for the screens: the person, or NOT_FOUND /
-     * INTERNAL_SERVER_ERROR (never an exception).
-     * @return HttpStatusCodeEnum|array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string, phone: ?string}
-     */
     public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
     {
         return $this->vatican->person($personalNumber);
     }
 
-    /** The Vatican person for the login flow: null when unknown or unreachable - the login carries on without it. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string, first_name: ?string, surname: ?string, rank: ?string, phone: ?string} */
     private function getUserFromVatican(string $personalNumber): ?array
     {
         $person = $this->vatican->person($personalNumber);
@@ -293,11 +249,6 @@ class UserService
         return $person instanceof HttpStatusCodeEnum ? null : $person;
     }
 
-    /**
-     * The user id of every ID number given, in one query. An unknown person gets a bare row (ID number and the booking's unit), because the mobile
-     * app's people arrive only through bookings and logs. Throws on a database error so a queued job retries.
-     * @param array<string, ?int> $unitIdByPersonalId normalized ID number => unit id @return array<string, int> ID number => user id
-     */
     public function idsByPersonalId(array $unitIdByPersonalId): array
     {
         if ($unitIdByPersonalId === []) {
@@ -331,7 +282,6 @@ class UserService
         return $userIds;
     }
 
-    /** An ID number as stored: nine digits with leading zeros; null for anything else (empty, too long, not digits, all zeros). @return ?string */
     public static function normalizePersonalId(mixed $value): ?string
     {
         if (!is_int($value) && !is_string($value)) {

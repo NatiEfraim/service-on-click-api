@@ -7,7 +7,6 @@ use App\Models\SlaTarget;
 use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
 
-/** SLA target (total open hours before overdue) per booking type; super admin sets any, admin only their own. */
 class SlaTargetService
 {
     public const MIN_HOURS = 1;
@@ -19,7 +18,6 @@ class SlaTargetService
     {
     }
 
-    /** Targets of the booking types the user may see. @return array<int, array{booking_type_id: int, target_hours: float, warn_ratio: float, set_by: ?string}> */
     public function list(AccessScope $scope): array
     {
         return SlaTarget::query()
@@ -36,10 +34,6 @@ class SlaTargetService
             ->all();
     }
 
-    /**
-     * Sets the target of a booking type, or removes it with $hours = null.
-     * @return array{saved: bool, booking_type_id: int, target_hours: ?float, warn_ratio: ?float}
-     */
     public function set(AccessScope $scope, int $bookingTypeId, ?float $hours, float $warnRatio = 0.8): array
     {
         if (!$scope->can('targets.manage') || (!$scope->isSuperAdmin() && !in_array($bookingTypeId, $scope->adminOfBookingTypeIds(), true))) {

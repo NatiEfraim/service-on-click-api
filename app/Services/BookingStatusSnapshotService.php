@@ -12,7 +12,6 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
-/** r2b booking status stream: writes a cumulative daily snapshot to the bucket and sends it to the FTP; driven by bookings.is_status_exported. */
 class BookingStatusSnapshotService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -23,12 +22,6 @@ class BookingStatusSnapshotService
     ) {
     }
 
-    /**
-     * @param bool $force send the file even when the ledger says this exact content already went
-     * @param int|null $bookingTypeId optional filter (manual web trigger)
-     * @param int|null $statusId optional filter (manual web trigger)
-     * @return array{enabled: bool, busy?: bool, destination?: string, built?: array<string, mixed>, file?: ?string, marked?: int, errors?: array<int, string>}
-     */
     public function export(bool $force = false, ?int $bookingTypeId = null, ?int $statusId = null): array
     {
         return $this->locked('send-booking-status', function () use ($force, $bookingTypeId, $statusId): array {
@@ -83,18 +76,12 @@ class BookingStatusSnapshotService
                 }
             }
 
-            // Only what really went is marked: after a failed send the bookings stay waiting for the next run.
             $marked = $errors === [] ? $this->markExported($waiting) : 0;
 
             return ['destination' => $this->exportDestination(), 'built' => $built, 'file' => $sentFile, 'marked' => $marked, 'errors' => $errors];
         });
     }
 
-    /**
-     * Builds the day's booking status file in the bucket, merging with what earlier runs put there.
-     * @param array<int, int> $waiting booking id => version
-     * @return array{written: bool, file?: string, bookings?: int, in_file?: int, reason?: string}
-     */
     public function run(array &$waiting = [], ?int $bookingTypeId = null, ?int $statusId = null): array
     {
         [$rows, $waiting] = $this->waitingRows($bookingTypeId, $statusId);
@@ -103,7 +90,6 @@ class BookingStatusSnapshotService
             return ['written' => false, 'reason' => 'nothing_waiting'];
         }
 
-        // The day is counted in the timezone the mobile importer uses for its own "today".
         $fileName = ExportFileNames::bookingStatusFile(now(config('app.export_json.timezone')), (string) config('app.export_json.booking_status_prefix'));
         $directory = DigitalHatchFileEnum::BOOKING_STATUS->bucketDirectory();
         $existing = $this->storageService->bucketFileContents($fileName, $directory);
@@ -111,9 +97,6 @@ class BookingStatusSnapshotService
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['bookings'] ?? []) as $row) {
             if (is_array($row) && isset($row['serial_number'])) {
-                // A row an earlier run wrote may predate a key (comment): every row in the file carries the same keys, or the
-                // mobile app's schema refuses the file over a row nothing changed about. A row that has the key is left exactly
-                // as it was (+, not the spread: the byte comparison below is what keeps an unchanged file from being sent again).
                 $inFile[(int) $row['serial_number']] = $row + ['comment' => null];
             }
         }
@@ -135,11 +118,6 @@ class BookingStatusSnapshotService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
-    /**
-     * @param int|null $bookingTypeId optional filter
-     * @param int|null $statusId optional filter
-     * @return array{0: array<int, array{serial_number: int, status_id: int, personal_id: ?string, comment: ?string, updated_at: string}>, 1: array<int, int>}
-     */
     private function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
     {
         $rows = [];
@@ -147,7 +125,6 @@ class BookingStatusSnapshotService
 
         $webOnlyTypeIds = BookingTypeEnum::webOnlyIds();
 
-        // In chunks: the deciders are looked up with one query per chunk, not per booking. The web-only types (infosec, ICT) never go: the
         // mobile app does not know them.
         Booking::query()
             ->whereNotNull('serial_number')
@@ -158,9 +135,6 @@ class BookingStatusSnapshotService
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
             ->orderBy('id')
             ->chunkById(2000, function ($bookings) use (&$rows, &$waiting): void {
-                // The rows are built in one place for both channels (BookingStatusExportService::statusRows): the deciders and
-                // their comments are looked up with a few queries per chunk, never one per booking.
-                // array_replace, not the spread: the keys are serial numbers, and spreading would renumber them.
                 $rows = array_replace($rows, $this->statusExport->statusRows($bookings));
 
                 foreach ($bookings as $booking) {
@@ -171,7 +145,6 @@ class BookingStatusSnapshotService
         return [$rows, $waiting];
     }
 
-    /** Sets is_status_exported = 1 on sent bookings; a newer version stays waiting. @param array<int, int> $waiting booking id => version @return int */
     private function markExported(array $waiting): int
     {
         $idsByVersion = [];
@@ -184,7 +157,6 @@ class BookingStatusSnapshotService
 
         foreach ($idsByVersion as $version => $ids) {
             foreach (array_chunk($ids, 2000) as $chunk) {
-                // Not touching updated_at: the flag is bookkeeping, not an edit of the booking.
                 $marked += Booking::query()->whereIn('id', $chunk)->where('version', $version)->toBase()->update(['is_status_exported' => true]);
             }
         }

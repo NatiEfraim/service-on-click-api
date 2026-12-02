@@ -23,7 +23,6 @@ use App\Support\AccessScope;
 use App\Traits\CancelsBookingsOnRestrictionDates;
 use Carbon\Carbon;
 
-/** Settings screen data for one booking type/unit: references, fields, options, statement, managers, blocking dates. Read-only; changes go through approver/super admin endpoints. */
 class SettingsService
 {
     use CancelsBookingsOnRestrictionDates;
@@ -32,7 +31,6 @@ class SettingsService
     {
     }
 
-    /** @return array<string, mixed> system_references, form_fields (with used_by), options, statement, managers, open_count, can_edit_global */
     public function view(AccessScope $scope, int $unitId, int $bookingTypeId): array
     {
         if (!$scope->canManageSettings($unitId, $bookingTypeId)) {
@@ -41,7 +39,6 @@ class SettingsService
             throw new DomainError('אין לך הרשאה לצפות בהגדרות תחום זה', 403);
         }
 
-        // Archived fields are out of the form; their values stay in the bookings.
         $fields = FormField::query()
             ->where('unit_id', $unitId)
             ->where('booking_type_id', $bookingTypeId)
@@ -85,7 +82,6 @@ class SettingsService
                 'is_required' => $field->is_required,
                 'editable' => $field->editable,
                 'position' => (int) $field->position,
-                // Route forms: the section (requester / handler), the width and the person lookup.
                 'section' => $field->sectionEnum()->value,
                 'col_span' => (int) ($field->col_span ?? 1),
                 'lookup_source' => $field->lookup_source,
@@ -96,7 +92,6 @@ class SettingsService
                 'depends_on' => $field->depends_on,
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
-                // Custom fields only (not the mobile app's) can change type or be removed.
                 'is_custom' => $field->isCustom(),
                 'can_change_type' => $field->isCustom() && !isset($usedBy[$field->id]),
                 'can_remove' => $field->isCustom() && $field->form_field_id === null && !isset($parentIds[$field->id]) && $standAlone > 1,
@@ -146,11 +141,6 @@ class SettingsService
         ];
     }
 
-    /**
-     * How many bookings blocking these dates would cancel, shown before the list is saved; already blocked dates cancel nothing.
-     * @param array<int, string> $dates the full list of Y-m-d dates the reference would hold
-     * @return array{new_dates: array<int, string>, affected_count: int}
-     */
     public function restrictionImpact(AccessScope $scope, int $systemReferenceId, array $dates): array
     {
         $reference = SystemReference::query()->findOrFail($systemReferenceId);
@@ -178,7 +168,6 @@ class SettingsService
 
         $newDates = array_values(array_diff($dates, $existing));
 
-        // Blocked dates belong to the booking type, not a unit: a new date cancels EVERY unit's bookings on it, so the count is over all units.
         return [
             'new_dates' => $newDates,
             'affected_count' => Booking::query()
@@ -187,7 +176,6 @@ class SettingsService
         ];
     }
 
-    /** Unit members holding a managing permission on the type (or a role of the type's own route), with their roles on it. @return array<int, array<string, mixed>> */
     private function managers(int $unitId, int $bookingTypeId): array
     {
         $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];

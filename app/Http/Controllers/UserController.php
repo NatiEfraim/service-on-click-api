@@ -44,7 +44,6 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Paginated users, optionally filtered by personal number or name. */
     public function index(?string $identifier = null): JsonResponse
     {
         $result = $this->userService->index(
@@ -62,7 +61,6 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Look up a person in Vatican by personal number (ID number, names, rank, phone); 404 when not found, 400 on a bad number, 503 when Vatican is unreachable. */
     public function lookupVatican(Request $request): JsonResponse
     {
         $personalNumber = trim((string) $request->query('personal_number', ''));
@@ -84,7 +82,6 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Create a user from personal_number, full_name, phone and unit_id. */
     public function store(StoreUserRequest $request): JsonResponse
     {
         $result = $this->userService->store($request->only([

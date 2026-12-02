@@ -10,11 +10,6 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
-/**
- * Read-only view of how many bookings and users have been synced to the mobile application.
- * A booking is "sent" when is_exported, is_status_exported are both true and is_updated_value is false.
- * A user is "sent" when is_exported_role is true.
- */
 class ApplicationSyncStatusService
 {
     private const MAX_PER_PAGE = 100;
@@ -33,7 +28,6 @@ class ApplicationSyncStatusService
 
     private const USER_RELATIONS = ['roles:id,name', 'unit:id,name,internal_name', 'department:id,name'];
 
-    /** @param array<string, mixed> $filters @return array{data: list<array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}} */
     public function bookings(array $filters): array
     {
         $perPage = max(1, min((int) ($filters['per_page'] ?? 25), self::MAX_PER_PAGE));
@@ -60,7 +54,6 @@ class ApplicationSyncStatusService
         ];
     }
 
-    /** @param array<string, mixed> $filters @return array{data: list<array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}} */
     public function users(array $filters): array
     {
         $perPage = max(1, min((int) ($filters['per_page'] ?? 25), self::MAX_PER_PAGE));
@@ -91,7 +84,6 @@ class ApplicationSyncStatusService
     {
         $query = Booking::query();
 
-        // The web-only types (infosec, ICT) are never sent to the mobile app: they have no sync state to show.
         $webOnlyTypeIds = BookingTypeEnum::webOnlyIds();
 
         if ($webOnlyTypeIds !== []) {
@@ -172,7 +164,6 @@ class ApplicationSyncStatusService
         return $query;
     }
 
-    /** @param array<int, string> $units @return array<string, mixed> */
     private function bookingRow(Booking $booking, array $units): array
     {
         $exported       = (bool) $booking->is_exported;
@@ -215,11 +206,9 @@ class ApplicationSyncStatusService
             'phone'               => $user->phone,
             'unit_id'             => $user->unit_id === null ? null : (int) $user->unit_id,
             'unit_name'           => $user->unit?->displayName(),
-            // The department goes out in the users file beside the unit; only a shared one can (DepartmentRules).
             'department_id'       => $user->department_id === null ? null : (int) $user->department_id,
             'department_name'     => $user->department?->name,
             'roles'               => $user->roles->map(fn ($r): array => ['id' => (int) $r->id, 'name' => $r->name])->values()->all(),
-            // true = role data has been exported to the mobile application.
             'sent_to_application' => $exported,
         ];
     }

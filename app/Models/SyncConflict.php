@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** The mobile app changed a booking's status while a decision made here was waiting to be sent. */
 class SyncConflict extends Model
 {
     public const STATE_OPEN = 'open';
@@ -14,7 +13,6 @@ class SyncConflict extends Model
     public const ACCEPT_EXTERNAL = 'accept_external';
     public const KEEP_INTERNAL = 'keep_internal';
 
-    // Resolved automatically: the mobile app caught up, or moved to an overriding status (e.g. canceled).
     public const CONFIRMED_BY_MOBILE = 'confirmed_by_mobile';
     public const SUPERSEDED_BY_MOBILE = 'superseded_by_mobile';
 

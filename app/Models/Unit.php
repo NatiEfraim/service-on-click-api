@@ -28,7 +28,6 @@ class Unit extends Model
         return $this->internal_name ?: $this->name;
     }
 
-    /** The stable numeric code for the future export schema: what was set, else the row id. */
     public function codeNum(): int
     {
         return (int) ($this->code_num ?? $this->id);

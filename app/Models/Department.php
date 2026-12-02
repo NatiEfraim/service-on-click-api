@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** An organisational level under a unit (internal only; unknown to the mobile app). */
 class Department extends Model
 {
     protected $fillable = [
@@ -35,7 +34,6 @@ class Department extends Model
         return $this->hasMany(User::class, 'department_id');
     }
 
-    /** The stable numeric code for the future export schema: what was set, else the row id. */
     public function codeNum(): int
     {
         return (int) ($this->code_num ?? $this->id);

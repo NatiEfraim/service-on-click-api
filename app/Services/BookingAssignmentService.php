@@ -14,21 +14,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 
-/**
- * The handler (מטפל) of a request of a route type: assigned by the route's assigners (the infosec officer on the clearance grant, the super
- * admin as the type's admin), or taken by a coordinator for themself while nobody has it. Assigning does not move the request: its status,
- * status_changed_at and export flag stay as they are; the version moves on and the timeline and the audit log get a row.
- */
 class BookingAssignmentService
 {
     public function __construct(private readonly AuditService $audit)
     {
     }
 
-    /**
-     * @param ?string $handlerUuid the person who takes the request, or null to clear the assignment (assigners only, in the initial status)
-     * @return array{handler: ?array{uuid: string, full_name: ?string, assigned_at: ?string}, version: int}
-     */
     public function assign(AccessScope $scope, int $serial, ?string $handlerUuid, int $expectedVersion): array
     {
         $this->assertMayAssign($scope, Booking::query()->where('serial_number', $serial)->first(), $serial, $handlerUuid, $expectedVersion);
@@ -79,10 +70,6 @@ class BookingAssignmentService
         });
     }
 
-    /**
-     * The people who may be assigned a request: the unit's holders of one of the route's candidate roles on the type.
-     * @return array<int, array{uuid: string, full_name: ?string, personal_number: ?string, roles: array<int, string>}>
-     */
     public function candidates(AccessScope $scope, int $serial): array
     {
         $booking = Booking::query()->where('serial_number', $serial)->first();
@@ -118,7 +105,6 @@ class BookingAssignmentService
             ->all();
     }
 
-    /** Checks the booking, the version, the route's assignment stage, the caller's right and the target person; returns the person (null = clear). */
     private function assertMayAssign(AccessScope $scope, ?Booking $booking, int $serial, ?string $handlerUuid, int $expectedVersion): ?User
     {
         if ($booking === null || !$scope->managesBooking($booking->unit_id, (int) $booking->booking_type_id)) {
@@ -150,7 +136,6 @@ class BookingAssignmentService
         }
 
         if ($handlerUuid === null) {
-            // Clearing is the assigner's, and only while the request has not been scheduled.
             if (!$isAssigner || (int) $booking->status_id !== $route->initialStatus()) {
                 throw new DomainError('לא ניתן לבטל הקצאת מטפל בשלב הנוכחי של הקריאה', 403);
             }
@@ -168,7 +153,6 @@ class BookingAssignmentService
         return $target;
     }
 
-    /** @return array<int, string> the permission names of the route's candidate roles that exist (Spatie throws for an unknown name) */
     private function candidatePermissionNames(TypeRoute $route, int $bookingTypeId): array
     {
         $names = array_map(

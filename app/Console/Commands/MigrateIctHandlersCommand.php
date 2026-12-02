@@ -17,13 +17,6 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
-/**
- * One-off migration to the ICT service desk route (types 20-25): everyone holding ict_handler_N becomes a desk representative
- * (vice_approver on the ICT types) - or the desk commander (admin_ict), when their personal number is in --commanders - and the
- * open requests the old route left approved (status 3) move to "בטיפול המוקד" (111). Run BEFORE RoleAndPermissionSeeder alone would:
- * the holders are read first, then the seeder runs here (it deletes the ict_handler_N permissions), then the new grants are written.
- * With --dry-run nothing is changed: it only prints the plan.
- */
 class MigrateIctHandlersCommand extends Command
 {
     protected $signature = 'ict:migrate-handlers
@@ -44,7 +37,6 @@ class MigrateIctHandlersCommand extends Command
 
         $commanders = array_values(array_filter(array_map('trim', explode(',', (string) $this->option('commanders')))));
 
-        // 1. Who holds ict_handler_N today - read BEFORE the seeder deletes those permissions.
         $holders = User::query()
             ->whereHas('permissions', fn ($query) => $query->where('name', 'like', PermissionEnum::ICT_HANDLER->value . '%'))
             ->get();
@@ -68,7 +60,6 @@ class MigrateIctHandlersCommand extends Command
             return self::SUCCESS;
         }
 
-        // 2. The seeder: creates admin_ict_N and vice_approver_N through the route, deletes the ict_handler_N permissions.
         (new RoleAndPermissionSeeder())->run();
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -86,7 +77,6 @@ class MigrateIctHandlersCommand extends Command
                 $user->assignRole($roleEnum->value);
                 $user->givePermissionTo(Permission::query()->whereIn('name', $names)->get());
 
-                // The old role goes once no permission of it is left (the seeder deleted them all).
                 $stillHandles = $user->fresh()->getAllPermissions()->pluck('name')
                     ->contains(function (string $name): bool {
                         $parsed = PermissionEnum::parsePermissionName($name);
@@ -100,7 +90,6 @@ class MigrateIctHandlersCommand extends Command
 
                 $after = $user->fresh()->getAllPermissions()->pluck('name')->sort()->values()->all();
 
-                // Web-only roles and types: the mobile app never hears of this, so markRolesChanged is not needed.
                 $audit->record([
                     'action' => 'user.permissions.change',
                     'entity_type' => 'user',
@@ -114,7 +103,6 @@ class MigrateIctHandlersCommand extends Command
             }
         });
 
-        // 3. The open requests the old route approved (3) are now "בטיפול המוקד" (111) - through the recorder, so the timeline and audit carry it.
         $moved = 0;
 
         foreach ($approved as $request) {

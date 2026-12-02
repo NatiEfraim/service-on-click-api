@@ -35,7 +35,6 @@ class Image extends Model
         'id'
     ];
 
-    /** Flags images as downloaded (sent to Hatch, backed up to export-files) without touching updated_at. */
     public static function markAsDownloaded(array $imageIds): void
     {
         foreach (array_chunk($imageIds, 1000) as $chunk) {

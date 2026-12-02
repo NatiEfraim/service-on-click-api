@@ -28,7 +28,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** Corrects editable date/time values while a booking is handled; queues the change for mobile, moves the barber slot to a free time. */
 class BookingValueService
 {
     use ResolvesBarberSchedule;
@@ -37,10 +36,6 @@ class BookingValueService
     {
     }
 
-    /**
-     * @param array<int|string, mixed> $changes form field id => new value ("Y-m-d" for a date, "H:i" for a time)
-     * @return array{version: int, changed: array<int, string>, message: string}
-     */
     public function update(AccessScope $scope, int $serial, array $changes, int $expectedVersion, ?string $reason): array
     {
         $user = $scope->user;
@@ -60,7 +55,6 @@ class BookingValueService
                 throw new DomainError('נדרשת הכרעה בקריאה זו לפני עדכון נוסף', 409);
             }
 
-            // A type with a route of its own: the handlers write their own section (place, date, time of the interview), nothing goes to the mobile app.
             if (($route = $scope->workflow()->routeFor((int) $booking->booking_type_id)) !== null) {
                 return $this->updateHandlerValues($scope, $booking, $route, $changes, $reason, $serial);
             }
@@ -141,12 +135,6 @@ class BookingValueService
         });
     }
 
-    /**
-     * The handler section of a route type: upserts the values (the rows may not exist yet), validates each against its field, keeps the interview
-     * complete and ahead while the request waits for it (and recomputes the moment the scheduler waits for), logs the edit on the timeline.
-     * @param array<int|string, mixed> $changes form field id => new value
-     * @return array{version: int, changed: array<int, string>, message: string}
-     */
     private function updateHandlerValues(AccessScope $scope, Booking $booking, TypeRoute $route, array $changes, ?string $reason, int $serial): array
     {
         $user = $scope->user;
@@ -203,7 +191,6 @@ class BookingValueService
             throw new DomainError('לא בוצע שינוי', 422);
         }
 
-        // The values as they will be, by field name: the stored ones overlaid with the edits.
         $byName = [];
 
         foreach ($fields as $field) {
@@ -217,7 +204,6 @@ class BookingValueService
         $statusId = (int) $booking->status_id;
         $dueAt = DueMoment::for($route, $statusId, $byName);
 
-        // While the request waits for the interview the three fields must stay complete and the moment ahead.
         if (DueMoment::statusHasDueTransition($route, $statusId)) {
             if ($dueAt === null) {
                 throw new DomainError('יש להזין את מקום, תאריך ושעת התחקיר', 422);
@@ -270,7 +256,6 @@ class BookingValueService
         return ['version' => (int) $booking->version, 'changed' => array_values($labels), 'message' => 'פרטי הטיפול עודכנו'];
     }
 
-    /** Checks ownership, version (a stale one answers "changed", 409, before "not your turn"), visibility at its stage and the user's turn. */
     private function assertMayEdit(AccessScope $scope, ?Booking $booking, int $serial, int $expectedVersion, bool $audit): void
     {
         if ($booking === null || !$scope->managesBooking($booking->unit_id, (int) $booking->booking_type_id)) {
@@ -285,7 +270,6 @@ class BookingValueService
             throw new DomainError('הקריאה לא ניתנת לביצוע.', 404);
         }
 
-        // A booking on hold is still the turn of the role it is parked with.
         if (!$scope->workflow()->canEditValues($booking->positionStatus(), $scope->actingPermissionsFor($booking), (int) $booking->booking_type_id)) {
             $audit && $this->audit->denied('booking.values.update', 'booking', $serial, 'not_allowed_at_stage', $scope->user, [
                 'booking_serial' => $serial,
@@ -297,10 +281,6 @@ class BookingValueService
         }
     }
 
-    /**
-     * Moves the barber slot to the corrected date and time: a service day, inside service hours, clear of the break and other bookings.
-     * @param array<int, array{field: FormField, row: BookingValue, before: mixed, after: string}> $edits
-     */
     private function moveBarberSlot(Booking $booking, array $edits): void
     {
         $slot = BarberBooking::query()->where('booking_id', $booking->id)->first();
@@ -328,7 +308,6 @@ class BookingValueService
             throw new DomainError('התאריך שנבחר אינו יום פעילות של המספרה', 422);
         }
 
-        // Minutes since midnight, not "H:i" text: a slot past midnight must not look earlier than closing.
         $minutes = fn (string $time): int => ((int) substr($time, 0, 2)) * 60 + (int) substr($time, 3, 2);
         $service = $this->barberServiceHours();
         $break = $this->barberBreakHours();
@@ -346,8 +325,6 @@ class BookingValueService
         // Inside the service hours, so it is still the same day.
         $end = sprintf('%02d:%02d', intdiv($endAt, 60), $endAt % 60);
 
-        // Closed bookings (rejected, canceled, done) do not hold their slot; the day's slots are
-        // locked during the check so two corrections cannot take the same free time.
         $slotFreeingStatuses = array_values(array_unique([...StatusBookingEnum::terminalIds(), ...array_map(
             fn (StatusBookingEnum $status): int => $status->value,
             array_filter(StatusBookingEnum::cases(), fn (StatusBookingEnum $status): bool => $status->freesBarberSlot())
@@ -371,7 +348,6 @@ class BookingValueService
         $slot->update(['date' => $date, 'start_time' => $start . ':00', 'end_time' => $end . ':00']);
     }
 
-    /** Queues the corrections as an r2b file for BookingStatusExportService. @param array<int, array{field: FormField, row: BookingValue, before: mixed, after: string}> $edits */
     private function queueForMobileApp(Booking $booking, array $edits, ?string $personalId, string $correlationId): void
     {
         $changedAt = now();

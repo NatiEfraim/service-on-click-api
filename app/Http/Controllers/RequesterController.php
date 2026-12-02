@@ -35,17 +35,10 @@ class RequesterController extends Controller
 
         return response()->json([
             'data' => $fields,
-            // Whether the submission takes files: false on the תקשוב types, whose forms carry no attachments block.
             'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
         ], Response::HTTP_OK);
     }
 
-    /**
-     * GET /requester/infosec-guidelines - the הנחיות ביטחון המידע document the פתיחת משתמש checkbox points at
-     * (form_fields.help_url). The commanders' UPLOADED regulations first (POST bookings-admin-management/
-     * infosec-guidelines), then the ops override file, then the committed placeholder - so the requester always
-     * reads SOMETHING before ticking "קראתי ואני מאשר/ת".
-     */
     public function infosecGuidelines(): Response
     {
         try {
@@ -74,12 +67,6 @@ class RequesterController extends Controller
         ]);
     }
 
-    /**
-     * GET /requester/person-lookup?booking_type_id=14&personal_number=9810738
-     * The details a form's lookup field fills (ID number, names, rank, phone) for the PERSONAL NUMBER typed - Vatican is keyed
-     * by it, so people the system never met are found too; only on a type the caller may submit and whose form has such a
-     * field. 200 with found true/false; 503 when the source could not be reached.
-     */
     public function personLookup(Request $request): JsonResponse
     {
         $user = Auth::user();

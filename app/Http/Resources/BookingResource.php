@@ -67,7 +67,6 @@ class BookingResource extends JsonResource
         ];
     }
 
-    /** The status_id values the auth user can move this booking to now (the generic route by role flags, a route of its own by its roles). */
     private function getNextStatuses(): array
     {
         $user = Auth::user();
@@ -82,7 +81,6 @@ class BookingResource extends JsonResource
             return [];
         }
 
-        // Whose turn it is follows the position: a booking on hold stays with the stage it was put on hold from.
         $actions = app(Workflow::class)->availableActions(
             $this->resource->positionStatus(),
             $user->workflowPermissionNamesFor($this->resource),

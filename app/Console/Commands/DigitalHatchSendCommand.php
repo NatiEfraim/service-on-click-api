@@ -6,7 +6,6 @@ use App\Services\StorageService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
-/** Base for the r2b FTP send commands (exportUsersJson:ftp, exportBookingStatusJson:ftp, exportSysRefJson:ftp). */
 abstract class DigitalHatchSendCommand extends Command
 {
     /** Calls the service and returns its result. */

@@ -29,12 +29,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Validates and applies a status change by a person: checks visibility, Workflow permission, comment rules, deadline, no open conflict and version.
- * BookingStatusExportService sends the decision to the mobile app (not for a web-only type). On a booking type with a route of its own the move
- * may also fill handler fields (the interview place, date and time), need an assigned handler, clear fields on a move back, and set the moment
- * the scheduler waits for.
- */
 class BookingWorkflowService
 {
     public function __construct(
@@ -43,15 +37,9 @@ class BookingWorkflowService
     ) {
     }
 
-    /**
-     * @param ?string $idempotencyKey the client's Idempotency-Key: a repeated request with the same key gets the first answer
-     * @param array<int|string, mixed> $values route types: the handler fields the move fills (form_field_id => value)
-     * @return array{serial_number: int, status_id: int, status_label: ?string, version: int, correlation_id: string, sync_state: ?string, message: string}
-     */
     public function changeStatus(AccessScope $scope, int $serial, int $targetStatusId, ?string $comment, int $expectedVersion, ?string $idempotencyKey = null, array $values = []): array
     {
         $user = $scope->user;
-        // One shape from here on: what is checked against the whitelist is what is stored, audited and sent to the mobile app.
         $comment = Workflow::normalizeComment($comment);
         $values = $this->cleanValues($values);
         $requestHash = hash('sha256', json_encode([$serial, $targetStatusId, $expectedVersion, $comment, $values], JSON_UNESCAPED_UNICODE));
@@ -62,13 +50,11 @@ class BookingWorkflowService
 
         $target = StatusBookingEnum::tryFrom($targetStatusId) ?? throw new DomainError('סטטוס יעד אינו תקין', 422);
 
-        // Unlocked checks run before the transaction so a refusal's audit row is not rolled back.
         $this->assertMayChange($scope, Booking::query()->where('serial_number', $serial)->first(), $serial, $target, $comment, $expectedVersion, $values, audit: true);
 
         return DB::transaction(function () use ($scope, $user, $serial, $target, $comment, $expectedVersion, $idempotencyKey, $requestHash, $values): array {
             $booking = Booking::query()->where('serial_number', $serial)->lockForUpdate()->first();
 
-            // Another request with the same key may have finished while this one waited for the lock.
             if ($idempotencyKey !== null && ($replay = $this->replay($user, $idempotencyKey, $requestHash)) !== null) {
                 return $replay;
             }
@@ -88,7 +74,6 @@ class BookingWorkflowService
             $valueChanges = null;
 
             if ($route !== null && $transition !== null) {
-                // "Take it": the one who presses becomes the handler when nobody is; "back to the queue": nobody is. Written in the
                 // same update as the status, so one version bump covers both.
                 $assignmentChange = [];
 
@@ -136,7 +121,6 @@ class BookingWorkflowService
                 'unit_id' => $booking->unit_id,
                 'booking_type_id' => $booking->booking_type_id,
                 'before' => $before + ($valueChanges !== null ? ['values' => $valueChanges['before']] : []),
-                // A hold does not move the booking: the row says where it stays.
                 'after' => ['status_id' => $target->value, 'version' => (int) $booking->version]
                     + ($booking->parked_status_id !== null ? ['parked_status_id' => (int) $booking->parked_status_id] : [])
                     + ($valueChanges !== null ? ['values' => $valueChanges['after']] : []),
@@ -170,11 +154,6 @@ class BookingWorkflowService
         });
     }
 
-    /**
-     * Checks ownership, version, stage visibility, permission, requester-only, comment, deadline and (route types) the move's own needs;
-     * a stale version answers 409. Returns the route transition when the type has a route.
-     * @param array<int|string, mixed> $values @param bool $audit log a permission refusal
-     */
     private function assertMayChange(AccessScope $scope, ?Booking $booking, int $serial, StatusBookingEnum $target, string $comment, int $expectedVersion, array $values, bool $audit): ?Transition
     {
         $user = $scope->user;
@@ -189,7 +168,6 @@ class BookingWorkflowService
             throw new DomainError('הקריאה עודכנה בינתיים (ייתכן שבאפליקציה). יש לרענן ולבדוק את המצב העדכני.', 409);
         }
 
-        // Whose turn it is follows the position: a booking on hold stays with the stage it was put on hold from.
         if (!$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
             $audit && $this->audit->denied('booking.status_change', 'booking', $serial, 'not_visible', $user, ['booking_serial' => $serial]);
 
@@ -227,11 +205,6 @@ class BookingWorkflowService
         return $transition;
     }
 
-    /**
-     * What a route move needs: an assigned handler when it says so, only handler fields in the values and each of them valid, every field the
-     * move requires either sent now or already stored, and the due moment it sets (the interview) still ahead.
-     * @param array<int|string, mixed> $values
-     */
     private function assertRouteMove(TypeRoute $route, Booking $booking, Transition $transition, array $values): void
     {
         if ($transition->requiresHandler && !$transition->assignsActor && $booking->handler_user_id === null) {
@@ -282,7 +255,6 @@ class BookingWorkflowService
         }
     }
 
-    /** The active handler fields of the booking's type and unit, keyed by id. @return Collection<int, FormField> */
     private function handlerFields(Booking $booking): Collection
     {
         return FormField::query()
@@ -294,7 +266,6 @@ class BookingWorkflowService
             ->keyBy('id');
     }
 
-    /** The booking's stored handler values by field name (a scalar each). @param Collection<int, FormField> $handlerFields @return array<string, string> */
     private function handlerValuesByName(Booking $booking, Collection $handlerFields): array
     {
         if ($handlerFields->isEmpty()) {
@@ -324,7 +295,6 @@ class BookingWorkflowService
         return $byName;
     }
 
-    /** Stores the handler values sent with the move. @param Collection<int, FormField> $handlerFields @return array<string, string> written, by field label */
     private function writeHandlerValues(Booking $booking, Collection $handlerFields, array $values): array
     {
         $written = [];
@@ -349,7 +319,6 @@ class BookingWorkflowService
         return $written;
     }
 
-    /** Deletes the handler values a move back clears. @param Collection<int, FormField> $handlerFields @param array<int, string> $fieldNames @return array<string, string> deleted, by field label */
     private function clearHandlerValues(Booking $booking, Collection $handlerFields, array $fieldNames): array
     {
         $fields = $handlerFields->filter(fn (FormField $field): bool => in_array($field->field_name, $fieldNames, true));
@@ -369,7 +338,6 @@ class BookingWorkflowService
         return $cleared;
     }
 
-    /** The timeline action of a route move: a move back, a refusal, or a step forward (the closing included). */
     private function actionTypeFor(Transition $transition): ActionTypeEnum
     {
         return match ($transition->direction) {
@@ -379,7 +347,6 @@ class BookingWorkflowService
         };
     }
 
-    /** Trims the values sent and drops the empty ones. @param array<int|string, mixed> $values @return array<int|string, string> */
     private function cleanValues(array $values): array
     {
         $clean = [];
@@ -401,7 +368,6 @@ class BookingWorkflowService
         return $clean;
     }
 
-    /** The earlier answer to the same request, or null for a new key. Throws when the key was used for another request. */
     private function replay(User $user, string $key, string $requestHash): ?array
     {
         $row = DB::table('idempotency_keys')->where('user_id', $user->id)->where('key', $key)->first();
@@ -417,7 +383,6 @@ class BookingWorkflowService
         return json_decode($row->response, true);
     }
 
-    /** A food booking can be canceled only so many business days before its supply date (unit setting). */
     private function assertCancellationDeadline(Booking $booking, StatusBookingEnum $target): void
     {
         if ($target !== StatusBookingEnum::CANCELED_BY_APPROVER) {
@@ -465,7 +430,6 @@ class BookingWorkflowService
         }
     }
 
-    /** Ties the vice approver who passed the booking on - or the barber who answered it (11, 12) - to it, so dashboards can filter by handler. */
     private function linkViceApprover(Booking $booking, StatusBookingEnum $target, User $user): void
     {
         $approved = match ($target) {

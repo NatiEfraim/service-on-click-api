@@ -17,7 +17,6 @@ use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Super-admin form management: add, move, archive fields (archived, never deleted; mobile-app fields renamed/moved/required only). Each change is validated, versioned, audited and queued for mobile. */
 class FormFieldService
 {
     public function __construct(
@@ -26,11 +25,6 @@ class FormFieldService
     ) {
     }
 
-    /**
-     * Adds a field at the end of the form.
-     * @param array{field_display_name: string, field_type_id: int, is_required?: bool, editable?: bool, options?: array<int, string>} $data
-     * @return array<string, mixed> the field as the screen shows it
-     */
     public function create(AccessScope $scope, int $unitId, int $bookingTypeId, array $data): array
     {
         $this->authorize($scope, 'create');
@@ -44,12 +38,10 @@ class FormFieldService
         }
 
         return DB::transaction(function () use ($scope, $unitId, $bookingTypeId, $data): array {
-            // Lock the form so two new fields do not take the same last place.
             $last = (int) FormField::query()->where('unit_id', $unitId)->where('booking_type_id', $bookingTypeId)->where('is_active', true)->lockForUpdate()->max('position');
             $type = (int) $data['field_type_id'];
             $label = trim($data['field_display_name']);
             $required = (bool) ($data['is_required'] ?? true);
-            // Route forms: a handler field is written during the handling (editable by default), a requester field on submission.
             $section = FormSectionEnum::tryFrom((string) ($data['section'] ?? '')) ?? FormSectionEnum::REQUESTER;
             $colSpan = in_array((int) ($data['col_span'] ?? 1), [1, 2, 4], true) ? (int) ($data['col_span'] ?? 1) : 1;
 
@@ -66,12 +58,9 @@ class FormFieldService
                 'position' => $last + 1,
                 'section' => $section->value,
                 'col_span' => $colSpan,
-                // Set explicitly: the model does not hold the database defaults after the insert.
                 'version' => 1,
                 'is_active' => true,
             ]);
-            // Ids 1-1000 mirror the mobile app's fields and 1001-4999 are the seeded web-only ones, so a field
-            // made here takes an id from the web-created band, never from auto-increment.
             $field->id = FormField::nextWebCreatedId();
             $field->save();
 
@@ -88,7 +77,6 @@ class FormFieldService
                     'is_input' => false,
                     'payload_section_id' => PayloadSectionEnum::SELECTS->value,
                 ]);
-                // Like the field: options made here take ids from the web-created band (1-10000 are the mobile ids).
                 $option->id = OptionField::nextWebCreatedId();
                 $option->save();
             }
@@ -114,11 +102,6 @@ class FormFieldService
         });
     }
 
-    /**
-     * Changes a field's name, type, required or editable flag; send only the changes and the version you saw.
-     * @param array{field_display_name?: string, field_type_id?: int, is_required?: bool, editable?: bool} $data
-     * @return array<string, mixed>
-     */
     public function update(AccessScope $scope, int $fieldId, array $data, int $expectedVersion): array
     {
         $this->authorize($scope, 'update', $fieldId);
@@ -132,14 +115,12 @@ class FormFieldService
                 throw new DomainError('השדה שונה בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.', 409);
             }
 
-            // A mobile-owned field ("גורם מטפל") is managed only in the mobile app: no edit here, no op may travel for it.
             if ($field->isMobileOwned()) {
                 throw new DomainError('שדה זה מנוהל באפליקציה בלבד ואינו ניתן לעריכה כאן', 422);
             }
 
             $before = $this->snapshot($field);
 
-            // Only what the request changes is validated, so an unrelated change ignores a legacy duplicate name.
             $label = array_key_exists('field_display_name', $data) ? trim((string) $data['field_display_name']) : $before['field_display_name'];
             $type = array_key_exists('field_type_id', $data) ? (int) $data['field_type_id'] : $before['field_type_id'];
             $wanted = [
@@ -171,7 +152,6 @@ class FormFieldService
 
             $attributes = $changed;
 
-            // Mobile-app fields follow the mobile app's rules; custom fields follow name, type and required flag.
             if ($field->isCustom()) {
                 $attributes['field_validations'] = $wanted['is_required'] ? ['required' => 'יש לספק ' . $label] : null;
                 $attributes += FormFieldRules::defaultsFor($type);
@@ -194,11 +174,6 @@ class FormFieldService
         });
     }
 
-    /**
-     * Reorders the form: send the ids of ALL standalone fields (fields inside another field follow it).
-     * @param array<int, int> $orderedIds
-     * @return array{saved: bool, order: array<int, string>} field names in the new order
-     */
     public function reorder(AccessScope $scope, int $unitId, int $bookingTypeId, array $orderedIds): array
     {
         $this->authorize($scope, 'reorder');
@@ -244,11 +219,6 @@ class FormFieldService
         });
     }
 
-    /**
-     * Archives the field when any booking holds a value for it, deletes it otherwise. Refused for the last field, mobile-app fields,
-     * fields inside another field and fields a setting or filter depends on.
-     * @return array{mode: string, used_by: int}
-     */
     public function remove(AccessScope $scope, int $fieldId, ?int $expectedVersion = null): array
     {
         $this->authorize($scope, 'remove', $fieldId);
@@ -287,7 +257,6 @@ class FormFieldService
             if ($mode === 'archive') {
                 $field->forceFill(['is_active' => false, 'version' => (int) $field->version + 1])->save();
             } else {
-                // Nobody filled it: delete its options explicitly instead of relying on the database cascade.
                 OptionField::query()->where('form_field_id', $field->id)->delete();
                 $field->delete();
             }
@@ -306,10 +275,6 @@ class FormFieldService
         });
     }
 
-    /**
-     * Sets whether an approver may correct this date/time field while handling a booking.
-     * @return array{id: int, editable: bool, version: int}
-     */
     public function setEditable(AccessScope $scope, int $fieldId, bool $editable, int $expectedVersion): array
     {
         if (!$scope->can('config.global')) {
@@ -320,7 +285,6 @@ class FormFieldService
 
         $field = FormField::query()->where('is_active', true)->findOrFail($fieldId);
 
-        // A mobile-owned field ("גורם מטפל") is managed only in the mobile app: no edit here, no op may travel for it.
         if ($field->isMobileOwned()) {
             throw new DomainError('שדה זה מנוהל באפליקציה בלבד ואינו ניתן לעריכה כאן', 422);
         }
@@ -363,7 +327,6 @@ class FormFieldService
         });
     }
 
-    /** @return array<int, array{id: int, field_display_name: string}> the active fields of the form, for name checks */
     private function siblings(int $unitId, int $bookingTypeId): array
     {
         return FormField::query()
@@ -373,7 +336,6 @@ class FormFieldService
             ->all();
     }
 
-    /** Counts the bookings with a value for the field plus the files and images uploaded under it. */
     public function usedBy(FormField $field): int
     {
         return BookingValue::query()->where('form_field_id', $field->id)->distinct()->count('booking_id')
@@ -402,7 +364,6 @@ class FormFieldService
         ];
     }
 
-    /** @param ?array<string, mixed> $before @param ?array<string, mixed> $after @return array<string, mixed> */
     private function event(string $op, FormField $field, ?array $before, ?array $after, ?string $reason = null): array
     {
         return [

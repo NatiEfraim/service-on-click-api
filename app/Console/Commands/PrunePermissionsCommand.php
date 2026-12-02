@@ -12,11 +12,6 @@ use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
-/**
- * Takes away the "{role}_{booking type id}" permissions of a role the booking type does not have (infosec_officer_1: the shared cars have no
- * infosec officer). They come from nowhere the screens know - an old seeder run, a manual grant - and the API ignores them (PermissionRules),
- * but they are still stored and still shown to whoever reads the database. Without --apply nothing is changed: it only lists them.
- */
 class PrunePermissionsCommand extends Command
 {
     protected $signature = 'permissions:prune-invalid
@@ -39,7 +34,6 @@ class PrunePermissionsCommand extends Command
             }
         }
 
-        // Permission definitions of a pair the type does not have, held by nobody, are stale too (the permission seeder drops them on a rebuild).
         $invalidDefinitions = Permission::query()->get(['id', 'name'])->filter(fn (Permission $permission): bool => !$rules->isValid($permission->name));
 
         if ($invalidByUser === [] && $invalidDefinitions->isEmpty()) {
@@ -72,7 +66,6 @@ class PrunePermissionsCommand extends Command
 
                 $after = $user->fresh()->getAllPermissions()->pluck('name')->sort()->values()->all();
 
-                // The mobile app hears of it only when a permission it knows went (a web-only role or type never travels).
                 if (collect($names)->contains(fn (string $name): bool => $this->mobileFacing($name))) {
                     $user->markRolesChanged();
                 }
@@ -89,7 +82,6 @@ class PrunePermissionsCommand extends Command
                 ]);
             }
 
-            // The definitions of a pair no type has (nobody holds them now; deleting one also deletes what still points at it).
             $invalidDefinitions->each(fn (Permission $permission) => $permission->delete());
         });
 

@@ -20,9 +20,7 @@ class OptionField extends Model
         'is_input',
         'gender',
         'is_active',
-        // Stable machine key (e.g. a clearance level), independent of the Hebrew name.
         'code',
-        // Only on the "בחירת רמ"ד תו"ב" options (fields 106/107): the department the option stands for (DepartmentEnum).
         'department_id',
     ];
 
@@ -39,18 +37,10 @@ class OptionField extends Model
         'updated_at',
     ];
 
-    // ------------------------------------------------------------------------------------------------------
-    // The id contract of the three systems (SystemDomainEnum), banded like FormField's:
-    //   1..MOBILE_SHARED_MAX    - מפקדת מחנה: the mobile-shared options, each at its exact mobile id (incl. 351-360).
-    //   10001-29999/30001-49999 - ביטחון מידע / תקשוב: each web-only system's own block (SystemDomainEnum::optionRange).
-    //   WEB_CREATED_FLOOR..     - options created at runtime (the option editors).
-    // SystemDomainContractSeeder enforces the bands on every seeding run.
-    // ------------------------------------------------------------------------------------------------------
 
     public const MOBILE_SHARED_MAX = 10000;
     public const WEB_CREATED_FLOOR = 50001;
 
-    /** The next free id inside the given system's option block; its seeders pin every row they create with it. */
     public static function nextSeededIdFor(SystemDomainEnum $domain): int
     {
         [$floor, $ceiling] = $domain->optionRange();
@@ -64,7 +54,6 @@ class OptionField extends Model
         return $next;
     }
 
-    /** The next id for an option created at runtime - never auto-increment, which MariaDB resets to max(id)+1 on restart. */
     public static function nextWebCreatedId(): int
     {
         return max(self::WEB_CREATED_FLOOR, 1 + (int) self::query()->max('id'));
@@ -86,7 +75,6 @@ class OptionField extends Model
         return $this->belongsTo(FormField::class, 'form_field_id');
     }
 
-    /** The department a "בחירת רמ"ד תו"ב" option stands for; null on every other option. */
     public function department()
     {
         return $this->belongsTo(Department::class, 'department_id');

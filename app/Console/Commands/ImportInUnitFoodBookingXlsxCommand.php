@@ -5,11 +5,6 @@ namespace App\Console\Commands;
 use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
 
-/**
- * in_unit_food_booking.xlsx: the רמ"ד תו"ב list. Only the people in it keep user_11 (in-unit food) and the two control officer
- * roles - TRANSPORTATION_CONTROL_OFFICER (6, transportation_control_officer_8) and OUT_UNIT_FOOD_CONTROL_OFFICER
- * (7, out_unit_food_control_officer_10) - and each person's department comes from the file (מזהה מחלקה).
- */
 class ImportInUnitFoodBookingXlsxCommand extends ImportBookingTypeUsersCommand
 {
     protected $signature = 'importInUnitFoodBooking:xlsx' . ImportBookingTypeUsersCommand::ARGS;

@@ -30,12 +30,6 @@ class BookingSuperAdminManagementController extends Controller
     ) {
     }
 
-    /**
-     * The select editor (and the field-label rename) serves two doors since 2026-12-01: the super-admin group
-     * (everything) and the admin group, where an admin - or the ICT desk commander, or the infosec commander -
-     * manages only a booking type they administer (admin_{type} / admin_ict_{type} / infosec_officer_{type}), in
-     * their own unit. A super admin passes untouched.
-     */
     private function assertSelectScope(?int $unitId = null, ?int $bookingTypeId = null, ?int $formFieldId = null, ?int $optionFieldId = null): void
     {
         $user = Auth::user();
@@ -71,10 +65,6 @@ class BookingSuperAdminManagementController extends Controller
         }
     }
 
-    /**
-     * PUT …/update-field-label/{formFieldId} - rename a field's Hebrew label (display name ONLY): typed inputs, the
-     * Vatican-filled fields and the declaration checkbox included; the shared mobile contract's fields refused.
-     */
     public function updateFieldLabel(int $formFieldId, \App\Http\Requests\UpdateFieldLabelRequest $request): JsonResponse
     {
         $this->assertSelectScope(formFieldId: $formFieldId);
@@ -99,11 +89,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /**
-     * POST …/infosec-guidelines - upload the real הנחיות ביטחון המידע PDF. Reserved for the three commanders
-     * (super admin, מפקד תקשוב, מפקד ביטחון מידע): from the moment it lands, GET /requester/infosec-guidelines
-     * serves it to every requester instead of the placeholder.
-     */
     public function uploadInfosecGuidelines(\App\Http\Requests\UploadInfosecGuidelinesRequest $request): JsonResponse
     {
         $user = Auth::user();
@@ -142,7 +127,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** List admins, optional ?identifier (personal id or name) filter. */
     public function getAdmins(Request $request): JsonResponse
     {
         $result = $this->bookingSuperAdminManagementService->getAdmins(
@@ -221,7 +205,6 @@ class BookingSuperAdminManagementController extends Controller
     }
 
 
-    /** Option fields of ?formFieldId, optionally under parent ?optionFieldId. */
     public function getOptions(Request $request): JsonResponse
     {
       
@@ -298,7 +281,6 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->updateSelectOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
-            // A handler field (the route's machinery / the shared mobile contract) or an org-driven field: not edited here.
             return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
         }
 
@@ -320,7 +302,6 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->updateOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
-            // A handler field (the route's machinery / the shared mobile contract) or an org-driven field: not edited here.
             return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
         }
 
@@ -342,7 +323,6 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->updateOption(formFieldId: $formFieldId, fieldOptions: $request->validated());
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
-            // A handler field (the route's machinery / the shared mobile contract) or an org-driven field: not edited here.
             return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
         }
 
@@ -368,7 +348,6 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->removeSelectOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
-            // A handler field (the route's machinery / the shared mobile contract) or an org-driven field: not edited here.
             return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
         }
         return match ($result) {
@@ -388,7 +367,6 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->removeOption(formFieldId: $formFieldId, fieldOptions: $request->validated());
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
-            // A handler field (the route's machinery / the shared mobile contract) or an org-driven field: not edited here.
             return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
         }
         return match ($result) {

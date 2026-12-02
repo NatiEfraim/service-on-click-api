@@ -8,11 +8,6 @@ use App\Models\ApplicationLog;
 use App\Models\Booking;
 use App\Models\Status;
 
-/**
- * The progress bar of a request of a route type: the submission, then every step of the route (done / current / upcoming), and the refusal
- * when the request was refused. Times come from the timeline (the LATEST row of each status, so a request moved back shows its new times).
- * Null for a type without a route.
- */
 class ProgressService
 {
     public const STATE_DONE = 'done';
@@ -24,7 +19,6 @@ class ProgressService
     {
     }
 
-    /** @return ?array<int, array{key: string, status_id?: int, label: string, state: string, at?: ?string}> */
     public function progress(Booking $booking): ?array
     {
         $route = $this->workflow->routeFor((int) $booking->booking_type_id);
@@ -39,7 +33,6 @@ class ProgressService
         $currentStatusId = (int) $booking->status_id;
         $rejected = $currentStatusId === StatusBookingEnum::REJECTED->value;
 
-        // How far the request got: its current step, or - when refused - the furthest step it was ever in.
         $reached = array_search($currentStatusId, $steps, true);
 
         if ($reached === false) {
@@ -98,7 +91,6 @@ class ProgressService
         return $rows;
     }
 
-    /** @return array<int, string> status id => ISO time of the latest timeline row that set it */
     private function latestEntryPerStatus(Booking $booking): array
     {
         $logs = $booking->relationLoaded('applicationLog')

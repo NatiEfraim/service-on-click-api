@@ -24,7 +24,6 @@ use App\Support\AccessScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
-/** The bookings a manager sees: the list and one booking in full, limited by AccessScope; the row shape is the contract in docs/admin-api.md. */
 class BookingQueryService
 {
     /** Columns the list can be sorted by in SQL. */
@@ -32,16 +31,12 @@ class BookingQueryService
 
     private const MAX_PER_PAGE = 100;
 
-    /** @var ?array<int, float> handling target hours by booking type id */
     private ?array $targets = null;
 
-    /** @var array<string, array<string, int>> "type:unit" => handler field name => id */
     private array $handlerFieldIds = [];
 
-    /** @var ?array<int, int> ids of the fields that hold a candidate's ID / personal number on route types (for the text search) */
     private ?array $personFieldIds = null;
 
-    /** @param array<string, mixed> $filters q, statuses, types, units, stage, from/to, open_only, ids, uuids, handler, assigned_to, mine, overdue, sync, sort, dir, page, per_page @return array{data: array<int, array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}} */
     public function list(AccessScope $scope, array $filters): array
     {
         $query = $scope->applyToBookings(Booking::query())
@@ -59,7 +54,6 @@ class BookingQueryService
                     ->where('personal_id', 'like', addcslashes($term, '%_\\') . '%')
                     ->orWhere('personal_number', 'like', addcslashes($term, '%_\\') . '%')
                     ->orWhere('full_name', 'like', $like))
-                // Route types: the candidate's ID / personal number as typed in the form.
                 ->when($personFieldIds !== [], fn (Builder $q) => $q->orWhereHas('bookingValue', fn (Builder $values) => $values
                     ->whereIn('form_field_id', $personFieldIds)
                     ->whereRaw('CAST(value AS CHAR) LIKE ?', [$like]))));
@@ -99,7 +93,6 @@ class BookingQueryService
             $query->whereHas('statusHistory', fn (Builder $history) => $history->whereHas('user', fn (Builder $user) => $user->where('uuid', $filters['handler'])));
         }
 
-        // The assigned handler of a route type: me, none, or a person's uuid.
         if (filled($filters['assigned_to'] ?? null)) {
             $assignedTo = (string) $filters['assigned_to'];
 
@@ -125,7 +118,6 @@ class BookingQueryService
 
         $query->orderBy('id', 'desc');
 
-        // Workflow-, target- and sync-dependent rules also become SQL conditions, so a page is one query.
         if (($filters['mine'] ?? '') === '1') {
             $this->limitToActionable($query, $scope);
         }
@@ -147,7 +139,6 @@ class BookingQueryService
         ];
     }
 
-    /** One booking in full, or null when it does not exist or the user may not see it. @return ?array<string, mixed> */
     public function show(AccessScope $scope, int $serial): ?array
     {
         $booking = Booking::query()
@@ -200,7 +191,6 @@ class BookingQueryService
             'sync' => [
                 'ext_status_id' => $booking->ext_status_id,
                 'ext_status_label' => $booking->ext_status_id ? ($statusLabels[$booking->ext_status_id] ?? null) : null,
-                // The screen needs only which conflict to settle; the sync screen lists the conflicts with their statuses.
                 'open_conflict' => $openConflict ? ['id' => $openConflict->id] : null,
             ],
             'audit' => $scope->can('audit.view')
@@ -211,16 +201,10 @@ class BookingQueryService
         ];
     }
 
-    /**
-     * One row of the list.
-     * @param array<int, mixed> $openConflictIds booking id => true for bookings with an open sync conflict
-     * @return array<string, mixed>
-     */
     public function row(Booking $booking, AccessScope $scope, array $openConflictIds = []): array
     {
         $status = $booking->statusEnum();
         $bookingTypeId = (int) $booking->booking_type_id;
-        // Whose turn it is: a booking on hold stays at the stage it was put on hold from, whatever the hold says.
         $position = $booking->positionStatus();
         $stage = $scope->workflow()->stageOf($position, $bookingTypeId);
         $closed = $stage === BookingStageEnum::CLOSED;
@@ -239,13 +223,10 @@ class BookingQueryService
             'unit_id' => $booking->unit_id,
             'owner_name' => $booking->user?->full_name,
             'owner_personal_id' => $booking->user?->personal_id,
-            // The department picked in "בחירת רמ"ד תו"ב" (types 8 and 10), null on the other types.
             'department_id' => $booking->department_id === null ? null : (int) $booking->department_id,
             'department_label' => $booking->department_id === null ? null : DepartmentEnum::tryFrom((int) $booking->department_id)?->displayName(),
             'status_id' => $status->value,
             'status_label' => $booking->status?->display_name,
-            // The status the booking was parked from: set on the supplier holds (8/9/10) and on the external wait (19),
-            // null otherwise - the screens draw the timeline split from it instead of guessing from the history.
             'parked_status_id' => $booking->parked_status_id !== null ? (int) $booking->parked_status_id : null,
             'stage' => $stage->value,
             'stage_label' => $stage->label(),
@@ -255,13 +236,11 @@ class BookingQueryService
             'overdue' => $target !== null && $totalAgeHours > $target,
             'status_source' => $booking->status_source,
             'version' => (int) $booking->version,
-            // List paper clip: file and image count (bytes may not have arrived yet; the detail says which).
             'attachments_count' => $booking->relationLoaded('files') && $booking->relationLoaded('images')
                 ? $booking->files->count() + $booking->images->count()
                 : (int) ($booking->files_count ?? 0) + (int) ($booking->images_count ?? 0),
             'opened_at' => $booking->openedAt()->toIso8601String(),
             'status_changed_at' => $booking->statusSince()->toIso8601String(),
-            // Route types: the assigned handler and the moment the scheduler waits for (the interview).
             'handler_uuid' => $booking->relationLoaded('handler') ? $booking->handler?->uuid : null,
             'handler_name' => $booking->relationLoaded('handler') ? $booking->handler?->full_name : null,
             'stage_due_at' => $booking->stage_due_at?->toIso8601String(),
@@ -272,11 +251,6 @@ class BookingQueryService
         ];
     }
 
-    /**
-     * The buttons this user may press now. Every entry carries the keys the screens read (status_id, label, comment_required); a route
-     * move adds what it needs (handler, fields) and whether it is enabled right now.
-     * @return array<int, array<string, mixed>>
-     */
     private function actions(Booking $booking, AccessScope $scope, StatusBookingEnum $position, int $bookingTypeId): array
     {
         $fieldIds = $scope->workflow()->hasRoute($bookingTypeId) ? $this->handlerFieldIds($bookingTypeId, (int) $booking->unit_id) : [];
@@ -308,7 +282,6 @@ class BookingQueryService
         return $rows;
     }
 
-    /** The direction of a generic move: the final rejection, a closing status, or a step forward (holds and recommendations included). */
     private function genericDirection(StatusBookingEnum $target): string
     {
         if ($target === StatusBookingEnum::REJECTED) {
@@ -318,11 +291,6 @@ class BookingQueryService
         return $target->isTerminal() ? Transition::DIRECTION_CLOSE : Transition::DIRECTION_FORWARD;
     }
 
-    /**
-     * The handler section of a route type's request: every handler field with its current value in INPUT format (a date as Y-m-d, a time as
-     * H:i - unlike booking_values, which is display-formatted) and whether this user may write it now.
-     * @return array<int, array<string, mixed>>
-     */
     private function handlerFields(Booking $booking, AccessScope $scope): array
     {
         $fields = FormField::query()
@@ -370,7 +338,6 @@ class BookingQueryService
         })->values()->all();
     }
 
-    /** @return array<string, int> handler field name => id for the type in the unit (cached per request) */
     private function handlerFieldIds(int $bookingTypeId, int $unitId): array
     {
         $key = "{$bookingTypeId}:{$unitId}";
@@ -385,7 +352,6 @@ class BookingQueryService
             ->all();
     }
 
-    /** @return array<int, int> the ids of the personal_id / personal_number fields of the route types (text search) */
     private function personFieldIds(): array
     {
         if ($this->personFieldIds !== null) {
@@ -403,7 +369,6 @@ class BookingQueryService
             ->all();
     }
 
-    /** Bookings the user can act on now: open and at a position where their role has a move (a booking on hold is where it was put on hold from). */
     public function limitToActionable(Builder $query, AccessScope $scope): void
     {
         $query->whereNotIn('status_id', StatusBookingEnum::terminalIds())->where(function (Builder $where) use ($scope): void {
@@ -415,7 +380,6 @@ class BookingQueryService
         });
     }
 
-    /** Overdue bookings (open, older than their type's handling target) or, with false, all the others. */
     public function limitToOverdue(Builder $query, bool $overdue): void
     {
         $terminal = StatusBookingEnum::terminalIds();
@@ -434,13 +398,11 @@ class BookingQueryService
         $overdue ? $query->where($isOverdue) : $query->whereNot($isOverdue);
     }
 
-    /** Open bookings at least this old, counted from the day they were opened. */
     public function limitToMinimumAge(Builder $query, float $days): void
     {
         $query->whereNotIn('status_id', StatusBookingEnum::terminalIds())->where('created_at', '<=', now()->subSeconds((int) round($days * 86400)));
     }
 
-    /** Bookings whose decision is in this state toward the mobile app: conflict, pending (not sent yet) or synced. */
     public function limitToSyncState(Builder $query, string $state): void
     {
         $openConflict = fn (Builder $conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN);
@@ -453,7 +415,6 @@ class BookingQueryService
         };
     }
 
-    /** Bookings in the given stage (some stages, e.g. control officer, exist only for some types); a booking on hold is in the stage it was put on hold from. */
     public function limitToStage(Builder $query, Workflow $workflow, ?BookingStageEnum $stage): void
     {
         if ($stage === null) {
@@ -481,7 +442,6 @@ class BookingQueryService
         });
     }
 
-    /** @return array<int, int> ids from a comma-separated string or a list */
     private function ids(mixed $value): array
     {
         $list = is_array($value) ? $value : explode(',', (string) $value);
@@ -489,7 +449,6 @@ class BookingQueryService
         return array_values(array_filter(array_map('intval', $list), fn (int $id): bool => $id > 0));
     }
 
-    /** The valid uuids of a comma list or array; anything that is not a uuid is dropped. @return array<int, string> */
     private function uuids(mixed $value): array
     {
         $list = is_array($value) ? $value : explode(',', (string) $value);
@@ -500,7 +459,6 @@ class BookingQueryService
         ));
     }
 
-    /** @param array<int, int> $bookingIds @return array<int, true> booking id => true */
     private function openConflictIds(array $bookingIds): array
     {
         if ($bookingIds === []) {
@@ -515,7 +473,6 @@ class BookingQueryService
             ->all();
     }
 
-    /** @return array<int, float> handling target hours by booking type id */
     private function targets(): array
     {
         return $this->targets ??= SlaTarget::query()
@@ -525,7 +482,6 @@ class BookingQueryService
             ->all();
     }
 
-    /** Relations the detail view loads (those of the approver's list for BookingResource) plus the timeline and the handler. @return array<int|string, mixed> */
     private function detailRelations(): array
     {
         return [
