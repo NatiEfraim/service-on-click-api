@@ -197,14 +197,6 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::put('/org/departments/{id}/booking-types', 'syncDepartmentBookingTypes')->whereNumber('id');
         });
 
-        Route::controller(ManagementSettingsController::class)->group(function () {
-            Route::post('/form-fields/{unitId}/{bookingTypeId}', 'createField')->whereNumber(['unitId', 'bookingTypeId']);
-            Route::put('/form-fields/{unitId}/{bookingTypeId}/order', 'reorderFields')->whereNumber(['unitId', 'bookingTypeId']);
-            Route::put('/form-fields/{id}/editable', 'setFieldEditable')->whereNumber('id');
-            Route::put('/form-fields/{id}', 'updateField')->whereNumber('id');
-            Route::delete('/form-fields/{id}', 'removeField')->whereNumber('id');
-        });
-
         Route::controller(ManagementSyncController::class)->group(function () {
             Route::get('/sync', 'overview');
             Route::get('/sync/files/{id}', 'file')->whereNumber('id');

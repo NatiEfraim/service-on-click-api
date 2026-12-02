@@ -2,9 +2,9 @@
 
 namespace App\Services;
 
-use App\Domain\Config\FormFieldRules;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\StatusBookingEnum;
@@ -14,7 +14,6 @@ use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
-use App\Models\FieldType;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SystemReference;
@@ -29,6 +28,15 @@ class SettingsService
 
     public function __construct(private readonly AuditService $audit)
     {
+    }
+
+    /** Mirrors BookingSuperAdminManagementService::refuseManagedField, so the screen offers only what the server accepts. */
+    private function canManageOptions(FormField $field): bool
+    {
+        return !$field->isMobileOwned()
+            && !$field->isHandlerField()
+            && $field->options_source === null
+            && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
     }
 
     public function view(AccessScope $scope, int $unitId, int $bookingTypeId): array
@@ -52,9 +60,6 @@ class SettingsService
             ->selectRaw('form_field_id, COUNT(DISTINCT booking_id) AS bookings')
             ->groupBy('form_field_id')
             ->pluck('bookings', 'form_field_id');
-
-        $parentIds = $fields->pluck('form_field_id')->filter()->unique()->flip();
-        $standAlone = $fields->whereNull('form_field_id')->count();
 
         return [
             'system_references' => SystemReference::query()
@@ -93,22 +98,10 @@ class SettingsService
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
                 'is_custom' => $field->isCustom(),
-                'can_change_type' => $field->isCustom() && !isset($usedBy[$field->id]),
-                'can_remove' => $field->isCustom() && $field->form_field_id === null && !isset($parentIds[$field->id]) && $standAlone > 1,
+                'can_rename' => !$field->isMobileOwned(),
+                'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
-            // Types offered by the "add a field" form.
-            'field_types' => FieldType::query()
-                ->whereIn('id', FormFieldRules::CREATABLE_TYPES)
-                ->orderBy('id')
-                ->get(['id', 'name', 'display_name'])
-                ->map(fn (FieldType $type): array => [
-                    'id' => (int) $type->id,
-                    'name' => $type->name,
-                    'display_name' => $type->display_name,
-                    'has_options' => in_array((int) $type->id, FormFieldRules::OPTION_TYPES, true),
-                    'can_be_editable' => in_array((int) $type->id, FormFieldRules::EDITABLE_TYPES, true),
-                ])
-                ->all(),
+            'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),
             'sections' => FormSectionEnum::rows(),
             'options' => OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())

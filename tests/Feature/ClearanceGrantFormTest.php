@@ -123,9 +123,48 @@ class ClearanceGrantFormTest extends ManagementTestCase
         $this->assertIsArray($byName['personal_id']['validations'], 'validations is an object, not a JSON string');
         $this->assertSame('תעודת זהות חייבת להכיל 9 ספרות בדיוק', $byName['personal_id']['validations']['regex:/^\d{9}$/']);
         $this->assertSame(['restricted', 'secret', 'top_secret'], array_column($byName['requested_level']['options'], 'code'));
+        // 2026-12-02: סוג שירות mirrors Vatican's population list (GET /api/populations) EXACTLY by name, so a person-lookup
+        // (service_type = the population name) matches an option by name and locks the select.
+        $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], array_column($byName['service_type']['options'], 'name'));
+        $this->assertSame(['mandatory', 'career', 'civilian', 'reserve', 'advisor', 'exempt'], array_column($byName['service_type']['options'], 'code'));
 
         // The handler section exists on the type but is not the requester's to see or fill.
         $this->assertSame(3, FormField::query()->where('booking_type_id', self::TYPE)->section(FormSectionEnum::HANDLER)->count());
+    }
+
+    /** Re-seeding an older database (service_type still labelled אע"צ, and a stray extra) onto the Vatican-mirrored list. */
+    public function test_reseeding_mirrors_vatican_populations_and_retires_the_old_service_type_placeholders(): void
+    {
+        $fieldId = $this->fields()['service_type']->id;
+
+        $makeStale = function (string $name) use ($fieldId): OptionField {
+            $option = new OptionField(['form_field_id' => $fieldId, 'name' => $name, 'code' => 'civilian']);
+            $option->id = OptionField::nextSeededIdFor(\App\Enums\SystemDomainEnum::INFOSEC);
+            $option->field_type_id = \App\Enums\FieldTypeEnum::TEXT->getFieldTypeId();
+            $option->is_active = true;
+            $option->save();
+
+            return $option;
+        };
+
+        $used = $makeStale('אע"צ');          // a request already chose it
+        $unused = $makeStale('ישן ללא שימוש'); // nobody ever did
+        $booking = Booking::create([
+            'serial_number' => 800009001, 'unit_id' => UnitEnum::H->value, 'booking_type_id' => self::TYPE,
+            'user_id' => User::where('personal_number', self::SECURITY_OFFICER)->value('id'),
+            'status_id' => 101, 'status_source' => 'web', 'status_changed_at' => now(), 'version' => 1, 'is_status_exported' => true,
+        ]);
+        BookingValue::create(['booking_id' => $booking->id, 'form_field_id' => $fieldId, 'option_field_id' => $used->id, 'value' => null]);
+
+        $this->seed(\Database\Seeders\ProdSeeders\InfosecOptionFieldSeeder::class);
+
+        // The used placeholder is ARCHIVED (old requests still read it); the unused one is deleted outright.
+        $this->assertFalse((bool) $used->fresh()->is_active, 'a referenced placeholder is archived, not deleted');
+        $this->assertNull($unused->fresh(), 'an unreferenced placeholder is deleted');
+
+        // The active list now mirrors Vatican's populations exactly, by name - so a lookup matches and locks.
+        $active = OptionField::query()->where('form_field_id', $fieldId)->where('is_active', true)->whereNull('option_field_id')->orderBy('id')->pluck('name')->all();
+        $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], $active);
     }
 
     public function test_only_the_security_officer_and_the_super_admin_submit_the_clearance_grant(): void
@@ -177,8 +216,8 @@ class ClearanceGrantFormTest extends ManagementTestCase
             ['תעודת זהות חייבת להכיל 9 ספרות בדיוק'],
             $post($this->validValues(['personal_id' => '30000019']))->assertUnprocessable()->json('errors')['values.' . $fields['personal_id']->id]
         );
-        // A landline in a mobile field.
-        $post($this->validValues(['phone' => '039876543']))->assertUnprocessable()->assertJsonValidationErrors(['values.' . $fields['phone']->id]);
+        // A number that cannot be an Israeli one (Vatican holds such rows on dev).
+        $post($this->validValues(['phone' => '(754) 825-1913']))->assertUnprocessable()->assertJsonValidationErrors(['values.' . $fields['phone']->id]);
         // An option of another field.
         $post($this->validValues(['requested_level' => $this->optionId('service_type', 'career')]))->assertUnprocessable()->assertJsonValidationErrors(['values.' . $fields['requested_level']->id]);
         // A handler field cannot be pre-set by the requester.
@@ -188,6 +227,57 @@ class ClearanceGrantFormTest extends ManagementTestCase
         );
 
         $this->assertSame(0, Booking::where('booking_type_id', self::TYPE)->where('user_id', User::where('personal_number', self::SECURITY_OFFICER)->value('id'))->count(), 'a refused submission creates nothing');
+    }
+
+    /** Vatican spells a phone 053-2157802 or 0532157802, and a landline 03-7368839 or 037368839: all four are accepted. */
+    public function test_a_phone_is_accepted_with_or_without_its_hyphen_and_may_be_a_landline(): void
+    {
+        Storage::fake('minio');
+        Http::fake();
+
+        $fields = $this->fields();
+        $post = fn (array $values) => $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $values]);
+
+        foreach (['053-2157802', '0532157802', '03-7368839', '037368839'] as $index => $phone) {
+            $post($this->validValues(['phone' => $phone, 'personal_number' => (string) (7654300 + $index)]))
+                ->assertCreated();
+        }
+
+        // נייד מפקד stays a mobile - it takes the hyphen, but never a landline.
+        $post($this->validValues(['commander_phone' => '050-2157802', 'personal_number' => '7654390']))->assertCreated();
+        $post($this->validValues(['commander_phone' => '03-7368839', 'personal_number' => '7654391']))
+            ->assertUnprocessable()->assertJsonValidationErrors(['values.' . $fields['commander_phone']->id]);
+    }
+
+    public function test_a_phone_from_vatican_arrives_as_plain_digits_and_a_foreign_one_not_at_all(): void
+    {
+        config(['services.vatican.url' => 'http://vatican.test', 'services.vatican.token' => 'secret']);
+
+        $phones = [
+            '7654301' => '053-2157802',
+            '7654302' => '03-7368839',
+            '7654303' => '+972-53-2814292',
+            '7654304' => '(754) 825-1913',
+        ];
+
+        Http::fake(function (\Illuminate\Http\Client\Request $request) use ($phones) {
+            if (str_contains($request->url(), '/api/systems/login')) {
+                return Http::response(['access_token' => 't']);
+            }
+
+            preg_match('~/api/users/(\d+)~', $request->url(), $matches);
+
+            return Http::response([['personal_number' => $matches[1], 'phone_number' => $phones[$matches[1]] ?? null]]);
+        });
+
+        $lookup = fn (string $personalNumber): mixed => $this->as(self::SECURITY_OFFICER)
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=' . $personalNumber)
+            ->assertOk()->json('data.person.phone');
+
+        $this->assertSame('0532157802', $lookup('7654301'), 'the hyphen is dropped');
+        $this->assertSame('037368839', $lookup('7654302'), 'a landline too');
+        $this->assertSame('0532814292', $lookup('7654303'), 'a country code becomes a leading zero');
+        $this->assertNull($lookup('7654304'), 'a foreign number never prefills');
     }
 
     public function test_a_submission_starts_the_route_with_its_timeline_and_leaves_the_mobile_side_alone(): void

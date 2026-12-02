@@ -5,14 +5,13 @@ namespace App\Http\Requests;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
 use App\Support\PermissionRules;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class AssignAdminRoleRequest extends FormRequest
 {
-    private const PHONE_REGEX = '#^(?:0(?:5[0-9]{8}|2[0-9]{7}|3[0-9]{7}|4[0-9]{7}|8[0-9]{7}|9[0-9]{7}|7[2-9][0-9]{7}))$#';
-
     /** 7 to 8 digits, as returned by the ADFS login. */
     private const PERSONAL_NUMBER_REGEX = '/^\d{7,8}$/';
 
@@ -21,13 +20,20 @@ class AssignAdminRoleRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('phone')) {
+            $this->merge(['phone' => PhoneNumber::clean($this->input('phone'))]);
+        }
+    }
+
     public function rules(): array
     {
         return [
             'uuid' => 'required_without:personal_number|nullable|uuid|exists:users,uuid',
             'full_name' => 'required_without:uuid|nullable|string|max:255',
             'personal_number' => ['required_without:uuid', 'nullable', 'string', 'regex:' . self::PERSONAL_NUMBER_REGEX],
-            'phone' => ['nullable', 'string', 'regex:' . self::PHONE_REGEX],
+            'phone' => ['nullable', 'string', PhoneNumber::RULE],
             'unit_id' => [
                 'required_without:uuid',
                 'nullable',
