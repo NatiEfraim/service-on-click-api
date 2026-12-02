@@ -59,7 +59,7 @@ class AdfsLoginLookupTest extends TestCase
         $this->assertStringStartsWith('http://vatican.test/api/users/8000002?', $lookup->url());
         $this->assertSame('Bearer vatican-token', $lookup->header('Authorization')[0] ?? null);
         parse_str((string) parse_url($lookup->url(), PHP_URL_QUERY), $query);
-        $this->assertSame('firstName,surname,personalId,phoneNumber,population,classification,rank', $query['columns']);
+        $this->assertSame('firstName,surname,personalId,phoneNumber,population,rank,unit,division,branch,section', $query['columns']);
     }
 
     public function test_a_bare_row_found_by_the_id_number_gets_the_personal_number_and_name_without_a_duplicate(): void

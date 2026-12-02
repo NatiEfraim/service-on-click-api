@@ -231,7 +231,7 @@ class ClearanceGrantFormTest extends ManagementTestCase
             ->json('data');
 
         $this->assertTrue($lookup['found']);
-        $this->assertSame(['personal_id' => '300000777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null, 'service_type' => null, 'requested_level' => null], $lookup['person']);
+        $this->assertSame(['personal_id' => '300000777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null, 'service_type' => null, 'unit' => null, 'department' => null, 'branch' => null, 'section' => null, 'requested_level' => null], $lookup['person']);
         $this->assertDatabaseHas('audit_log', ['action' => 'person.lookup', 'entity_id' => '7777777', 'booking_type_id' => self::TYPE]);
 
         $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=3000001')
@@ -262,14 +262,17 @@ class ClearanceGrantFormTest extends ManagementTestCase
 
         Http::fake([
             'vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
-            // The rank, population and classification arrive as OBJECTS - their display name sits in "name".
+            // The rank, population and the org placement arrive as OBJECTS - their display name sits in "name".
+            // classification is not asked for (the token lacks its scope), so רמת סיווג stays the requester's choice.
             'vatican.test/api/users/7777801*' => Http::response([[
                 'personal_id' => '300000801',
                 'first_name' => 'יונתן',
                 'surname' => 'לוי',
+                'phone_number' => '0501112233',
                 'rank' => ['id' => 7, 'name' => 'סרן'],
                 'population' => ['id' => 2, 'name' => 'קבע'],
-                'classification' => ['id' => 1, 'name' => 'סודי'],
+                'division' => ['id' => 5, 'name' => 'מחלקת מבצעים'],
+                'branch' => ['id' => 3, 'name' => 'ענף א'],
             ]]),
             // A population the form's list does not offer: the choice stays the requester's.
             'vatican.test/api/users/7777802*' => Http::response([[
@@ -285,9 +288,14 @@ class ClearanceGrantFormTest extends ManagementTestCase
             ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=7777801')
             ->assertOk()->json('data');
         $this->assertSame('קבע', $lookup['person']['service_type']);
-        $this->assertSame('סודי', $lookup['person']['requested_level']);
+        // רמת סיווג is never prefilled: the token cannot read classification, so the requester picks the level.
+        $this->assertNull($lookup['person']['requested_level']);
         $this->assertSame('סרן', $lookup['person']['rank']);
         $this->assertSame('300000801', $lookup['person']['personal_id']);
+        // The phone and the org placement come through too (division -> department).
+        $this->assertSame('0501112233', $lookup['person']['phone']);
+        $this->assertSame('מחלקת מבצעים', $lookup['person']['department']);
+        $this->assertSame('ענף א', $lookup['person']['branch']);
 
         $fields = $this->fields();
         $stored = fn (string $uuid, string $name) => BookingValue::where('booking_id', Booking::where('uuid', $uuid)->value('id'))->where('form_field_id', $fields[$name]->id)->value('value');

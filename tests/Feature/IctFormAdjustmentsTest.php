@@ -354,8 +354,13 @@ class IctFormAdjustmentsTest extends ManagementTestCase
                 'first_name' => 'ישראל',
                 'surname' => 'ישראלי',
                 'phone_number' => '0501234567',
-                // The rank is an OBJECT; its display name sits in its "name" (seen live, 2026-12-01).
+                // The rank, population and the org placement are OBJECTS; the display name sits in "name" (seen live, 2026-12-02).
                 'rank' => ['id' => 7, 'name' => 'סרן'],
+                'population' => ['id' => 2, 'name' => 'קבע'],
+                'unit' => ['id' => 60, 'name' => 'מפ י"פ'],
+                'division' => ['id' => 20, 'name' => 'מחלקת תקשוב'],
+                'branch' => ['id' => 17, 'name' => 'ענף מערכות'],
+                'section' => ['id' => 12, 'name' => 'מדור תמיכה'],
             ]]),
         ]);
 
@@ -367,13 +372,20 @@ class IctFormAdjustmentsTest extends ManagementTestCase
             ->assertJsonPath('data.person.rank', 'סרן')
             ->assertJsonPath('data.person.first_name', 'ישראל')
             ->assertJsonPath('data.person.personal_id', '315552810')
-            ->assertJsonPath('data.person.phone', '0501234567');
+            ->assertJsonPath('data.person.phone', '0501234567')
+            // The org placement comes through by name (division -> department); the FE fills/locks the matching field.
+            ->assertJsonPath('data.person.service_type', 'קבע')
+            ->assertJsonPath('data.person.unit', 'מפ י"פ')
+            ->assertJsonPath('data.person.department', 'מחלקת תקשוב')
+            ->assertJsonPath('data.person.branch', 'ענף מערכות')
+            ->assertJsonPath('data.person.section', 'מדור תמיכה');
 
-        // One fixed column list on every lookup - the rank always among them.
+        // One fixed column list on every lookup - classification is NOT asked for (the token lacks its scope).
         $lookup = Http::recorded()[1][0];
         $this->assertStringStartsWith('http://vatican.test/api/users/8000123?', $lookup->url());
         parse_str((string) parse_url($lookup->url(), PHP_URL_QUERY), $query);
-        $this->assertSame('firstName,surname,personalId,phoneNumber,population,classification,rank', $query['columns']);
+        $this->assertSame('firstName,surname,personalId,phoneNumber,population,rank,unit,division,branch,section', $query['columns']);
+        $this->assertStringNotContainsString('classification', $query['columns']);
     }
 
     //----------------------------- The guidelines PDF ------------------------------------//

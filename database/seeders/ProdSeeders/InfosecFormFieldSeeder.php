@@ -70,12 +70,14 @@ class InfosecFormFieldSeeder extends Seeder
         ], position: 20, autofillKey: 'personal_id');
         $this->create($id, ClearanceGrantFields::FIRST_NAME, 'שם פרטי', FieldTypeEnum::TEXT, true, $text('יש להזין שם פרטי'), position: 30, autofillKey: 'first_name');
         $this->create($id, ClearanceGrantFields::LAST_NAME, 'שם משפחה', FieldTypeEnum::TEXT, true, $text('יש להזין שם משפחה'), position: 40, autofillKey: 'last_name');
+        // מותיקן, ניתן לעריכה - Vatican's phone prefills but stays the requester's to correct.
         $this->create($id, 'phone', 'מספר טלפון', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק מספר טלפון',
             self::MOBILE_PHONE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
-        ], position: 50);
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60);
-        $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70);
+        ], position: 50, autofillKey: 'phone', autofillLocked: false);
+        // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
+        $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch');
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
         // 2026-12-01: Vatican's population (קבע/חובה/מילואים/אע"צ) prefills and locks the choice; a person it holds
         // none for - or a value the list does not offer - leaves the choice to the requester.

@@ -154,18 +154,21 @@ class IctFormFieldSeeder extends Seeder
         // 2026-12-01: the unit first, then a department OF THAT UNIT - both lists come LIVE from the org tables the
         // super admin manages (options_source), so the form always offers exactly what the org screen holds. The value
         // stored is the chosen display name (plain text).
+        // מותיקן, נעול - the unit then a department OF THAT UNIT; Vatican's unit/division name prefills and locks the
+        // select where it matches an org option (else it stays open for the requester to pick).
         $this->create($id, 'unit', 'יחידה', FieldTypeEnum::TEXT, true, [
             'required' => 'יש לבחור יחידה',
             'string' => 'פורמט אינו תקין',
             'max:100' => 'ניתן להזין עד 100 תווים',
-        ], position: 65, optionsSource: 'units');
+        ], position: 65, optionsSource: 'units', autofillKey: 'unit');
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, [
             'required' => 'יש לבחור מחלקה',
             'string' => 'פורמט אינו תקין',
             'max:100' => 'ניתן להזין עד 100 תווים',
-        ], position: 70, optionsSource: 'unit_departments', dependsOn: ['field' => 'unit']);
-        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80);
-        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90);
+        ], position: 70, optionsSource: 'unit_departments', dependsOn: ['field' => 'unit'], autofillKey: 'department');
+        // מותיקן, נעול - the branch and section Vatican's object names.
+        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80, autofillKey: 'branch');
+        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90, autofillKey: 'section');
         $this->text($id, 'role', 'תפקיד', 'יש להזין תפקיד', position: 100);
         $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 110);
         $this->create($id, 'security_declaration', 'קראתי את הנחיות ביטחון המידע ואני מאשר/ת', FieldTypeEnum::CHECKBOX, true, [

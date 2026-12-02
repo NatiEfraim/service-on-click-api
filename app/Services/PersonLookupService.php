@@ -11,9 +11,11 @@ use Illuminate\Support\Facades\Log;
  * (the clearance grant, the ICT פתיחת משתמש): Vatican first - it is keyed by the personal number, so it knows people
  * the system never met - then the users table for a person Vatican does not know, or when Vatican is not configured
  * (local dev) or cannot be reached. The result keys match form_fields.autofill_key: personal_id, first_name,
- * last_name, rank, phone. The rank comes from Vatican (the rank object's name); for a person Vatican holds no rank
- * for it is null and the screen asks the person to type it. The phone is offered but never locked
- * (autofill_locked = false on its field).
+ * last_name, rank, phone, service_type, unit, department, branch, section. The rank, service_type and the org
+ * placement come from Vatican as each object's name; for a detail Vatican holds none of it is null and the screen
+ * asks the person to type it. The phone is offered but never locked (autofill_locked = false on its field).
+ * requested_level (רמת סיווג) would come from Vatican's classification, but the current token has no
+ * view-users-classifications scope, so it is never fetched and the requester picks the level.
  */
 class PersonLookupService
 {
@@ -29,7 +31,7 @@ class PersonLookupService
     }
 
     /**
-     * @return array{found: bool, available: bool, source: ?string, person: ?array{personal_id: ?string, first_name: ?string, last_name: ?string, rank: ?string, phone: ?string, service_type: ?string, requested_level: ?string}}
+     * @return array{found: bool, available: bool, source: ?string, person: ?array{personal_id: ?string, first_name: ?string, last_name: ?string, rank: ?string, phone: ?string, service_type: ?string, unit: ?string, department: ?string, branch: ?string, section: ?string, requested_level: ?string}}
      *         available = false when the only source that could know the person could not be reached
      */
     public function byPersonalNumber(string $personalNumber): array
@@ -65,10 +67,16 @@ class PersonLookupService
                         'rank' => $person['rank'],
                         // Vatican's number when it holds one, else what the users table knows: offered, never locked.
                         'phone' => $person['phone'] ?? ($local === null || blank($local->phone) ? null : (string) $local->phone),
-                        // The clearance form's choice fields, by display NAME: the FE picks the matching option;
-                        // null - or a name the field does not offer - leaves the choice to the user.
+                        // Vatican's values by display NAME: the FE fills the text box, or on a choice field picks the
+                        // matching option; null - or a name the field does not offer - leaves it to the requester.
                         'service_type' => $person['population'] ?? null,
-                        'requested_level' => $person['classification'] ?? null,
+                        // The org placement (יחידה / מחלקה / ענף / מדור): filled and locked where the form has the field.
+                        'unit' => $person['unit'] ?? null,
+                        'department' => $person['department'] ?? null,
+                        'branch' => $person['branch'] ?? null,
+                        'section' => $person['section'] ?? null,
+                        // רמת סיווג comes from Vatican's classification, which this token cannot read: the requester picks it.
+                        'requested_level' => null,
                     ],
                 ];
             }
@@ -89,10 +97,14 @@ class PersonLookupService
                     'personal_id' => blank($local->personal_id) ? null : (string) $local->personal_id,
                     'first_name' => $firstName,
                     'last_name' => $lastName,
-                    // Only Vatican holds ranks, service populations and classifications: the screen asks for them.
+                    // Only Vatican holds ranks, service populations and the org placement: the screen asks for them.
                     'rank' => null,
                     'phone' => blank($local->phone) ? null : (string) $local->phone,
                     'service_type' => null,
+                    'unit' => null,
+                    'department' => null,
+                    'branch' => null,
+                    'section' => null,
                     'requested_level' => null,
                 ],
             ];
