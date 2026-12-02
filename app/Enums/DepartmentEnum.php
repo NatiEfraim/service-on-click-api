@@ -2,11 +2,6 @@
 
 namespace App\Enums;
 
-/**
- * The departments (מחלקות) of the רמ"ד תו"ב, with ids SHARED by service-on-click-mobile-api and service-on-click-api:
- * the same id means the same department in both databases, in the users file, in the bookings file and in the xlsx.
- * Never renumber a case - add new departments at the end.
- */
 enum DepartmentEnum: int
 {
     case BORDERS_AND_EXPOSURE = 1;
@@ -29,7 +24,6 @@ enum DepartmentEnum: int
         };
     }
 
-    /** The department by its name, ignoring quotes and spaces: "ליד", "לי\"ד" and "לי״ד" are all LID. */
     public static function fromName(?string $name): ?self
     {
         $wanted = self::normalizeName($name);

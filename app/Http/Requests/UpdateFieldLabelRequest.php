@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** PUT …/update-field-label/{formFieldId}: the field's new Hebrew label (display name only; the scope is the controller's). */
 class UpdateFieldLabelRequest extends FormRequest
 {
     public function authorize(): bool

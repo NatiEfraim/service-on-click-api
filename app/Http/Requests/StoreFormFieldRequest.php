@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** A new field at the end of the form; FormFieldRules re-checks name, type and options. */
 class StoreFormFieldRequest extends FormRequest
 {
     public function authorize(): bool
@@ -22,7 +21,6 @@ class StoreFormFieldRequest extends FormRequest
             'editable' => ['sometimes', 'boolean'],
             'options' => ['sometimes', 'nullable', 'array', 'max:100'],
             'options.*' => ['nullable', 'string', 'max:100'],
-            // Route forms: who fills the field and its width on the 4-column grid.
             'section' => ['sometimes', 'in:requester,handler'],
             'col_span' => ['sometimes', 'integer', 'in:1,2,4'],
         ];

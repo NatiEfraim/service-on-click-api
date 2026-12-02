@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** POST …/infosec-guidelines: the real הנחיות ביטחון המידע PDF (role check in the controller - the three commanders only). */
 class UploadInfosecGuidelinesRequest extends FormRequest
 {
     public function authorize(): bool

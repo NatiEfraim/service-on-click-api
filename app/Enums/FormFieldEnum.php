@@ -66,7 +66,6 @@ enum FormFieldEnum
     case FOOTWEAR_MALE_VEGAN;
     case CLOTHING_MALE_COTTON_UNIFORM;
 
-    // EQUIPMENT_BOOKING_MALE - request reason root (sibling of EQUIPMENT_MALE)
     case REQUEST_REASON_MALE;
 
     // EQUIPMENT_BOOKING_MALE - request reason leaf fields
@@ -91,7 +90,6 @@ enum FormFieldEnum
     case FOOTWEAR_FEMALE_INFANTRY;
     case CLOTHING_FEMALE_COTTON_UNIFORM;
 
-    // EQUIPMENT_BOOKING_FEMALE - request reason root (sibling of EQUIPMENT_FEMALE)
     case REQUEST_REASON_FEMALE;
 
     // EQUIPMENT_BOOKING_FEMALE - request reason leaf fields
@@ -207,7 +205,6 @@ enum FormFieldEnum
         return null;
     }
 
-    /** Settings display name: the enum first, then the DB; memoized. */
     public static function getSettingsDisplayNameByFormFieldId(int $formFieldId): ?string
     {
         static $cache = [];

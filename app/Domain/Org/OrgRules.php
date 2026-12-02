@@ -2,14 +2,8 @@
 
 namespace App\Domain\Org;
 
-/** Validation for units (fixed mobile-app letter code plus internal name) and departments. */
 final class OrgRules
 {
-    /**
-     * @param array{code?: string, name?: string} $data
-     * @param array<int, array{code: string, name: string}> $others the other units
-     * @return ?string Hebrew error, or null when valid
-     */
     public static function validateUnit(array $data, array $others): ?string
     {
         $code = strtoupper(trim((string) ($data['code'] ?? '')));
@@ -36,7 +30,6 @@ final class OrgRules
         return null;
     }
 
-    /** @param array{name?: string} $data @param array<int, array{name: string}> $siblings the other departments of the unit @return ?string */
     public static function validateDepartment(array $data, array $siblings): ?string
     {
         $name = trim((string) ($data['name'] ?? ''));
@@ -54,19 +47,11 @@ final class OrgRules
         return null;
     }
 
-    /** A department with people in it cannot be deactivated until they are moved. */
     public static function canDeactivateDepartment(int $activeUsers): ?string
     {
         return $activeUsers > 0 ? "למחלקה משויכים {$activeUsers} משתמשים פעילים. יש להעביר אותם למחלקה אחרת לפני ההשבתה" : null;
     }
 
-    /**
-     * The future-export fields (2026-12-01), units and departments alike: a technical English name, a short latin
-     * code name (departments only - a unit's code name IS its letter) and a stable positive numeric code. All optional.
-     * @param array{name_en?: ?string, code_name?: ?string, code_num?: int|string|null} $data
-     * @param array<int, int> $takenCodeNums code_nums the OTHER rows of the same table already set
-     * @return ?string Hebrew error, or null when valid
-     */
     public static function validateExportCodes(array $data, array $takenCodeNums = [], bool $withCodeName = false): ?string
     {
         $nameEn = trim((string) ($data['name_en'] ?? ''));

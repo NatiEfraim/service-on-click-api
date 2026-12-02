@@ -21,8 +21,10 @@ use App\Models\BookingTypeHasRole;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingType;
 use App\Models\BookingValue;
+use App\Models\Department;
 use App\Models\FormField;
 use App\Models\OptionField;
+use App\Models\Unit;
 use App\Models\User;
 use App\Support\PermissionRules;
 use App\Traits\AuditsConfigChanges;
@@ -157,7 +159,7 @@ class BookingSuperAdminManagementService
     {
         try {
 
-            $user = User::where('uuid', $userUuid)->with(['roles', 'permissions'])
+            $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'unit', 'department'])
                 ->where('is_deleted', false)->first();
 
             if (!$user || !$user->isManageableBy(Auth::user())) {
@@ -203,16 +205,25 @@ class BookingSuperAdminManagementService
                 ];
             });
 
+            $canEditUnit = Auth::user()?->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName()) ?? false;
+
             return [
                 'role_options' => [
                     'admin' => RoleEnum::ADMIN->value,
                     'admin_ict' => RoleEnum::ADMIN_ICT->value,
                 ],
                 'user' => [
+                    'uuid' => $user->uuid,
                     'full_name' => $user->full_name,
                     'personal_number' => $user->personal_number,
+                    'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
+                    'unit_name' => $user->unit?->displayName(),
+                    'department_id' => $user->department_id === null ? null : (int) $user->department_id,
+                    'department_name' => $user->department?->name,
                 ],
-                'permissions' => $result->toArray()
+                'can_edit_unit' => $canEditUnit,
+                'units' => $canEditUnit ? $this->unitOptions() : [],
+                'permissions' => $result->toArray(),
             ];
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
@@ -220,6 +231,23 @@ class BookingSuperAdminManagementService
       
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
+    }
+
+    private function unitOptions(): array
+    {
+        $departmentsByUnit = Department::query()->where('is_active', true)->orderBy('name')
+            ->get(['id', 'unit_id', 'name'])->groupBy('unit_id');
+
+        return Unit::query()->where('is_deleted', false)->orderBy('id')->get(['id', 'name', 'internal_name'])
+            ->map(fn (Unit $unit): array => [
+                'id' => (int) $unit->id,
+                'name' => $unit->displayName(),
+                'departments' => ($departmentsByUnit[$unit->id] ?? collect())
+                    ->map(fn (Department $department): array => [
+                        'id' => (int) $department->id,
+                        'name' => $department->name,
+                    ])->values()->all(),
+            ])->values()->all();
     }
 
     public function indexSelects(int $unitId, string $bookingType): array|HttpStatusCodeEnum

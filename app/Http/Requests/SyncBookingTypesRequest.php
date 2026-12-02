@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The whole set of booking-type ids a unit or a department is wired to; what is sent replaces what was there. */
 class SyncBookingTypesRequest extends FormRequest
 {
     public function authorize(): bool
@@ -16,7 +15,6 @@ class SyncBookingTypesRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // An empty list is legal: it clears every assignment. Whether each id names a booking type is OrgService's check.
             'booking_type_ids' => ['present', 'array', 'max:200'],
             'booking_type_ids.*' => ['integer'],
         ];

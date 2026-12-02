@@ -2,7 +2,6 @@
 
 namespace App\Domain\Clearance;
 
-/** The clearance levels by their option codes (option_fields.code of the requested_level field), ranked low to high. */
 final class ClearanceLevel
 {
     public const RESTRICTED = 'restricted';
@@ -20,7 +19,6 @@ final class ClearanceLevel
         return $code === null ? null : (self::RANKS[strtolower(trim($code))] ?? null);
     }
 
-    /** Whether a granted level covers the requested one (unknown levels never do). */
     public static function satisfies(?string $granted, ?string $requested): bool
     {
         $have = self::rank($granted);

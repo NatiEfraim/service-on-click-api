@@ -13,7 +13,6 @@ class StoreUserRequest extends FormRequest
         return true;
     }
 
-    /** Only a super admin chooses the unit; everyone else creates users in their own unit. */
     protected function prepareForValidation(): void
     {
         if (!Auth::user()?->hasRole('super_admin')) {

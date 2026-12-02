@@ -2,7 +2,6 @@
 
 namespace App\Enums;
 
-/** Who fills a form field: the requester on submission, or the handlers during the handling (route types such as the clearance grant). */
 enum FormSectionEnum: string
 {
     case REQUESTER = 'requester';

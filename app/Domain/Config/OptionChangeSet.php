@@ -2,19 +2,11 @@
 
 namespace App\Domain\Config;
 
-/** Diffs a field's options into ordered changes (removals, renames, additions, moves) addressed by name path. */
 final class OptionChangeSet
 {
-    /**
-     * @param array<int, array{name: string, parent_id: ?int}> $before
-     * @param array<int, array{name: string, parent_id: ?int}> $after
-     * @param array<int, int> $archivedIds ids missing from $after that are archived, not deleted
-     * @return array<int, array{op: string, id: int, option_path: array<int, string>, data: array<string, mixed>}> id is local and not sent
-     */
     public static function between(array $before, array $after, array $archivedIds = []): array
     {
         $changes = [];
-        // Names as the receiver has them by the time each change is applied.
         $current = array_map(fn (array $option): string => $option['name'], $before);
         $removed = array_diff_key($before, $after);
         $removedIds = array_keys($removed);
@@ -34,7 +26,6 @@ final class OptionChangeSet
         $kept = array_keys(array_intersect_key($after, $before));
         usort($kept, fn (int $a, int $b): int => self::depth($a, $after) <=> self::depth($b, $after));
 
-        // Renames: parents first, so child paths use the new parent name.
         foreach ($kept as $id) {
             if ($before[$id]['name'] === $after[$id]['name']) {
                 continue;
@@ -64,7 +55,6 @@ final class OptionChangeSet
             $changes[] = [
                 'op' => 'update',
                 'id' => $id,
-                // A removed parent is gone on the receiver: its children became top options.
                 'option_path' => self::path($id, $before, $current, $removedIds),
                 'data' => ['parent_path' => $parent === null ? [] : self::path($parent, $after, $final, [])],
             ];
@@ -73,13 +63,6 @@ final class OptionChangeSet
         return $changes;
     }
 
-    /**
-     * Names from the top option down; ancestors in $gone are skipped (the receiver no longer has them).
-     * @param array<int, array{name: string, parent_id: ?int}> $snapshot
-     * @param array<int, string> $names id => name to spell with
-     * @param array<int, int> $gone
-     * @return array<int, string>
-     */
     public static function path(int $id, array $snapshot, array $names, array $gone): array
     {
         $path = [];
@@ -97,7 +80,6 @@ final class OptionChangeSet
         return $path;
     }
 
-    /** @param array<int, array{name: string, parent_id: ?int}> $snapshot */
     private static function depth(int $id, array $snapshot): int
     {
         $depth = 0;

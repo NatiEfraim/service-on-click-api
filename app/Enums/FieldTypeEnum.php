@@ -73,11 +73,6 @@ enum FieldTypeEnum: int
         ];
     }
 
-    /**
-     * The "רשימת בחירה" family: the only field types whose CHOICES the settings screen may edit (2026-12-01). A
-     * checkbox is binary - options under it are meaningless - and every other type takes a typed value, so a field
-     * not defined as a choice list can never gain options.
-     */
     public static function choiceListTypeIds(): array
     {
         return [
@@ -87,7 +82,6 @@ enum FieldTypeEnum: int
         ];
     }
 
-    /** File/image type ids; stored on booking_has_files/images, never in booking_value or exports. */
     public static function uploadFieldTypeIds(): array
     {
         return [
@@ -180,7 +174,6 @@ enum FieldTypeEnum: int
         return !is_null(self::parseDateValue($value));
     }
 
-    /** A valid date (Y-m-d, d/m/Y or d-m-Y) that is not Friday/Saturday. */
     public static function isValidDateAndNotWeekend(mixed $value): bool
     {
         $date = self::parseDateValue($value);
@@ -269,7 +262,6 @@ enum FieldTypeEnum: int
         return is_array($value) && !empty($value);
     }
 
-    /** Array of Base64 image Data URIs (png/jpg/jpeg) within the max size. */
     public static function isValidBase64ImageArray(mixed $value): bool
     {
         if (!is_array($value) || empty($value)) {
@@ -285,7 +277,6 @@ enum FieldTypeEnum: int
         return true;
     }
 
-    /** One Base64 image Data URI, checked against config('app.booking_type.uploads.image'). */
     public static function isValidBase64ImageDataUri(mixed $value): bool
     {
         return self::isValidBase64DataUriAgainstRules(
@@ -294,7 +285,6 @@ enum FieldTypeEnum: int
         );
     }
 
-    /** Array of Base64 document Data URIs (pdf/docx/xlsx/pptx) within the max size. */
     public static function isValidBase64FileArray(mixed $value): bool
     {
         if (!is_array($value) || empty($value)) {
@@ -310,7 +300,6 @@ enum FieldTypeEnum: int
         return true;
     }
 
-    /** One Base64 document Data URI, checked against config('app.booking_type.uploads.file'). */
     public static function isValidBase64FileDataUri(mixed $value): bool
     {
         return self::isValidBase64DataUriAgainstRules(
@@ -319,7 +308,6 @@ enum FieldTypeEnum: int
         );
     }
 
-    /** Array of document or image Data URIs (e.g. EQUIPMENT_BOOKING files). */
     public static function isValidBase64FileOrImageArray(mixed $value): bool
     {
         if (!is_array($value) || empty($value)) {
@@ -335,7 +323,6 @@ enum FieldTypeEnum: int
         return true;
     }
 
-    /** Data URI is well-formed, mime allowed and within $rules['max_kb']. */
     private static function isValidBase64DataUriAgainstRules(mixed $value, array $rules): bool
     {
         if (!is_string($value) || trim($value) === '') {
@@ -409,7 +396,6 @@ enum FieldTypeEnum: int
         return $value;
     }
 
-    /** Numeric value (string for JSON export), null when not numeric. */
     private static function normalizeNumberValue(
         mixed $value,
         bool $exportJson = false
@@ -418,7 +404,6 @@ enum FieldTypeEnum: int
             return null;
         }
 
-        // Keep a leading zero (e.g. vehicle number 08560002) by returning a string.
         if ($exportJson || (is_string($value) && preg_match('/^0[0-9]+$/', $value))) {
             return (string) $value;
         }
@@ -426,7 +411,6 @@ enum FieldTypeEnum: int
         return 0 + $value;
     }
 
-    /** A single-value field stored wrapped in a one-element list (the web portal's old shape) is its one element. */
     private static function unwrapSingleValue(mixed $value): mixed
     {
         return is_array($value) && array_is_list($value) && count($value) === 1
@@ -440,7 +424,6 @@ enum FieldTypeEnum: int
             return $value;
         }
 
-        // Never "(string) array": that warning used to abort the whole formatting of a booking.
         return is_scalar($value) || $value instanceof \Stringable ? (string) $value : '';
     }
 
@@ -581,7 +564,6 @@ enum FieldTypeEnum: int
         return $raw;
     }
 
-    /** Parses via formats or timestamp; $timeOnly places the time on today. */
     private static function coerceToCarbon(mixed $value, array $formats, bool $timeOnly = false): ?Carbon
     {
         if ($value instanceof Carbon) {

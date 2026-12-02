@@ -39,7 +39,6 @@ class AssignAdminRoleRequest extends FormRequest
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
             'role_assignments.*.booking_type_id' => 'required|integer|exists:booking_types,id',
-            // A camp type answers is_admin; an ICT type answers is_admin_ict (the ICT service desk commander).
             'role_assignments.*.is_admin' => 'required_without:role_assignments.*.is_admin_ict|boolean',
             'role_assignments.*.is_admin_ict' => 'required_without:role_assignments.*.is_admin|boolean',
         ];
@@ -75,10 +74,6 @@ class AssignAdminRoleRequest extends FormRequest
         ];
     }
 
-    /**
-     * A commander role cannot be GRANTED on a type that does not have it: admin_{id} only on the camp types, admin_ict_{id} only on the
-     * ICT types. Refused like any other flag rule, so a stray permission can never be written here.
-     */
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {

@@ -43,7 +43,6 @@ class UpdateFormFieldOptionRequest extends FormRequest
                 'option_fields.*.option_name' => ['nullable', 'string', 'min:1', 'max:50', 'regex:/^[a-zA-Z0-9א-ת\s"\',\.\-()]+$/u'],
                 'option_fields.*.has_category' => ['nullable', 'boolean'],
                 'option_fields.*.parent_option_id' => ['nullable', 'integer', 'exists:option_fields,id'],
-                // The stable code of a root option (option_fields.code): sent = set or cleared, absent = kept.
                 'option_fields.*.code' => ['nullable', 'string', 'max:50', 'regex:/^[a-zA-Z0-9_\-]+$/'],
             ];
            

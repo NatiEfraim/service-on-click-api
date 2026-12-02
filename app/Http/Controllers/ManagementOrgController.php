@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\SaveDepartmentRequest;
 use App\Http\Requests\SaveUnitRequest;
 use App\Http\Requests\SetUserDepartmentRequest;
+use App\Http\Requests\SetUserUnitRequest;
 use App\Http\Requests\SyncBookingTypesRequest;
 use App\Services\OrgService;
 use App\Services\UserAdminService;
@@ -108,5 +109,17 @@ class ManagementOrgController extends Controller
         );
 
         return response()->json(['data' => $result, 'message' => 'שיוך המחלקה עודכן'], Response::HTTP_OK);
+    }
+
+    public function setUserUnit(string $uuid, SetUserUnitRequest $request): JsonResponse
+    {
+        $result = $this->userAdminService->setUnit(
+            $this->accessScope(),
+            $uuid,
+            (int) $request->input('unit_id'),
+            $request->input('department_id') === null ? null : (int) $request->input('department_id'),
+        );
+
+        return response()->json(['data' => $result, 'message' => 'שיוך היחידה עודכן'], Response::HTTP_OK);
     }
 }

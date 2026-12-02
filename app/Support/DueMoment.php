@@ -6,14 +6,8 @@ use App\Domain\Workflow\Transition;
 use App\Domain\Workflow\TypeRoute;
 use Carbon\CarbonImmutable;
 
-/** The moment a route type's automatic "due" transition waits for (bookings.stage_due_at), from the handler fields' date and time. */
 final class DueMoment
 {
-    /**
-     * @param int $statusId the status the booking is (or is about to be) in
-     * @param array<string, mixed> $valuesByFieldName the handler values, by field name ("Y-m-d" date, "H:i" time)
-     * @return ?CarbonImmutable UTC; null when the status has no due transition or the date / time are not both there
-     */
     public static function for(TypeRoute $route, int $statusId, array $valuesByFieldName, ?string $timezone = null): ?CarbonImmutable
     {
         if (!self::statusHasDueTransition($route, $statusId)) {
@@ -42,7 +36,6 @@ final class DueMoment
         return $moment === false ? null : $moment->utc();
     }
 
-    /** Whether a booking in this status is moved on by the scheduler once its moment has passed. */
     public static function statusHasDueTransition(TypeRoute $route, int $statusId): bool
     {
         foreach ($route->transitions() as $transition) {

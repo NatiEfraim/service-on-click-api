@@ -42,7 +42,6 @@ enum BookingTypeIconEnum: string
     case REMOVABLE_MEDIA_BOOKING = '32';
     case SECURITY_INCIDENT_BOOKING = '33';
 
-    // תקשוב (ICT): installations, faults, user management (groups, then types)
     case ICT_INSTALL_GROUP = '38';
     case ICT_FAULT_GROUP = '39';
     case ICT_USERS_GROUP = '40';

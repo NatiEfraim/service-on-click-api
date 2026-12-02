@@ -6,20 +6,12 @@ use App\Domain\Workflow\Workflow;
 use App\Enums\BookingStageEnum;
 use App\Enums\StatusBookingEnum;
 
-/** Finds where bookings wait, stage by stage, against each booking type's handling target. */
 final class BottleneckAnalyzer
 {
-    /** @param array<int, array{target_hours: float, warn_ratio?: float}> $targets by booking type id */
     public function __construct(private readonly Workflow $workflow, private readonly array $targets = [])
     {
     }
 
-    /**
-     * Severity: critical = 5+ overdue, or 2+ and 25% of waiting bookings overdue; warning = any overdue or near target; no_target when none is set.
-     * @param array<int, array<string, mixed>> $intervals one row per stay in a status: booking_id, booking_type_id, status_id, entered_at,
-     *        left_at (null while open), created_at (unix), optional handler
-     * @return array<int, array<string, mixed>> one entry per stage with an interval, most severe first
-     */
     public function analyze(array $intervals, int $now): array
     {
         $byStage = [];
@@ -108,7 +100,6 @@ final class BottleneckAnalyzer
         return $out;
     }
 
-    /** Linear-interpolated $p-th percentile; null for an empty list. @param array<int, float|int> $values */
     public static function percentile(array $values, int $p): ?float
     {
         if (!$values) {

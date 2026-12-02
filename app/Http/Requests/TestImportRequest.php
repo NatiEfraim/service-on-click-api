@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Query of the test-import route: which imported bookings to show. */
 class TestImportRequest extends FormRequest
 {
     public function authorize(): bool

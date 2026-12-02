@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Whether an approver may correct this field's value; the version is the one the screen saw. */
 class SetFieldEditableRequest extends FormRequest
 {
     public function authorize(): bool
