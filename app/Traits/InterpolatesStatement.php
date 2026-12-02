@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Auth;
 
 trait InterpolatesStatement
 {
-    /** Replaces placeholders such as {clean_time} with system reference values. */
     public function interpolateStatement(?string $statement, int $unitId): ?string
     {
         if (is_null($statement)) {
@@ -25,7 +24,6 @@ trait InterpolatesStatement
         return $result;
     }
 
-    /** @return array<string, string> ['{placeholder}' => 'value'] for the unit. */
     private function getPlaceholderValues(int $unitId): array
     {
         $values = [];

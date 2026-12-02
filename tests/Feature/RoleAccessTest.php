@@ -376,9 +376,9 @@ class RoleAccessTest extends ManagementTestCase
     public function test_the_infosec_officer_uses_the_person_lookup_of_the_clearance_grant_like_its_requester(): void
     {
         $clearance = $this->clearanceTypeId();
-        $lookup = fn (string $person) => $this->as($person)->getJson('/api/requester/person-lookup?booking_type_id=' . $clearance . '&personal_id=12345');
+        $lookup = fn (string $person) => $this->as($person)->getJson('/api/requester/person-lookup?booking_type_id=' . $clearance . '&personal_number=1234');
 
-        // Authorized (the ID number is too short, so the answer is the validation's 422, not the 403 of who asks).
+        // Authorized (the personal number is too short, so the answer is the validation's 422, not the 403 of who asks).
         $lookup(self::INFOSEC_OFFICER)->assertUnprocessable();
         $lookup(self::SECURITY_OFFICER)->assertUnprocessable();
 

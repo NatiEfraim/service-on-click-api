@@ -11,7 +11,6 @@ use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
-/** What anyone who logs in may read about bookings: their own history and a single booking; managing endpoints are in the *ManagementService classes. */
 class BookingService
 {
     public function __construct(
@@ -19,7 +18,6 @@ class BookingService
     ) {
     }
 
-    /** One booking by uuid; visible only to the owner (role user) or the booking's unit. */
     public function show(string $bookingUuid): ShowBookingResource|HttpStatusCodeEnum|array
     {
         try {
@@ -36,7 +34,6 @@ class BookingService
                 'images',
                 'comments.user',
                 'viceApprovers.user',
-                // Route types: the handler's name and the timeline the progress bar is built from.
                 'handler:id,uuid,full_name',
                 'applicationLog' => fn ($logs) => $logs->orderBy('created_at')->orderBy('id'),
                 'bookingValue.formField.fieldType',
@@ -67,7 +64,6 @@ class BookingService
         }
     }
 
-    /** The auth user's own bookings, paginated and filtered by status, booking type and serial. @return HttpStatusCodeEnum|AnonymousResourceCollection|array */
     public function myBookings(array $statusIds = [], array $bookingTypeIds = [], ?string $serialNumber = null): HttpStatusCodeEnum|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|array
     {
         try {
@@ -87,7 +83,6 @@ class BookingService
                 $query->whereIn('booking_type_id', $bookingTypeIds);
             }
 
-            // id breaks ties: bookings made in the same second must not repeat or go missing between pages.
             $myBookings = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->paginate(PaginationEnum::PER_PAGE->value);
 
             return MyBookingResource::collection($myBookings);

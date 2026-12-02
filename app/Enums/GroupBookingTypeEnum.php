@@ -54,7 +54,6 @@ enum GroupBookingTypeEnum
             default => null,
         };
     }
-    /** Hebrew management nav title ("הגדרות" prefix for super admin). */
     public function getManagementNavTitle(): ?string
     {
 

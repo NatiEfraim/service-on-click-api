@@ -12,13 +12,11 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** Attachments of bookings: register() saves the name from the JSON, ImportFileService links the bytes once received, resolve() finds the object key. API-only, served by the types listed below. */
 class AttachmentService
 {
     public const KIND_FILE = 'file';
     public const KIND_IMAGE = 'image';
 
-    /** @var array<string, array{0: string, 1: bool}> extension => [served type, whether a browser may show it inline (else downloaded)] */
     public const TYPES = [
         'jpg' => ['image/jpeg', true],
         'jpeg' => ['image/jpeg', true],
@@ -41,7 +39,6 @@ class AttachmentService
     {
     }
 
-    /** Whether this can be a stored attachment name (letters, digits, "_", "-" and "." inside; never a path). */
     public static function isValidName(mixed $name): bool
     {
         return is_string($name)
@@ -49,7 +46,6 @@ class AttachmentService
             && !str_contains($name, '..');
     }
 
-    /** The extension of a key or file name when it is a type this serves (lower case), else null. */
     public static function servedExtension(string $key): ?string
     {
         $extension = strtolower(pathinfo($key, PATHINFO_EXTENSION));
@@ -57,25 +53,21 @@ class AttachmentService
         return isset(self::TYPES[$extension]) ? $extension : null;
     }
 
-    /** The extensions the bytes of an attachment may have, most likely first. @return array<int, string> */
     public static function extensionsFor(File|Image $attachment): array
     {
         return self::EXTENSIONS[$attachment instanceof File ? self::KIND_FILE : self::KIND_IMAGE];
     }
 
-    /** Whether the row already knows where its bytes are (its path ends in a served extension). */
     public static function isLinked(File|Image $attachment): bool
     {
         return self::servedExtension((string) $attachment->path) !== null;
     }
 
-    /** Keeps the key the bytes were found at, with its extension, on the row so later calls need not look again. */
     public function link(File|Image $attachment, string $key): void
     {
         $attachment->forceFill(['path' => $key, 'file_name' => basename($key)])->save();
     }
 
-    /** Links a booking to the named files and images; already-saved names are kept so a re-read is idempotent. @param array<int, string> $files stored names (no extension) @param array<int, string> $images @return int links added */
     public function register(Booking $booking, array $files, array $images): int
     {
         $added = 0;
@@ -98,7 +90,6 @@ class AttachmentService
         return $added;
     }
 
-    /** The bucket key of the object when its bytes are in place (cached on the row); null while bytes have not arrived or the bucket is unavailable. */
     public function resolve(File|Image $attachment): ?string
     {
         try {
@@ -115,7 +106,6 @@ class AttachmentService
                 return null;
             }
 
-            // Search 'files' first (the live location after import), then 'loaded-files' as fallback.
             foreach ([
                 (string) config('filesystems.folder_name.attachments'),
                 (string) config('filesystems.folder_name.loaded_files'),
@@ -139,7 +129,6 @@ class AttachmentService
         }
     }
 
-    /** All attachments of a booking for the screen; preload relations to avoid extra queries. @return array<int, array{kind: string, id: int, name: string, mime: ?string, inline: bool, available: bool, url: ?string}> */
     public function describe(Booking $booking): array
     {
         $rows = [];
@@ -154,7 +143,6 @@ class AttachmentService
                     'kind' => $kind,
                     'id' => (int) $attachment->id,
                     'name' => (string) $attachment->name,
-                    // The name the person uploaded it under (files keep it; the images table has no such column).
                     'display_name' => $attachment instanceof File && filled($attachment->display_name) && $attachment->display_name !== $attachment->name
                         ? (string) $attachment->display_name
                         : null,
@@ -169,7 +157,6 @@ class AttachmentService
         return $rows;
     }
 
-    /** Streams one attachment the user may see; 404 for every miss including unauthorized bookings (one error for all). @throws DomainError */
     public function open(AccessScope $scope, int $serial, string $kind, int $id): StreamedResponse
     {
         $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id']);
@@ -204,7 +191,6 @@ class AttachmentService
             }
         }, 200, [
             'Content-Type' => $type[0],
-            // The name was validated above, so it cannot break out of the header.
             'Content-Disposition' => ($type[1] ? 'inline' : 'attachment') . '; filename="' . $fileName . '"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, max-age=300',
@@ -219,7 +205,6 @@ class AttachmentService
 
     private function create(string $kind, string $name): File|Image
     {
-        // Key without extension: the bytes may not be there yet and the json carries no extension.
         $path = $this->storage->buildBucketKey((string) config('filesystems.folder_name.attachments'), $name);
 
         return $kind === self::KIND_FILE
@@ -233,7 +218,6 @@ class AttachmentService
         return self::servedExtension($key);
     }
 
-    /** Pre-signed MinIO/S3 URL valid for TEMP_URL_LIFETIME minutes; falls back to the stream endpoint when the disk cannot sign. */
     private function signedUrl(string $key): string
     {
         try {

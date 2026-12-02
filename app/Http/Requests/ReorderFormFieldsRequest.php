@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Ids of ALL the stand-alone fields of the form, in the new order. */
 class ReorderFormFieldsRequest extends FormRequest
 {
     public function authorize(): bool

@@ -25,7 +25,6 @@ class AppServiceProvider extends ServiceProvider
     {
         // Lazy: the database is read on first use, not at boot.
         $this->app->singleton(Workflow::class, fn (): Workflow => new Workflow(
-            // Every type whose route starts at a control officer (transportation role 6, in-unit food role 7).
             controlOfficerBookingTypeIds: BookingTypeHasRole::query()
                 ->whereIn('role_id', array_map(fn (RoleEnum $role): int => $role->value, RoleEnum::controlOfficerRoles()))
                 ->pluck('booking_type_id')
@@ -33,20 +32,16 @@ class AppServiceProvider extends ServiceProvider
                 ->all(),
             transportationBookingTypeId: BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId(),
             barberBookingTypeId: BookingTypeEnum::BARBER_BOOKING->getBookingTypeId(),
-            // The types that may wait for an external party (status 19), as BookingTypeHasStatusSeeder linked them.
             waitingForExternalPartyBookingTypeIds: BookingTypeHasStatus::query()
                 ->where('status_id', StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value)
                 ->pluck('booking_type_id')
                 ->map(fn ($id): int => (int) $id)
                 ->all(),
-            // The types with a route of their own (the clearance grant), by DB id.
             routes: RouteRegistry::byBookingTypeId(),
         ));
 
-        // Which "{role}_{type}" permissions are real grants (the type has the role); the links are read once per application.
         $this->app->singleton(PermissionRules::class);
 
-        // No clearance registry (ותיקן) is connected yet: bind a real implementation here when there is one.
         $this->app->bind(ClearanceRegistry::class, NullClearanceRegistry::class);
     }
 

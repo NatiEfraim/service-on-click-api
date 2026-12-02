@@ -110,11 +110,17 @@ class IctFormFieldSeeder extends Seeder
             return;
         }
 
+        // 2026-12-01 (the testers' note 2, resolved): the prefix is a CHOICE of two, never free text; the typed part
+        // is only what comes after it. The two options live in IctOptionFieldSeeder - and, like any select options,
+        // the admins may manage them on the settings screen.
+        $this->create($id, 'username_prefix', 'קידומת', FieldTypeEnum::SELECT, true, [
+            'required' => 'יש לבחור קידומת',
+        ], position: 5, hint: 'הקידומת שלפני שם המשתמש');
         $this->create($id, 'new_username', 'שם משתמש חדש', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין שם משתמש חדש',
             'string' => 'פורמט אינו תקין',
             'max:255' => 'ניתן להזין עד 255 תווים',
-        ], position: 10, hint: 'יש להזין כך: ז"י/אט"ל/החטיבה הטכנולוגית');
+        ], position: 10, hint: 'ההמשך שאחרי הקידומת שנבחרה');
     }
 
     private function seedUserOpenFields(): void
@@ -124,28 +130,45 @@ class IctFormFieldSeeder extends Seeder
             return;
         }
 
-        // text, not a number: an ID number may start with 0. It looks the person up and fills the fields below (מותיקן).
+        // 2026-12-01: the lookup key is the PERSONAL NUMBER (מ.א) - Vatican is keyed by it, so it finds people the
+        // system never met. Typing it looks the person up and fills the fields below (מותיקן).
+        $this->create($id, 'personal_number', 'מ.א', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש להזין מספר אישי',
+            'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
+        ], position: 10, lookupSource: 'person');
+        // מותיקן, נעול (locked once the person is found). Text, not a number: an ID number may start with 0.
         $this->create($id, 'personal_id', 'ת.ז', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר תעודת זהות',
             'regex:/^\d{9}$/' => 'תעודת זהות חייבת להכיל 9 ספרות בדיוק',
-        ], position: 10, lookupSource: 'person');
-        // מותיקן, נעול (locked once the person is found)
-        $this->text($id, 'personal_number', 'מ.א', 'יש להזין מספר אישי', 20, position: 20, autofillKey: 'personal_number');
+        ], position: 20, autofillKey: 'personal_id');
         $this->text($id, 'first_name', 'שם פרטי', 'יש להזין שם פרטי', position: 30, autofillKey: 'first_name');
         $this->text($id, 'last_name', 'שם משפחה', 'יש להזין שם משפחה', position: 40, autofillKey: 'last_name');
-        // מותיקן, נעול - filled when Vatican serves a rank column (VATICAN_RANK_COLUMN); until then the lookup returns
-        // null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
+        // מותיקן, נעול - the rank object's name as Vatican serves it; for a person Vatican holds no rank for, the
+        // lookup returns null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
         $this->text($id, 'rank', 'דרגה', 'יש להזין דרגה', position: 50, autofillKey: 'rank');
         // מותיקן, ניתן לעריכה
         $this->create($id, 'phone', 'טלפון נייד', FieldTypeEnum::TEL, true, [
             'required' => 'יש להזין מספר טלפון',
             self::PHONE_REGEX => 'מספר טלפון לא תקין',
         ], position: 60, autofillKey: 'phone', autofillLocked: false);
-        // The list is agreed (2026-11-30, the testers' notes): the six departments shared with the departments layer
-        // (DepartmentEnum), seeded as this field's options in IctOptionFieldSeeder - a choice, never free text.
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור מחלקה'], position: 70);
-        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80);
-        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90);
+        // 2026-12-01: the unit first, then a department OF THAT UNIT - both lists come LIVE from the org tables the
+        // super admin manages (options_source), so the form always offers exactly what the org screen holds. The value
+        // stored is the chosen display name (plain text).
+        // מותיקן, נעול - the unit then a department OF THAT UNIT; Vatican's unit/division name prefills and locks the
+        // select where it matches an org option (else it stays open for the requester to pick).
+        $this->create($id, 'unit', 'יחידה', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש לבחור יחידה',
+            'string' => 'פורמט אינו תקין',
+            'max:100' => 'ניתן להזין עד 100 תווים',
+        ], position: 65, optionsSource: 'units', autofillKey: 'unit');
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש לבחור מחלקה',
+            'string' => 'פורמט אינו תקין',
+            'max:100' => 'ניתן להזין עד 100 תווים',
+        ], position: 70, optionsSource: 'unit_departments', dependsOn: ['field' => 'unit'], autofillKey: 'department');
+        // מותיקן, נעול - the branch and section Vatican's object names.
+        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80, autofillKey: 'branch');
+        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90, autofillKey: 'section');
         $this->text($id, 'role', 'תפקיד', 'יש להזין תפקיד', position: 100);
         $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 110);
         $this->create($id, 'security_declaration', 'קראתי את הנחיות ביטחון המידע ואני מאשר/ת', FieldTypeEnum::CHECKBOX, true, [
@@ -201,6 +224,7 @@ class IctFormFieldSeeder extends Seeder
         ?string $autofillKey = null,
         bool $autofillLocked = true,
         ?array $dependsOn = null,
+        ?string $optionsSource = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -243,6 +267,7 @@ class IctFormFieldSeeder extends Seeder
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
             'depends_on' => $dependsOn,
+            'options_source' => $optionsSource,
         ])->save();
     }
 }

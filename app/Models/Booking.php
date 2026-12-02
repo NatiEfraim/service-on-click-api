@@ -17,7 +17,6 @@ class Booking extends Model
         'serial_number',
         'unit_id',
         'booking_type_id',
-        // The department picked in "בחירת רמ"ד תו"ב" (types 8 and 10, DepartmentEnum ids shared with the mobile app).
         'department_id',
         'user_id',
         'status_id',
@@ -49,11 +48,6 @@ class Booking extends Model
         'is_updated_value' => 'boolean',
     ];
 
-    /**
-     * What a person may read by uuid: always their own bookings; otherwise only the bookings they manage (their unit, a type
-     * they hold a managing or route permission on - see AccessScope::managesBooking); the super admin everything. A request
-     * of a route type holds personal data, so "anyone with a role sees the whole unit" (the old rule) is gone.
-     */
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
         $scope = new AccessScope($user);
@@ -83,7 +77,6 @@ class Booking extends Model
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /** False only for a department-scoped רמ"ד תו"ב of another department; a booking without a department is everyone's. */
     public function isInDepartmentOf(User $user): bool
     {
         if ($this->department_id === null || !$user->isDepartmentScopedControlOfficer((int) $this->booking_type_id)) {
@@ -93,7 +86,6 @@ class Booking extends Model
         return (int) $this->department_id === (int) $user->department_id;
     }
 
-    /** Open bookings plus those whose status changed since the given time (legacy rows count from updated_at). */
     public function scopeOpenOrMovedSince(Builder $query, \DateTimeInterface $since): Builder
     {
         return $query->where(fn (Builder $where) => $where
@@ -150,7 +142,6 @@ class Booking extends Model
         return StatusBookingEnum::from((int) $this->status_id);
     }
 
-    /** The status that decides whose turn it is: parked_status_id for a booking on hold, its own otherwise. A hold changes status_id but not stage, buttons or visibility. */
     public function positionStatus(): StatusBookingEnum
     {
         $status = $this->statusEnum();
@@ -170,12 +161,6 @@ class Booking extends Model
         return $status->isPendingForSupplier() ? $status : null;
     }
 
-    /**
-     * What parked_status_id becomes when moving to $target: a hold (8/9/10) parks at the status it was entered from, and
-     * hold-to-hold keeps the same park. The external wait (19) RECORDS the same "entered from" - the screens draw the
-     * timeline split from it - but stays a real move: positionStatus()/positionSql() ignore it (19 is not in holdIds),
-     * so the turn passes to the approver as before. Any other target clears the park.
-     */
     public function parkedStatusFor(StatusBookingEnum $target): ?int
     {
         if (!$target->isPendingForSupplier() && $target !== StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY) {
@@ -184,7 +169,6 @@ class Booking extends Model
 
         $status = $this->statusEnum();
 
-        // Already parked (on a hold): the park travels with it, into another hold or into the external wait.
         if ($status->isPendingForSupplier()) {
             return $this->parked_status_id === null ? null : (int) $this->parked_status_id;
         }
@@ -200,25 +184,21 @@ class Booking extends Model
         return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id ELSE bookings.status_id END";
     }
 
-    /** Bookings whose position (see positionStatus()) is one of these statuses. @param array<int, int> $statusIds */
     public function scopeAtPosition(Builder $query, array $statusIds): Builder
     {
         return $query->whereIn(DB::raw(self::positionSql()), $statusIds);
     }
 
-    /** Opening time with time of day (created_at reads as a date only). */
     public function openedAt(): Carbon
     {
         return Carbon::parse($this->getRawOriginal('created_at'));
     }
 
-    /** When the current status began; falls back to updated_at for legacy rows. */
     public function statusSince(): Carbon
     {
         return $this->status_changed_at ?? Carbon::parse($this->getRawOriginal('updated_at'));
     }
 
-    /** Timeline: application log entries that set a status, oldest first. */
     public function statusHistory()
     {
         return $this->hasMany(ApplicationLog::class)->whereNotNull('status_id')->orderBy('created_at')->orderBy('id');
@@ -229,7 +209,6 @@ class Booking extends Model
         return $this->hasMany(SyncConflict::class);
     }
 
-    /** Flags edited values so the next export resends DATE/TIME values. */
     public static function markValuesAsUpdated(int $bookingId): void
     {
         static::query()
@@ -237,7 +216,6 @@ class Booking extends Model
             ->update(['is_updated_value' => true]);
     }
 
-    /** Resets export flags; bookings changed after the export started stay pending. */
     public static function markAsExported(array $bookingIds, \DateTimeInterface $exportStartedAt): void
     {
         foreach (array_chunk($bookingIds, 1000) as $chunk) {

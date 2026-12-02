@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** department_id, or null to take the person out of any department. */
 class SetUserDepartmentRequest extends FormRequest
 {
     public function authorize(): bool

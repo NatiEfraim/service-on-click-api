@@ -34,7 +34,6 @@ Route::controller(BookingController::class)
         Route::get('/{bookingUuid}', 'show')->whereUuid('bookingUuid');
     });
 
-// Requester portal (web submission): catalog, form, person lookup, counters, create booking.
 Route::controller(RequesterController::class)
     ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|department_security_officer|interview_coordinator'])
     ->group(function () {
@@ -43,7 +42,6 @@ Route::controller(RequesterController::class)
             Route::get('/form/{bookingTypeId}', 'form')->whereNumber('bookingTypeId');
             // A personal-data oracle: its own, tighter limit.
             Route::get('/person-lookup', 'personLookup')->middleware('throttle:20,1');
-            // The הנחיות ביטחון המידע document behind the פתיחת משתמש checkbox (a placeholder until the real one).
             Route::get('/infosec-guidelines', 'infosecGuidelines');
             Route::get('/counters', 'counters');
         });
@@ -71,7 +69,6 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
     ->group(function () {
         Route::controller(ManagementBookingController::class)->group(function () {
             Route::get('/bookings', 'index');
-            // Every booking route takes the booking's uuid; the serial variants stay for one release (the transition the frontend asked for).
             Route::get('/bookings/{uuid}', 'show')->whereUuid('uuid');
             Route::get('/bookings/{serial}', 'show')->whereNumber('serial');
             Route::get('/bookings/{uuid}/attachments/{kind}/{id}', 'attachment')
@@ -82,7 +79,6 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::post('/bookings/{serial}/status', 'changeStatus')->whereNumber('serial');
             Route::put('/bookings/{uuid}/values', 'updateValues')->whereUuid('uuid');
             Route::put('/bookings/{serial}/values', 'updateValues')->whereNumber('serial');
-            // Route types (the clearance grant): the assigned handler (מטפל) and who may be assigned.
             Route::put('/bookings/{uuid}/handler', 'setHandler')->whereUuid('uuid');
             Route::put('/bookings/{serial}/handler', 'setHandler')->whereNumber('serial');
             Route::get('/bookings/{uuid}/handler-candidates', 'handlerCandidates')->whereUuid('uuid');
@@ -104,11 +100,9 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::get('/domain-dashboard', 'domainDashboard');
         });
 
-        // The handler dropdown of the request list: [{uuid, full_name}] (admin and super admin; the paged get-approvers stays for the users screen).
         Route::get('/handlers', [BookingAdminManagementController::class, 'getHandlers']);
     });
 
-// admin_ict: the ICT service desk commander appoints the desk's representatives (the services scope them to the ICT types).
 Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict'])
     ->group(function () {
         Route::controller(UserController::class)
@@ -147,6 +141,23 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
         });
     });
 
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|infosec_officer'])
+    ->prefix('bookings-admin-management')
+    ->controller(BookingSuperAdminManagementController::class)
+    ->group(function () {
+        Route::get('/index-selects/{unitId}/{bookingType}', 'indexSelects');
+        Route::get('/get-select-options/{formFieldId}', 'getSelectOptions');
+        Route::get('/get-options', 'getOptions');
+        Route::get('/get-siblings-options/{optionFieldId}', 'getSiblingsOptions');
+        Route::put('/update-select-option/{formFieldId}', 'updateSelectOptions');
+        Route::put('/update-options/{formFieldId}', 'updateOptions');
+        Route::put('/update-option/{formFieldId}', 'updateOption');
+        Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
+        Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
+        Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
+        Route::delete('/remove-option/{formFieldId}', 'removeOption');
+    });
+
 Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
     ->prefix('bookings-super-admin-management')
     ->group(function () {
@@ -162,22 +173,28 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::put('/update-select-option/{formFieldId}', 'updateSelectOptions');
             Route::put('/update-options/{formFieldId}', 'updateOptions');
             Route::put('/update-option/{formFieldId}', 'updateOption');
+            Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
+            Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
             Route::put('/update-statement/{unitId}/{bookingTypeId}', 'updateStatement');
             Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
             Route::delete('/remove-option/{formFieldId}', 'removeOption');
         });
 
-        // The organisation: the units (their letter is the mobile app's key, so it never changes) and the departments of
-        // each unit. A department is switched off, never deleted - the people and bookings that point at it keep doing so.
-        // Departments are never ADDED here, by the super admin either: the set is fixed - the six shared with the mobile
-        // app come from SharedDepartmentSeeder, and a new one would be unknown to the app (it would travel as null).
         Route::controller(ManagementOrgController::class)->group(function () {
             Route::get('/org', 'listing');
+            // Super admin: a user's unit (and the department within it).
+            Route::put('/users/{uuid}/unit', 'setUserUnit')->whereUuid('uuid');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
+            Route::delete('/org/units/{id}', 'archiveUnit')->whereNumber('id');
             Route::get('/org/units/{unitId}/departments', 'departments')->whereNumber('unitId');
+            Route::post('/org/units/{unitId}/departments', 'createDepartment')->whereNumber('unitId');
             Route::put('/org/departments/{id}', 'updateDepartment')->whereNumber('id');
             Route::delete('/org/departments/{id}', 'archiveDepartment')->whereNumber('id');
+            Route::get('/org/units/{unitId}/booking-types', 'unitBookingTypes')->whereNumber('unitId');
+            Route::put('/org/units/{unitId}/booking-types', 'syncUnitBookingTypes')->whereNumber('unitId');
+            Route::get('/org/departments/{id}/booking-types', 'departmentBookingTypes')->whereNumber('id');
+            Route::put('/org/departments/{id}/booking-types', 'syncDepartmentBookingTypes')->whereNumber('id');
         });
 
         Route::controller(ManagementSettingsController::class)->group(function () {

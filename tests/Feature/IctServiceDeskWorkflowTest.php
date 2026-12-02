@@ -317,7 +317,8 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
 
     public function test_the_user_open_lookup_overrides_the_locked_fields_but_keeps_the_typed_phone(): void
     {
-        // The person the form looks up (the users table is the lookup's source; Vatican is not configured in tests).
+        // The person the form looks up by PERSONAL NUMBER (the users table is the fallback source; Vatican is not
+        // configured in tests).
         User::factory()->create([
             'personal_id' => '305000001',
             'personal_number' => '7000333',
@@ -328,21 +329,22 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
 
         $fields = [];
 
-        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'phone', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
+        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'phone', 'unit', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
             $fields[$name] = $this->field(self::USER_OPEN, $name);
         }
 
         $values = [
-            (string) $fields['personal_id']->id => '305000001',
+            (string) $fields['personal_number']->id => '7000333',
             // Tampered in the browser: the server looks the person up again and overwrites the locked fields.
-            (string) $fields['personal_number']->id => '9999999',
+            (string) $fields['personal_id']->id => '999999999',
             (string) $fields['first_name']->id => 'זיוף',
             (string) $fields['last_name']->id => 'מזויף',
             (string) $fields['rank']->id => 'רס"ל',
             // Editable autofill: what the requester typed stays.
             (string) $fields['phone']->id => '0529999999',
-            // Since the testers' notes (2026-11-30) the department is a choice of the six shared ones, never free text.
-            (string) $fields['department']->id => $this->optionId($fields['department'], 'רובוטיקה ותמרון'),
+            // 2026-12-01: the unit first, then a department of that unit - both live from the org tables, stored as names.
+            (string) $fields['unit']->id => 'חט"ל',
+            (string) $fields['department']->id => 'רובוטיקה ותמרון',
             (string) $fields['branch']->id => 'ענף תשתיות',
             (string) $fields['section']->id => 'מדור רשתות',
             (string) $fields['role']->id => 'מנהל רשת',
@@ -354,16 +356,16 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
             ->assertCreated()->json('data.uuid');
         $booking = Booking::where('uuid', $uuid)->firstOrFail();
 
-        $this->assertSame('7000333', $this->valueOf($booking, $fields['personal_number']), 'locked: the lookup wins');
+        $this->assertSame('305000001', $this->valueOf($booking, $fields['personal_id']), 'locked: the lookup wins');
         $this->assertSame('ישראל', $this->valueOf($booking, $fields['first_name']));
         $this->assertSame('כהן', $this->valueOf($booking, $fields['last_name']));
         $this->assertSame('0529999999', $this->valueOf($booking, $fields['phone']), 'editable: the requester wins');
-        $this->assertSame('רס"ל', $this->valueOf($booking, $fields['rank']), 'no source holds the rank yet');
+        $this->assertSame('רס"ל', $this->valueOf($booking, $fields['rank']), 'the users table holds no rank');
 
-        // The form tells the screen how to draw it: the lookup trigger, the locks and the editable phone.
+        // The form tells the screen how to draw it: the lookup trigger (the personal number), the locks and the editable phone.
         $form = $this->as(self::PLAIN_USER)->getJson('/api/requester/form/' . self::USER_OPEN)->assertOk()->json('data');
         $byName = collect($form)->keyBy('field_name');
-        $this->assertSame('person', $byName['personal_id']['lookup_source']);
+        $this->assertSame('person', $byName['personal_number']['lookup_source']);
         $this->assertTrue($byName['first_name']['autofill_locked']);
         $this->assertFalse($byName['phone']['autofill_locked']);
         $this->assertSame('phone', $byName['phone']['autofill_key']);

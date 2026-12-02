@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The unit's code (its letter, immutable) and the name people see here. */
 class SaveUnitRequest extends FormRequest
 {
     public function authorize(): bool
@@ -15,10 +14,11 @@ class SaveUnitRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        // OrgRules decides what a code or name may look like, with the reason in Hebrew.
         return [
             'code' => ['required', 'string', 'max:10'],
             'name' => ['required', 'string', 'max:100'],
+            'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'code_num' => ['sometimes', 'nullable', 'integer'],
         ];
     }
 

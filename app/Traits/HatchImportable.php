@@ -12,12 +12,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-/** Takes b2r files from the digital hatch FTP into the bucket; remembers every fetch in digital_hatch_fetched_files so nothing is taken twice. */
 trait HatchImportable
 {
     use ResolvesAttachmentStoragePath;
 
-    /** Lands new b2r json files from the FTP into the bucket; skips invalid JSON (still uploading) and already-fetched names. Every failure is logged. @param bool $force re-fetch even if already taken @return int files that could not be taken (0 = all landed) */
     public function downloadFiles(DigitalHatchFileEnum $stream, bool $force = false): int
     {
         try {
@@ -57,7 +55,6 @@ trait HatchImportable
                     continue;
                 }
 
-                // The ledger first: when it cannot be written (the migration was not run) nothing lands, so a file is never taken twice.
                 static::markProcessed($fileName, $stream->value, $source['kind']);
 
                 try {
@@ -79,7 +76,6 @@ trait HatchImportable
         return $failed;
     }
 
-    /** Lands new SrvOnClickFiles_* attachments from the FTP into the import-files bucket folder; only types AttachmentService serves are taken. Files without a served extension have their type detected (and TIFF converted to PNG) from the bytes. Every failure is logged. @param bool $force re-fetch even if already taken @return int files that could not be taken (0 = all landed) */
     public function downloadAttachments(bool $force = false): int
     {
         try {
@@ -91,8 +87,6 @@ trait HatchImportable
         try {
             $names = array_values(array_filter(
                 $this->hatchFileNames($source['disk'], $source['folder']),
-                // Accept names with a known extension and also names without one: the mobile
-                // exports files without an extension or as .tiff; the type comes from the bytes below.
                 fn (string $fileName): bool => $this->isAttachmentName($fileName)
                     || $this->isAttachmentBaseName($fileName),
             ));
@@ -119,8 +113,6 @@ trait HatchImportable
                     continue;
                 }
 
-                // For extension-less files or unrecognised extensions (e.g. .tiff from the mobile):
-                // detect the type from bytes and, if needed, convert (TIFF → PNG via Imagick).
                 $saveFileName = $fileName;
                 $saveContent = $content;
                 if (AttachmentService::servedExtension($fileName) === null) {
@@ -132,13 +124,11 @@ trait HatchImportable
                         continue;
                     }
 
-                    // Strip any existing non-served extension (e.g. ".tiff") before appending the target one.
                     $stem = pathinfo($fileName, PATHINFO_FILENAME);
                     $saveFileName = "{$stem}.{$detected['extension']}";
                     $saveContent = $detected['content'];
                 }
 
-                // The ledger first (see downloadFiles). Ledger key is the FTP name (may differ from $saveFileName).
                 static::markProcessed($fileName, DigitalHatchFetchedFile::STREAM_ATTACHMENTS, $source['kind']);
 
                 try {
@@ -162,20 +152,16 @@ trait HatchImportable
         return $failed;
     }
 
-    /** Records a file as fetched in the ledger so the next run skips it; replaces the row on --force. Throws when the ledger cannot be written. */
     public static function markProcessed(string $fileName, string $stream, string $source): void
     {
         DigitalHatchFetchedFile::record($fileName, $stream, $source, replace: true);
     }
 
-    /** Returns the source disk and folder for a b2r stream; local test folder if configured, otherwise the FTP. @return array{disk: Filesystem, folder: string, label: string, kind: string} */
     private function hatchSource(string $ftpFolderKey, string $localKey): array
     {
         $local = trim((string) config("services.digital-hatch.local.import.{$localKey}"));
 
-        // HATCH_FORCE_FTP=true overrides any local path so the server always uses the real FTP.
         if ($local !== '' && !config('services.digital-hatch.force_ftp', false)) {
-            // Not created when missing (unlike the export folder): a mistyped path must not leave an empty folder behind.
             if (!is_dir($local)) {
                 $envKey = $localKey === 'path' ? 'DIGITAL_HATCH_IMPORT_PATH' : 'DIGITAL_HATCH_IMPORT_FILES_PATH';
                 throw new \RuntimeException(
@@ -203,7 +189,6 @@ trait HatchImportable
         return rtrim((string) config("services.digital-hatch.{$configKey}"), '/') . '/';
     }
 
-    /** Names (not paths) of the files in a folder of the source, oldest name first. Throws when the source cannot be read. @return array<int, string> */
     private function hatchFileNames(Filesystem $disk, string $folder): array
     {
         return collect($disk->files($folder))
@@ -214,7 +199,6 @@ trait HatchImportable
             ->all();
     }
 
-    /** A stored attachment name AttachmentService can find and serve; anything else in the source is left alone. */
     private function isAttachmentName(string $fileName): bool
     {
         return str_starts_with($fileName, DigitalHatchFileEnum::attachmentFileNamePrefix())
@@ -222,7 +206,6 @@ trait HatchImportable
             && AttachmentService::servedExtension($fileName) !== null;
     }
 
-    /** An attachment name without a served extension: either a bare name (no extension) or one with a non-served extension (e.g. .tiff); type is detected and converted from bytes. */
     private function isAttachmentBaseName(string $fileName): bool
     {
         return str_starts_with($fileName, DigitalHatchFileEnum::attachmentFileNamePrefix())
@@ -230,11 +213,6 @@ trait HatchImportable
             && AttachmentService::servedExtension($fileName) === null;
     }
 
-    /**
-     * Detects the served file type from bytes; converts non-served image types (e.g. TIFF) to PNG via Imagick.
-     * Returns ['extension' => string, 'content' => string] or null when the type cannot be determined or converted.
-     * @return array{extension: string, content: string}|null
-     */
     private function detectOrConvert(string $bytes): ?array
     {
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
@@ -255,7 +233,6 @@ trait HatchImportable
             return ['extension' => $direct[$mime], 'content' => $bytes];
         }
 
-        // Convert TIFF and other Imagick-readable raster formats to PNG.
         if (class_exists(\Imagick::class)) {
             try {
                 $imagick = new \Imagick();
@@ -271,7 +248,6 @@ trait HatchImportable
         return null;
     }
 
-    /** Which of these names were fetched before, in a query per thousand names instead of one per file. @param array<int, string> $names @return array<string, true> */
     private function alreadyFetched(array $names): array
     {
         $fetched = [];

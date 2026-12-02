@@ -11,7 +11,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/** Copies received SrvOnClickFiles_* attachments from import-files to the live files folder, links them to their booking rows, moves them to loaded-files. */
 class ImportFileService
 {
     public function __construct(
@@ -20,10 +19,8 @@ class ImportFileService
     ) {
     }
 
-    /** Imports all received files; each failure is logged, and the run throws at the end when any file could not be saved. */
     public function importFromBucket(): void
     {
-        // The scheduler and a manual run may overlap; only one reads the folder at a time.
         $lock = Cache::lock('import-files', 600);
 
         if (!$lock->get()) {
@@ -40,7 +37,6 @@ class ImportFileService
 
             $counts['in_bucket'] = array_sum(array_map('count', $received));
 
-            // The rows are looked up by name, a query per five hundred names.
             foreach (array_chunk(array_keys($received), 500) as $names) {
                 $rows = File::query()->whereIn('name', $names)->get()->concat(Image::query()->whereIn('name', $names)->get())->groupBy('name');
 
@@ -62,7 +58,6 @@ class ImportFileService
         }
     }
 
-    /** Saves received files of one name, one per row that claims it; files no row takes are only counted (a booking may name them later). @param array<string, string> $files extension => file name @param array<string, int> $counts */
     private function take(array $files, Collection $rows, string $inbox, array &$counts): void
     {
         $takenBy = [];
@@ -76,7 +71,6 @@ class ImportFileService
             }
         }
 
-        // Not named by a booking yet, or named as the other kind (a pdf for a row that is an image).
         $counts['unclaimed'] += count(array_diff_key($files, $takenBy));
 
         foreach ($takenBy as $extension => $takers) {
@@ -89,7 +83,6 @@ class ImportFileService
         }
     }
 
-    /** The copy first, so the rows never point at bytes that are not there; the received file moves on only when they do. @param array<int, File|Image> $rows @param array<string, int> $counts */
     private function save(string $fileName, array $rows, string $inbox, array &$counts): void
     {
         $key = $this->storageService->copyBucketFile($fileName, $inbox, (string) config('filesystems.folder_name.attachments'));
@@ -104,7 +97,6 @@ class ImportFileService
         $this->storageService->moveBucketFile($fileName, $inbox, (string) config('filesystems.folder_name.loaded_files'));
         $counts['moved']++;
 
-        // The ledger only says the file was imported; the import does not depend on it.
         try {
             DigitalHatchFetchedFile::record($fileName, DigitalHatchFetchedFile::STREAM_ATTACHMENTS, DigitalHatchFetchedFile::SOURCE_BUCKET);
         } catch (\Throwable $e) {
@@ -112,7 +104,6 @@ class ImportFileService
         }
     }
 
-    /** The received files that can be attachments (the system prefix, a plain name, a type AttachmentService serves), as name => [extension => file name]. @return array<string, array<string, string>> */
     private function receivedFiles(string $inbox): array
     {
         $received = [];
@@ -131,7 +122,6 @@ class ImportFileService
         return $received;
     }
 
-    /** The rows that do not know where their bytes are (the path has no extension of a served type). */
     private function unlinked(Builder $query): Builder
     {
         return $query->where(function (Builder $rows): void {

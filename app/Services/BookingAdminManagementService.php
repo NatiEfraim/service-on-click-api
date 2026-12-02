@@ -33,7 +33,6 @@ class BookingAdminManagementService
     const MIN_LEN = 1;
     const MAX_LEN = 9;
 
-    // The acting user is read live (Auth::user()) where needed: an instance can serve more than one request in tests or under Octane.
     public function __construct(private readonly StorageService $storageService)
     {
     }
@@ -48,7 +47,6 @@ class BookingAdminManagementService
             $users = $this->approversQuery($identifier)
                 ->with([
                     'roles',
-                    // The department of a רמ"ד תו"ב belongs on this screen: it is granted there and it scopes what they see.
                     'department:id,name',
                     'permissions' => function ($query) use ($permissionPrefixes) {
                         $query->where(function ($q) use ($permissionPrefixes) {
@@ -66,12 +64,6 @@ class BookingAdminManagementService
         }
     }
 
-    /**
-     * The same people as getApprovers(), for a dropdown: all of them (not paged), only uuid and full_name, by name; with booking types,
-     * only those holding a managing role on one of them.
-     * @param array<int, int> $bookingTypeIds
-     * @return array<int, array{uuid: string, full_name: ?string}>|HttpStatusCodeEnum
-     */
     public function getHandlers(array $bookingTypeIds = []): array|HttpStatusCodeEnum
     {
         try {
@@ -95,10 +87,6 @@ class BookingAdminManagementService
         }
     }
 
-    /**
-     * The people with an approver management role the auth user may deal with: an admin manages their own unit only; neither side deals with
-     * super admins, and an admin not with other admins. Optionally by a personal number or full name prefix.
-     */
     private function approversQuery(?string $identifier): \Illuminate\Database\Eloquent\Builder
     {
         $roleIds = $this->getApproverManagementRoles()->map(fn(RoleEnum $roleEnum) => $roleEnum->value)->all();
@@ -116,13 +104,10 @@ class BookingAdminManagementService
             });
     }
 
-    /** Booking types the auth user manages, with the user's approver role flags. @return array|HttpStatusCodeEnum */
     public function getApproverPermissions(string $userUuid): array|HttpStatusCodeEnum
     {
         try {
 
-            // A super admin manages every booking type; an admin the types of their admin_{id} permissions, the ICT service desk
-            // commander the ICT types of their admin_ict_{id} permissions. Parsed, not a prefix match: "admin_ict_20" is not "admin_".
             $bookingTypeIds = $this->isSuperAdmin()
                 ? BookingTypeHasRole::query()->distinct()->pluck('booking_type_id')
                 : collect(Auth::user()->validPermissionNames())
@@ -136,7 +121,6 @@ class BookingAdminManagementService
             $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'department:id,name'])
                 ->where('is_deleted', false)->first();
 
-            // A person of another unit is not one an admin deals with, nor a super admin, nor (for an admin) an admin: they are not shown.
             if (!$user || !$user->isManageableBy(Auth::user()) || (!$this->isSuperAdmin() && (int) $user->unit_id !== (int) Auth::user()->unit_id)) {
                 return HttpStatusCodeEnum::BAD_REQUEST;
             }
@@ -154,7 +138,6 @@ class BookingAdminManagementService
 
                 $bookingTypeId = $bookingType['id'];
 
-                // Roles linked to this booking type via booking_type_has_roles.
                 $applicableRoleNames = $bookingType->roles->pluck('name');
 
                 $flags = $approverManagementRoles
@@ -170,7 +153,6 @@ class BookingAdminManagementService
                     })
                     ->all();
 
-                // The requester flag: may this person open a request of the type (user_{id})? Only on a type whose requester is the plain user.
                 if ($applicableRoleNames->contains(RoleEnum::USER->toSpatieRoleName())) {
                     $flags['is_user'] = in_array(PermissionEnum::USER->keyForId((int) $bookingTypeId), $userPermissionNames, true);
                 }
@@ -190,12 +172,10 @@ class BookingAdminManagementService
                 'role_options' => $approverManagementRoles
                     ->mapWithKeys(fn(RoleEnum $roleEnum) => [$roleEnum->toSpatieRoleName() => $roleEnum->value])
                     ->all(),
-                // The flags that must be sent with a department_id (the רמ"ד תו"ב roles): read this instead of hard-coding roles.
                 'department_required_flags' => DepartmentRules::flagsRequiringDepartment(),
                 'user' => [
                     'full_name' => $user->full_name,
                     'personal_number' => $user->personal_number,
-                    // The unit decides which departments may be offered (catalog.departments), and the current one is what the dialog shows.
                     'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
                     'department_id' => $user->department_id === null ? null : (int) $user->department_id,
                     'department_name' => $user->department?->name,
@@ -209,7 +189,6 @@ class BookingAdminManagementService
         }
     }
 
-    /** Assigns or revokes approver roles/permissions per booking type for a user. */
     public function assignApproverRole(array $validated = []): mixed
     {
 
@@ -217,10 +196,8 @@ class BookingAdminManagementService
 
             $approverManagementRoles = $this->getApproverManagementRoles();
 
-            // Before the transaction: a refusal is audited, and that row would be rolled back inside it.
             $this->assertMayManage($validated);
 
-            // The department of a רמ"ד תו"ב: refused here (nothing written) when the call would leave them without one.
             $department = $this->departmentForGrant($validated);
 
             DB::beginTransaction();
@@ -274,8 +251,6 @@ class BookingAdminManagementService
                     }
                 }
 
-                // The requester flag (optional, never required): grants or takes away the permission to open a request of the type. The user
-                // role itself stays - everybody is at least a plain user - only user_{id} comes and goes.
                 if (array_key_exists('is_user', $assignment) && $applicableRoleIds->contains(RoleEnum::USER->value)) {
                     $requesterPermission = Permission::where('name', PermissionEnum::USER->keyForId((int) $bookingTypeId))->first();
 
@@ -304,7 +279,6 @@ class BookingAdminManagementService
             return $this->getApprovers(identifier: $user->personal_number);
 
         } catch (DomainError $e) {
-            // A refusal, not a failure: nothing changed and the answer is the rule's own.
             throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
@@ -314,11 +288,6 @@ class BookingAdminManagementService
         }
     }
 
-    /**
-     * An admin grants roles only on booking types they administer and only to their own unit's people; the super admin anywhere.
-     * A person who does not exist yet is created in the admin's unit, so only the booking types count.
-     * @param array<string, mixed> $validated uuid or personal_number, and role_assignments
-     */
     private function assertMayManage(array $validated): void
     {
         $admin = Auth::user();
@@ -340,7 +309,6 @@ class BookingAdminManagementService
                 throw new DomainError('ניתן להקצות הרשאות רק בתחומים שבניהולך ולמשתמשי היחידה שלך', 403);
             }
 
-            // An admin never changes their own roles (they could widen their reach or lock themselves out).
             if ($target !== null && (int) $target->id === (int) $admin->id) {
                 app(AuditService::class)->denied('user.permissions.change', 'user', $admin->actorId(), 'self_grant', $admin, ['unit_id' => $admin->unit_id]);
 
@@ -348,22 +316,12 @@ class BookingAdminManagementService
             }
         }
 
-        // Nobody changes a super admin's roles or permissions, and an admin changes no admin's.
         $this->assertTargetManageable($target);
     }
 
-    /**
-     * The department this grant puts the person in, or null to leave the one they have. Refuses (422, audited) a department
-     * that is not an active department of the person's unit, and a grant that would leave a רמ"ד תו"ב without a department -
-     * the role scopes its holder by department and travels with it to the mobile app (DepartmentRules).
-     * Called BEFORE the transaction, so a refusal writes nothing and its audit row survives.
-     * @param array<string, mixed> $validated
-     * @throws DomainError
-     */
     private function departmentForGrant(array $validated): ?Department
     {
         $target = $this->grantTargetOf($validated);
-        // A person who does not exist yet is created in the admin's unit (resolveApproverUser).
         $unitId = $target?->unit_id ?? Auth::user()?->unit_id;
         $chosen = ($validated['department_id'] ?? null) === null ? null : (int) $validated['department_id'];
         $department = null;
@@ -389,14 +347,6 @@ class BookingAdminManagementService
         return $department;
     }
 
-    /**
-     * The department-requiring roles the person will hold AFTER this call: a flag that is true grants the control-officer
-     * permission of its booking type, a false one takes it away, an absent one leaves what they have. Read from the booking
-     * type's own control-officer role, exactly as the grant loop applies it, so a flag the type has no role for counts here
-     * no more than it does there.
-     * @param array<string, mixed> $validated
-     * @return array<int, RoleEnum>
-     */
     private function controlOfficerRolesAfter(?User $target, array $validated): array
     {
         $byValue = [];
@@ -422,11 +372,6 @@ class BookingAdminManagementService
         return array_values($byValue);
     }
 
-    /**
-     * Puts the person in the department the grant chose, inside the caller's transaction; nothing happens when no department
-     * was sent or they are in it already. A department is never taken away here - that is the department endpoint's job
-     * (PUT bookings-admin-management/users/{uuid}/department), so a screen that always posts the field cannot strip one.
-     */
     private function putInDepartment(User $user, ?Department $department): void
     {
         $before = $user->department_id === null ? null : (int) $user->department_id;
@@ -438,7 +383,6 @@ class BookingAdminManagementService
 
         $user->forceFill(['department_id' => $after])->save();
 
-        // The department travels with the role in the r2b users file (UsersExportService): the person waits for the next run.
         $user->markRolesChanged();
 
         app(AuditService::class)->record([
@@ -456,7 +400,6 @@ class BookingAdminManagementService
         return Auth::user()->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
-    /** Finds the user by uuid or personal number; creates one when no uuid is sent and none exists. */
     private function resolveApproverUser(array $validated): ?User
     {
         if (!empty($validated['uuid'])) {
@@ -497,7 +440,6 @@ class BookingAdminManagementService
         return BookingTypeHasRole::approverManagementRoleEnums();
     }
 
-    /** Removes a role from the user if they hold no permissions for it. */
     private function cleanupRolePermissions(User $user, string $rolePrefix): void
     {
 
@@ -505,7 +447,6 @@ class BookingAdminManagementService
 
         if ($role) {
 
-            // Parsed, not a prefix match: "admin" must not count "admin_ict_20" (nor "approver" count "vice_approver_3").
             $hasPermissions = $user->permissions->contains(function ($permission) use ($rolePrefix) {
                 $parsed = PermissionEnum::parsePermissionName($permission->name);
 

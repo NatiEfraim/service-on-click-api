@@ -11,10 +11,8 @@ use App\Models\SystemReference;
 
 class GetSystemReferencesResource extends JsonResource
 {
-    /** @var array<int> Booking type ids whose restriction_dates resolve to the live BookingRestrictionDate list. */
     private array $restrictionDatesBookingTypeIds;
 
-    /** @var array<int> The RESTRICTION_DATES system reference id for each booking type above, same order. */
     private array $restrictionDatesSystemReferenceIds;
 
     public function __construct($resource)

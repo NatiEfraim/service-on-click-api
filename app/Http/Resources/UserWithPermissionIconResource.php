@@ -24,7 +24,6 @@ class UserWithPermissionIconResource extends JsonResource
             'full_name' => $this->full_name,
             'personal_number' => $this->personal_number,
             'phone' => $this->phone,
-            // The department the person belongs to; a רמ"ד תו"ב always has one. Only when the relation was loaded: the
             // resource queries nothing itself (as UserResource does).
             'department_id' => $this->department_id === null ? null : (int) $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,

@@ -11,8 +11,14 @@ use App\Services\BookingSuperAdminManagementService;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Http\JsonResponse;
 use App\Enums\HttpStatusCodeEnum;
+use App\Enums\PermissionEnum;
+use App\Enums\RoleEnum;
 use App\Enums\StatementShowTimeEnum;
+use App\Exceptions\DomainError;
+use App\Models\FormField;
+use App\Models\OptionField;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 
 
@@ -22,6 +28,87 @@ class BookingSuperAdminManagementController extends Controller
     public function __construct(
         private readonly BookingSuperAdminManagementService $bookingSuperAdminManagementService
     ) {
+    }
+
+    private function assertSelectScope(?int $unitId = null, ?int $bookingTypeId = null, ?int $formFieldId = null, ?int $optionFieldId = null): void
+    {
+        $user = Auth::user();
+
+        if ($user === null || $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return;
+        }
+
+        if ($optionFieldId !== null && $formFieldId === null) {
+            $formFieldId = (int) OptionField::query()->whereKey($optionFieldId)->value('form_field_id');
+        }
+
+        if ($formFieldId !== null) {
+            $field = FormField::query()->find($formFieldId);
+
+            if ($field === null) {
+                throw new DomainError('אין תוצאות', 404);
+            }
+
+            $unitId = (int) $field->unit_id;
+            $bookingTypeId = (int) $field->booking_type_id;
+        }
+
+        $names = $user->validPermissionNames();
+        $administers = $bookingTypeId !== null && (
+            in_array(PermissionEnum::ADMIN->keyForId($bookingTypeId), $names, true)
+            || in_array(PermissionEnum::ADMIN_ICT->keyForId($bookingTypeId), $names, true)
+            || in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
+        );
+
+        if ($unitId === null || !$administers || (int) $user->unit_id !== $unitId) {
+            throw new DomainError('ניהול הבחירות שמור למנהל סוג הקריאה ביחידתו', 403);
+        }
+    }
+
+    public function updateFieldLabel(int $formFieldId, \App\Http\Requests\UpdateFieldLabelRequest $request): JsonResponse
+    {
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
+        $result = $this->bookingSuperAdminManagementService->updateFieldLabel(
+            formFieldId: $formFieldId,
+            displayName: (string) $request->input('field_display_name'),
+        );
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(['message' => 'שדה זה אינו ניתן לשינוי במסך זה'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($result instanceof HttpStatusCodeEnum) {
+            return match ($result) {
+                HttpStatusCodeEnum::NOT_FOUND => response()->json(['message' => 'אין תוצאות'], Response::HTTP_NOT_FOUND),
+                HttpStatusCodeEnum::BAD_REQUEST => response()->json(['message' => 'יש להזין שם שדה'], Response::HTTP_BAD_REQUEST),
+                default => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
+            };
+        }
+
+        return response()->json(['data' => $result], Response::HTTP_OK);
+    }
+
+    public function uploadInfosecGuidelines(\App\Http\Requests\UploadInfosecGuidelinesRequest $request): JsonResponse
+    {
+        $user = Auth::user();
+        $mayUpload = $user !== null && (
+            $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::ADMIN_ICT->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::INFOSEC_OFFICER->toSpatieRoleName())
+        );
+
+        if (!$mayUpload) {
+            return response()->json(['message' => 'העלאת ההנחיות שמורה למפקדי ביטחון המידע והתקשוב'], Response::HTTP_FORBIDDEN);
+        }
+
+        $result = $this->bookingSuperAdminManagementService->uploadInfosecGuidelines($request->file('file'));
+
+        if ($result !== HttpStatusCodeEnum::OK) {
+            return response()->json(['message' => 'שירות האחסון אינו זמין כעת, נסו שוב מאוחר יותר'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        return response()->json(['message' => 'קובץ ההנחיות הועלה בהצלחה'], Response::HTTP_OK);
     }
 
     /** Assign/remove admin roles and permissions per booking type. */
@@ -40,7 +127,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** List admins, optional ?identifier (personal id or name) filter. */
     public function getAdmins(Request $request): JsonResponse
     {
         $result = $this->bookingSuperAdminManagementService->getAdmins(
@@ -78,6 +164,8 @@ class BookingSuperAdminManagementController extends Controller
     /** Selectable fields/options of a booking type in a unit. */
     public function indexSelects(int $unitId, string $bookingType): JsonResponse
     {
+        $this->assertSelectScope(unitId: $unitId, bookingTypeId: \App\Enums\BookingTypeEnum::getBookingTypeIdFromRouteName($bookingType));
+
         $result = $this->bookingSuperAdminManagementService->indexSelects(
             unitId: $unitId,
             bookingType: $bookingType,
@@ -98,6 +186,8 @@ class BookingSuperAdminManagementController extends Controller
     /** Fetch a form field with its select options. */
     public function getSelectOptions(int $formFieldId): JsonResponse
     {
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->getSelectOptions(
             formFieldId: $formFieldId
         );
@@ -115,10 +205,14 @@ class BookingSuperAdminManagementController extends Controller
     }
 
 
-    /** Option fields of ?formFieldId, optionally under parent ?optionFieldId. */
     public function getOptions(Request $request): JsonResponse
     {
       
+        $this->assertSelectScope(
+            formFieldId: $request->query("formFieldId") !== null ? (int) $request->query("formFieldId") : null,
+            optionFieldId: $request->query("optionFieldId") !== null ? (int) $request->query("optionFieldId") : null,
+        );
+
         $result = $this->bookingSuperAdminManagementService->getOptions(
             formFieldId: $request->query('formFieldId'),
             optionFieldId: $request->query('optionFieldId'),
@@ -160,6 +254,8 @@ class BookingSuperAdminManagementController extends Controller
     /** Option fields that share the given option's parent. */
     public function getSiblingsOptions(int $optionFieldId): JsonResponse
     {
+        $this->assertSelectScope(optionFieldId: $optionFieldId);
+
         $result = $this->bookingSuperAdminManagementService->getSiblingsOptions(
             optionFieldId: $optionFieldId
         );
@@ -180,7 +276,13 @@ class BookingSuperAdminManagementController extends Controller
     public function updateSelectOptions(int $formFieldId, UpdateFormFieldOptionRequest $request): JsonResponse
     {
 
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->updateSelectOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
+        }
 
         return match ($result) {
             HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
@@ -195,7 +297,13 @@ class BookingSuperAdminManagementController extends Controller
     public function updateOptions(int $formFieldId, UpdateOptionFieldRequest $request): JsonResponse
     {
    
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->updateOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
+        }
 
         return match ($result) {
             HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
@@ -210,7 +318,13 @@ class BookingSuperAdminManagementController extends Controller
     public function updateOption(int $formFieldId, UpdateOptionFieldRequest $request): JsonResponse
     {
   
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->updateOption(formFieldId: $formFieldId, fieldOptions: $request->validated());
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
+        }
 
         if ($result instanceof HttpStatusCodeEnum) {
             return match ($result) {
@@ -229,7 +343,13 @@ class BookingSuperAdminManagementController extends Controller
     /** Delete root options and all their children. */
     public function removeSelectOptions(int $formFieldId, RemoveOptionFieldRequest $request): JsonResponse
     {
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->removeSelectOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
+        }
         return match ($result) {
             HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
             HttpStatusCodeEnum::OK => response()->json(['message' => 'שינויים עודכנו בהצלחה'], Response::HTTP_OK),
@@ -242,7 +362,13 @@ class BookingSuperAdminManagementController extends Controller
     /** Delete a single option by option_id. */
     public function removeOption(int $formFieldId, RemoveOptionFieldRequest $request): JsonResponse
     {
+        $this->assertSelectScope(formFieldId: $formFieldId);
+
         $result = $this->bookingSuperAdminManagementService->removeOption(formFieldId: $formFieldId, fieldOptions: $request->validated());
+
+        if ($result === HttpStatusCodeEnum::FORBIDDEN) {
+            return response()->json(["message" => "אפשרויות של שדה זה אינן ניתנות לעריכה במסך זה"], Response::HTTP_FORBIDDEN);
+        }
         return match ($result) {
             HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
             HttpStatusCodeEnum::OK => response()->json(['message' => 'שינויים עודכנו בהצלחה'], Response::HTTP_OK),

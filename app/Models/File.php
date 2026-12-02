@@ -34,7 +34,6 @@ class File extends Model
         'id'
     ];
 
-    /** Flags files as downloaded (sent to Hatch, backed up to export-files) without touching updated_at. */
     public static function markAsDownloaded(array $fileIds): void
     {
         foreach (array_chunk($fileIds, 1000) as $chunk) {

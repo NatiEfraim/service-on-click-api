@@ -24,22 +24,16 @@ enum StatusBookingEnum: int
     case CANCELED_BY_CHANGING_TIME  = 13;
     //TRANSPORTATION_BOOKING
     case PROCESSING_BY_CONTROL_OFFICER  = 14;
-    // The vice approver's decision, sent on to the approver for the final answer.
     case VICE_APPROVER_APPROVED  = 15;
     case VICE_APPROVER_REJECTED  = 16;
-    // Control-officer types (transportation, in-unit food): the control officer's decision, sent on to the vice approver.
     case CONTROL_OFFICER_APPROVED  = 17;
     case CONTROL_OFFICER_REJECTED  = 18;
-    // Types 3, 4, 8, 10, 11, 13: parked until an outside party answers; only the approver/admin closes it (to 3 or 4).
     case WAITING_FOR_EXTERNAL_PARTY = 19;
-    // The clearance grant route (type 14, web only - from 101 so a future mobile status cannot collide).
     case INTERVIEW_ASSIGNMENT = 101;
     case INTERVIEW_SCHEDULED = 102;
     case INTERVIEWED = 103;
     case AWAITING_CLEARANCE = 104;
     case CLEARANCE_GRANTED = 105;
-    // The ICT service desk route (types 20-25, web only): a representative has taken the request.
-    // The תקשוב system owns the status block 151-199 (SystemDomainEnum::ICT), like its role block.
     case IN_SERVICE_DESK = 151;
 
     /** Resolves the enum from `statuses.name`. */
@@ -75,7 +69,6 @@ enum StatusBookingEnum: int
         };
     }
 
-    /** `statuses.name` of the status (the inverse of fromStatusName). */
     public function getStatusName(): string
     {
         return match ($this) {
@@ -107,7 +100,6 @@ enum StatusBookingEnum: int
         };
     }
 
-    /** A status of a route type (web only): the mobile app never sees it. */
     public function isRouteStatus(): bool
     {
         return $this->value >= self::INTERVIEW_ASSIGNMENT->value;
@@ -132,7 +124,6 @@ enum StatusBookingEnum: int
             self::PENDING_FILE => 13,
             self::PENDING_PROCESSING => 14,
             self::PENDING_APPROVED => 15,
-            // 19 took position 16 (as on the mobile side); the barber statuses and the route ones shifted down.
             self::WAITING_FOR_EXTERNAL_PARTY => 16,
             self::APPROVED_BY_BARBER => 17,
             self::CANCELED_BY_BARBER => 18,
@@ -146,25 +137,21 @@ enum StatusBookingEnum: int
         };
     }
 
-    /** Waiting for the vice approver (control officer answered; incl. legacy PROCESSING_BY_CONTROL_OFFICER). */
     public function isWaitingForViceApprover(): bool
     {
         return in_array($this, [self::PROCESSING_BY_CONTROL_OFFICER, self::CONTROL_OFFICER_APPROVED, self::CONTROL_OFFICER_REJECTED], true);
     }
 
-    /** Waiting for the approver's final decision (vice approver answered; incl. legacy PROCESSING). */
     public function isWaitingForApprover(): bool
     {
         return in_array($this, [self::PROCESSING, self::VICE_APPROVER_APPROVED, self::VICE_APPROVER_REJECTED], true);
     }
 
-    /** TRANSPORTATION_BOOKING only: on hold on the supplier side (files, approval or number). */
     public function isPendingForSupplier(): bool
     {
         return in_array($this, [self::PENDING_FILE, self::PENDING_PROCESSING, self::PENDING_APPROVED], true);
     }
 
-    /** @return array<int, int> Ids of the holds (see isPendingForSupplier). */
     public static function holdIds(): array
     {
         return array_values(array_map(
@@ -173,16 +160,11 @@ enum StatusBookingEnum: int
         ));
     }
 
-    /**
-     * A status a booking can be put on hold from, and so be parked at: it waits for the control officer, the vice approver or the approver.
-     * Not a hold itself, not approved, not closed.
-     */
     public function canBeParked(): bool
     {
         return $this === self::RECEIVED || $this->isWaitingForViceApprover() || $this->isWaitingForApprover();
     }
 
-    /** Whether the owner can still cancel in this status (a barber booking too once the barber approved it: the appointment is still ahead). */
     public function canBeCanceledByUser(): bool
     {
         return $this === self::RECEIVED
@@ -207,7 +189,6 @@ enum StatusBookingEnum: int
         ));
     }
 
-    /** The action logged in application_logs when a booking moves into this status. */
     public function getActionType(): ActionTypeEnum
     {
         return match ($this) {
@@ -222,20 +203,12 @@ enum StatusBookingEnum: int
             self::APPROVED_BY_BARBER => ActionTypeEnum::APPROVE_BOOKING_BY_BARBER,
             self::PENDING_FILE, self::PENDING_PROCESSING, self::PENDING_APPROVED => ActionTypeEnum::MOVE_TO_PENDING_BOOKING,
             self::WAITING_FOR_EXTERNAL_PARTY => ActionTypeEnum::MOVE_TO_WAITING_EXTERNAL_PARTY,
-            // A route request arrives at its first status by creation (store_booking, logged by the creator) or by a move back.
             self::INTERVIEW_ASSIGNMENT => ActionTypeEnum::RETURN_STAGE,
             self::INTERVIEW_SCHEDULED, self::INTERVIEWED, self::AWAITING_CLEARANCE, self::CLEARANCE_GRANTED => ActionTypeEnum::ADVANCE_STAGE,
-            // The ICT service desk route: a representative took the request (the closes reuse 5 / 7 above).
             self::IN_SERVICE_DESK => ActionTypeEnum::ADVANCE_STAGE,
         };
     }
 
-    /**
-     * A barber booking in this status no longer holds its slot: canceled by the requester (6), rejected or canceled by the barber (12) or by a change
-     * of the barber's schedule (13), or closed by the old route (5, 7).
-     * APPROVED_BY_BARBER (11) keeps it: the barber approved an appointment that is still ahead. REJECTED (4) is deliberately absent: the mobile app
-     * keeps that slot.
-     */
     public function freesBarberSlot(): bool
     {
         return in_array($this, [
@@ -252,10 +225,6 @@ enum StatusBookingEnum: int
         return Workflow::roleFlags($permissionNames, $bookingTypeId);
     }
 
-    /**
-     * Statuses the user may move this booking to. $this is the status that decides whose turn it is; $hold is the hold the booking is on, if any
-     * (see Workflow::availableActions).
-     */
     public function getNextStatuses(array $roleFlags, ?int $bookingTypeId = null, ?self $hold = null): array
     {
         $allowed = $this->getAllowedTransitions($roleFlags, $bookingTypeId, $hold);
@@ -423,7 +392,6 @@ enum StatusBookingEnum: int
     }
 
 
-    /** Extra status-specific message, e.g. the realization deadline once APPROVED. */
     public function getAdditionalMessage(int $bookingTypeId): ?string
     {
         return match ($this) {
@@ -457,19 +425,16 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'שלב 14',
             self::WAITING_FOR_EXTERNAL_PARTY => 'שלב 15',
-            // The clearance route's own steps, counted along its progress bar.
             self::INTERVIEW_ASSIGNMENT => 'שלב 1',
             self::INTERVIEW_SCHEDULED => 'שלב 2',
             self::INTERVIEWED => 'שלב 3',
             self::AWAITING_CLEARANCE => 'שלב 4',
             self::CLEARANCE_GRANTED => 'שלב 5',
-            // The ICT service desk route: 1 (sent) is its first step, this its second; 5 closes it.
             self::IN_SERVICE_DESK => 'שלב 2',
             default => null,
         };
     }
 
-    /** False for closed statuses, which a newly restricted date cannot cancel. */
     public function canBeCanceledByRestrictionDates(): bool
     {
         return !in_array($this, [
@@ -483,7 +448,6 @@ enum StatusBookingEnum: int
         ], true);
     }
 
-    /** Whether the status holds a slot/resource that counts toward capacity. */
     public function isActiveForCapacityValidation(): bool
     {
         return in_array($this, [
@@ -502,7 +466,6 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED,
 
-            // Waiting for an outside party (types 3, 4, 8, 10, 11, 13): still holds its slot, like the supplier holds.
             self::WAITING_FOR_EXTERNAL_PARTY,
 
             // BARBER_BOOKING specific

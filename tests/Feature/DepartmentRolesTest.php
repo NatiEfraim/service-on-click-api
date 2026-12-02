@@ -222,19 +222,18 @@ class DepartmentRolesTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => DepartmentEnum::LID->displayName()])->assertOk();
     }
 
-    public function test_departments_are_never_added_through_the_api_and_are_listed_and_archived_by_the_super_admin_only(): void
+    public function test_a_department_of_the_unit_is_added_listed_and_archived_by_the_super_admin_only(): void
     {
-        // The creation route is GONE - for the super admin too. The set of departments is fixed: the six shared ones
-        // come from SharedDepartmentSeeder, and one added here would be unknown to the mobile app (it would travel as null).
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertStatus(405);
-        $this->assertDatabaseMissing('departments', ['name' => 'לוגיסטיקה']);
-
-        $id = $this->webDepartment()->id;
+        // Creation is open again (2026-12-01): an added department is internal - it exports as null in the users file,
+        // and a רמ"ד תו"ב still may belong only to the shared six (the tests above).
+        $id = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])
+            ->assertCreated()->json('data.id');
 
         $departments = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->assertOk()->json('data');
         $added = collect($departments)->firstWhere('id', $id);
 
-        $this->assertCount(count(DepartmentEnum::cases()) + 1, $departments, 'the six shared ones and the new one');
+        // Unit H carries the six shared ones, the two seeded internal ones (נס"א, לשכת רחט"ל) and the one just made.
+        $this->assertCount(count(DepartmentEnum::cases()) + 3, $departments, 'the six shared, the two seeded internal and the new one');
         $this->assertFalse($added['is_shared']);
         $this->assertSame(0, $added['users']);
         $this->assertTrue(collect($departments)->firstWhere('id', DepartmentEnum::LID->value)['is_shared']);

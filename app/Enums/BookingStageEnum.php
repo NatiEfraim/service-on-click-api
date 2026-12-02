@@ -2,27 +2,22 @@
 
 namespace App\Enums;
 
-/** Who or what a booking is waiting for (see Workflow::stageOf()). */
 enum BookingStageEnum: string
 {
     case CONTROL_OFFICER = 'control_officer';
     case VICE_APPROVER = 'vice_approver';
     case APPROVER = 'approver';
-    // BARBER_BOOKING: the only step of its route - the barber answers.
     case BARBER = 'barber';
     case SUPPLIER_FILES = 'supplier_files';
     case SUPPLIER_APPROVAL = 'supplier_approval';
     case SUPPLIER_NUMBER = 'supplier_number';
-    // Status 19 (types 3, 4, 8, 10, 11, 13): parked for an outside party; only the approver/admin closes it.
     case EXTERNAL_PARTY = 'external_party';
     case REALIZATION = 'realization';
     case CLOSED = 'closed';
-    // The clearance grant route (type 14): see App\Domain\Workflow\Routes\ClearanceGrantRoute.
     case INTERVIEW_ASSIGNMENT = 'interview_assignment';
     case INTERVIEW_SCHEDULED = 'interview_scheduled';
     case INTERVIEWED = 'interviewed';
     case AWAITING_CLEARANCE = 'awaiting_clearance';
-    // The ICT service desk route (types 20-25): see App\Domain\Workflow\Routes\IctServiceDeskRoute.
     case SERVICE_DESK_QUEUE = 'service_desk_queue';
     case SERVICE_DESK_HANDLING = 'service_desk_handling';
 
@@ -48,7 +43,6 @@ enum BookingStageEnum: string
         };
     }
 
-    /** Kind of wait: approval | customer_info | supplier | realization (null when closed). */
     public function waitKind(): ?string
     {
         return match ($this) {
@@ -64,20 +58,15 @@ enum BookingStageEnum: string
         };
     }
 
-    /** The role whose turn it is; null when no single role owns the stage. */
     public function actingRole(): ?RoleEnum
     {
         return match ($this) {
-            // The control officer of the booking type; without the type in hand, the transportation one stands for both (same display name).
             self::CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
             self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
-            // The barber is the approver of the barber type (approver_5); only the approver/admin closes status 19.
             self::APPROVER, self::REALIZATION, self::BARBER, self::EXTERNAL_PARTY => RoleEnum::APPROVER,
             self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => RoleEnum::INTERVIEW_COORDINATOR,
             self::AWAITING_CLEARANCE => RoleEnum::INFOSEC_OFFICER,
-            // The service desk representative (נציג מוקד) is the VICE_APPROVER of the ICT types.
             self::SERVICE_DESK_QUEUE, self::SERVICE_DESK_HANDLING => RoleEnum::VICE_APPROVER,
-            // The interview is scheduled: the system moves the request on when its moment has passed.
             default => null,
         };
     }

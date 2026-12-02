@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\SaveDepartmentRequest;
 use App\Http\Requests\SaveUnitRequest;
 use App\Http\Requests\SetUserDepartmentRequest;
+use App\Http\Requests\SetUserUnitRequest;
+use App\Http\Requests\SyncBookingTypesRequest;
 use App\Services\OrgService;
 use App\Services\UserAdminService;
 use Illuminate\Http\JsonResponse;
@@ -27,7 +29,7 @@ class ManagementOrgController extends Controller
     /** Add a unit (code = its letter, name = what people see). */
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name', 'name_en', 'code_num']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
@@ -35,26 +37,62 @@ class ManagementOrgController extends Controller
     /** Rename a unit (its code stays). */
     public function updateUnit(int $id, SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'name_en', 'code_num']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }
 
-    /** The departments of one unit (the same rows the /org listing nests under it). */
     public function departments(int $unitId): JsonResponse
     {
         return response()->json(['data' => $this->orgService->departments($this->accessScope(), $unitId)], Response::HTTP_OK);
     }
 
-    /** Rename a department or switch it on / off (is_active). Departments are never added through the API (routes/api.php). */
+    public function createDepartment(int $unitId, SaveDepartmentRequest $request): JsonResponse
+    {
+        $department = $this->orgService->saveDepartment($this->accessScope(), null, $unitId, $request->only(['name', 'name_en', 'code_name', 'code_num']));
+
+        return response()->json(['data' => $department, 'message' => 'המחלקה נוספה'], Response::HTTP_CREATED);
+    }
+
     public function updateDepartment(int $id, SaveDepartmentRequest $request): JsonResponse
     {
-        $department = $this->orgService->saveDepartment($this->accessScope(), $id, $request->only(['name', 'is_active']));
+        $department = $this->orgService->saveDepartment($this->accessScope(), $id, null, $request->only(['name', 'name_en', 'code_name', 'code_num', 'is_active']));
 
         return response()->json(['data' => $department, 'message' => 'המחלקה עודכנה'], Response::HTTP_OK);
     }
 
-    /** Archive a department: it is switched off (is_active = false), never deleted. */
+    public function archiveUnit(int $id): JsonResponse
+    {
+        $unit = $this->orgService->archiveUnit($this->accessScope(), $id);
+
+        return response()->json(['data' => $unit, 'message' => 'היחידה נמחקה'], Response::HTTP_OK);
+    }
+
+    /** Every booking type, marked whether this unit offers it. */
+    public function unitBookingTypes(int $unitId): JsonResponse
+    {
+        return response()->json(['data' => $this->orgService->unitBookingTypes($this->accessScope(), $unitId)], Response::HTTP_OK);
+    }
+
+    public function syncUnitBookingTypes(int $unitId, SyncBookingTypesRequest $request): JsonResponse
+    {
+        $result = $this->orgService->syncUnitBookingTypes($this->accessScope(), $unitId, $request->input('booking_type_ids', []));
+
+        return response()->json(['data' => $result, 'message' => 'סוגי הקריאות של היחידה עודכנו'], Response::HTTP_OK);
+    }
+
+    public function departmentBookingTypes(int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->orgService->departmentBookingTypes($this->accessScope(), $id)], Response::HTTP_OK);
+    }
+
+    public function syncDepartmentBookingTypes(int $id, SyncBookingTypesRequest $request): JsonResponse
+    {
+        $result = $this->orgService->syncDepartmentBookingTypes($this->accessScope(), $id, $request->input('booking_type_ids', []));
+
+        return response()->json(['data' => $result, 'message' => 'סוגי הקריאות של המחלקה עודכנו'], Response::HTTP_OK);
+    }
+
     public function archiveDepartment(int $id): JsonResponse
     {
         $department = $this->orgService->archiveDepartment($this->accessScope(), $id);
@@ -62,7 +100,6 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $department, 'message' => 'המחלקה הושבתה'], Response::HTTP_OK);
     }
 
-    /** Put a person in a department of their unit (department_id null = none). */
     public function setUserDepartment(string $uuid, SetUserDepartmentRequest $request): JsonResponse
     {
         $result = $this->userAdminService->setDepartment(
@@ -72,5 +109,17 @@ class ManagementOrgController extends Controller
         );
 
         return response()->json(['data' => $result, 'message' => 'שיוך המחלקה עודכן'], Response::HTTP_OK);
+    }
+
+    public function setUserUnit(string $uuid, SetUserUnitRequest $request): JsonResponse
+    {
+        $result = $this->userAdminService->setUnit(
+            $this->accessScope(),
+            $uuid,
+            (int) $request->input('unit_id'),
+            $request->input('department_id') === null ? null : (int) $request->input('department_id'),
+        );
+
+        return response()->json(['data' => $result, 'message' => 'שיוך היחידה עודכן'], Response::HTTP_OK);
     }
 }

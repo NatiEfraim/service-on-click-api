@@ -15,17 +15,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
-/**
- * Cancels bookings on dates newly added to a booking type's restriction list.
- * Finding is separate from cancelling so the screen can preview what a block would cancel.
- */
 trait CancelsBookingsOnRestrictionDates
 {
-    /**
-     * Ids of the type's open bookings that fall on one of the Y-m-d dates.
-     * @param array<int, string> $dates
-     * @return array<int, int>
-     */
     protected function findBookingIdsOnRestrictedDates(int $bookingTypeId, array $dates): array
     {
         if (empty($dates)) {
@@ -101,7 +92,6 @@ trait CancelsBookingsOnRestrictionDates
         }
     }
 
-    /** Ids of bookings whose date fields match one of the restricted dates. */
     private function getBookingIdsWithDateValuesInRange(
         int $bookingTypeId,
         array $dateFormFieldIds,
@@ -130,7 +120,6 @@ trait CancelsBookingsOnRestrictionDates
         return array_unique($bookingIds);
     }
 
-    /** Reads the date from a value stored as array, JSON string or plain string. */
     private function extractDateFromValue($value): ?string
     {
         if (is_null($value)) {

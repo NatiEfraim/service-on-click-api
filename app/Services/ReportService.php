@@ -10,7 +10,6 @@ use App\Models\Department;
 use App\Models\Unit;
 use App\Support\AccessScope;
 
-/** Report generator: flat rows with user-picked columns for the preview and Excel/PDF export. */
 class ReportService
 {
     public const MAX_ROWS = 5000;
@@ -19,7 +18,6 @@ class ReportService
     {
     }
 
-    /** @param array<string, mixed> $filters serial, types, groups, statuses, units, departments, requester, personal_id, opened/updated from/to, stage, overdue, min_age_days @return array{rows: array<int, array<string, mixed>>, total: int} total is every match; the rows are cut at MAX_ROWS */
     public function rows(AccessScope $scope, array $filters): array
     {
         if (!$scope->can('reports.view')) {
@@ -81,7 +79,6 @@ class ReportService
             }
         }
 
-        // Stage, target and age filters also run in the database, so only the rows shown are read.
         if (!empty($filters['stage'])) {
             $this->bookings->limitToStage($query, $scope->workflow(), BookingStageEnum::tryFrom((string) $filters['stage']));
         }

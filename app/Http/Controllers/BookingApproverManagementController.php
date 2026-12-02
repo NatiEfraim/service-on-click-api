@@ -20,7 +20,6 @@ class BookingApproverManagementController extends Controller
     ) {
     }
 
-    /** Status counts, filtered by ?filter_<id> and ?vice_approver_uuid. */
     public function getBookingsDashboard(string $bookingType, Request $request): JsonResponse
     {
         $filters = [];
@@ -116,7 +115,6 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Bookings by status, vice approver, serial number and date range. */
     public function getBookings(int $bookingTypeId, Request $request): JsonResponse
     {
         
@@ -192,7 +190,6 @@ class BookingApproverManagementController extends Controller
     }
 
 
-    /** Update system reference details from details_values (id => fields). */
     public function updateSystemReferences(UpdateSystemReferenceRequest $request): JsonResponse
     {
        

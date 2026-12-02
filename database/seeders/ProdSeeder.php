@@ -12,6 +12,7 @@ use Database\Seeders\ProdSeeders\IctFormFieldSeeder;
 use Database\Seeders\ProdSeeders\IctOptionFieldSeeder;
 use Database\Seeders\ProdSeeders\InfosecFormFieldSeeder;
 use Database\Seeders\ProdSeeders\InfosecOptionFieldSeeder;
+use Database\Seeders\ProdSeeders\InternalDepartmentSeeder;
 use Database\Seeders\ProdSeeders\OptionFieldSeeder;
 use Database\Seeders\ProdSeeders\RoleAndPermissionSeeder;
 use Database\Seeders\ProdSeeders\SharedDepartmentSeeder;
@@ -38,6 +39,8 @@ class ProdSeeder extends Seeder
             UnitSeeder::class,
             // The רמ"ד תו"ב departments under unit H, pinned to the ids shared with the mobile app (DepartmentEnum).
             SharedDepartmentSeeder::class,
+            // The internal departments of חט"ל and מקטנא"ר (a bootstrap: it never fights the org screen's later edits).
+            InternalDepartmentSeeder::class,
             ActionTypeSeeder::class,
             FieldTypeSeeder::class,
             StatusSeeder::class,

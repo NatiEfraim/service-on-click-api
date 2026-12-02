@@ -15,7 +15,6 @@ use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Sync screen: outbound files, pending decisions, open conflicts; settling a conflict and triggering a manual send. BookingStatusExportService does the writing. */
 class SyncService
 {
     public function __construct(
@@ -24,7 +23,6 @@ class SyncService
     ) {
     }
 
-    /** @return array<string, mixed> health, files, conflicts, pending_decisions, can_operate */
     public function overview(AccessScope $scope): array
     {
         $this->need($scope, 'sync.view');
@@ -34,7 +32,6 @@ class SyncService
 
         return [
             'health' => $this->health(),
-            // Without the payload: it can be large and the screen shows a file's content only when opened.
             'files' => SyncFile::query()->orderByDesc('id')->limit(150)
                 ->get(['id', 'kind', 'file_name', 'state', 'attempts', 'record_count', 'last_error', 'completed_at', 'created_at'])
                 ->map(fn (SyncFile $file): array => $this->fileRow($file))->all(),
@@ -66,7 +63,6 @@ class SyncService
         ];
     }
 
-    /** One file and what it carries (the first 500 rows). @return array{file: array<string, mixed>, records: array<int, mixed>} */
     public function file(AccessScope $scope, int $fileId): array
     {
         $this->need($scope, 'sync.view');
@@ -77,7 +73,6 @@ class SyncService
         return ['file' => $this->fileRow($file), 'records' => array_slice($payload['bookings'] ?? $payload['changes'] ?? [], 0, 500)];
     }
 
-    /** Sends what is waiting now instead of at the next round. @return array<string, mixed> */
     public function run(AccessScope $scope): array
     {
         $this->need($scope, 'sync.operate');
@@ -85,11 +80,6 @@ class SyncService
         return $this->export->run();
     }
 
-    /**
-     * Settles a conflict: keep the mobile app's status (accept_external) or ours (keep_internal); the reason goes to the audit log.
-     * @return array{resolved: bool, status_id: int}
-     * @throws DomainError 422 when the reason is missing or the requester's cancellation would be revived
-     */
     public function resolveConflict(AccessScope $scope, int $conflictId, string $resolution, string $reason): array
     {
         $this->need($scope, 'sync.operate');
@@ -120,7 +110,6 @@ class SyncService
 
                 $booking->forceFill([
                     'status_id' => $external->value,
-                    // Where a booking on hold is parked follows the status it has (see BookingStatusRecorder).
                     'parked_status_id' => $booking->parkedStatusFor($external),
                     'ext_status_id' => $external->value,
                     'status_source' => 'external',
@@ -132,7 +121,6 @@ class SyncService
 
                 $this->log($booking, $external, $scope, 'system', $correlationId);
 
-                // The incoming status may free a barber slot, as a decision made here would.
                 if ($external->freesBarberSlot()) {
                     BarberBooking::query()->where('booking_id', $booking->id)->update(['is_deleted' => true]);
                 }
@@ -145,7 +133,6 @@ class SyncService
                     'status_source' => 'internal',
                     'status_changed_at' => now(),
                     'version' => (int) $booking->version + 1,
-                    // The decision is sent again, now that a person stands behind it.
                     'is_status_exported' => false,
                 ])->save();
 
@@ -189,7 +176,6 @@ class SyncService
         ];
     }
 
-    /** A file as the screen shows it - without the payload. @return array<string, mixed> */
     private function fileRow(SyncFile $file): array
     {
         return [

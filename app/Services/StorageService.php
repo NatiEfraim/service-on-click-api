@@ -6,10 +6,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
-/** The only place that talks to the bucket; STORAGE_SERVICE picks the disk ("minio" locally, "s3" on servers). */
 class StorageService
 {
-    /** Uploads storage/logs/laravel.log to the bucket's logs folder; with $error the log is first reset to just that error. @return int HTTP status code */
     public function logToS3(\Throwable|string|null $error = null): int
     {
         try {
@@ -53,7 +51,6 @@ class StorageService
         }
     }
 
-    /** Overwrites laravel.log with just this error so the next upload holds only it. */
     private function resetLogFileWithError(string $localPath, \Throwable|string $error): void
     {
         $timestamp = now()->format('Y-m-d H:i:s');
@@ -74,7 +71,6 @@ class StorageService
             $entry = "[{$timestamp}] {$error}" . PHP_EOL;
         }
 
-        // LOCK_EX so two failing requests cannot interleave half an entry each.
         if (file_put_contents($localPath, $entry, LOCK_EX) === false) {
             Log::error('Error in StorageService: resetLogFileWithError function: could not write the log file');
         }
@@ -104,7 +100,6 @@ class StorageService
         return $this->deleteImage($path);
     }
 
-    /** Object key of a file in a bucket folder; outside prod the bucket name is part of the key (as in logToS3). */
     public function buildBucketKey(string $remoteDirectory, string $fileName = ''): string
     {
         $diskName = config('filesystems.storage_service');
@@ -113,7 +108,6 @@ class StorageService
         return $prefixBucket . trim($remoteDirectory, '/') . ($fileName === '' ? '' : '/' . $fileName);
     }
 
-    /** Names of .json files in a bucket folder starting with $fileNamePrefix, oldest first (the date in the name sorts the same). Throws when the disk refuses. @return array<int, string> */
     public function listJsonFilesInBucket(string $fileNamePrefix, string $remoteDirectory): array
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -127,13 +121,11 @@ class StorageService
             ->all();
     }
 
-    /** Object keys of the files directly in a bucket folder (any type). Throws when the disk refuses. @return array<int, string> */
     public function listBucketFiles(string $remoteDirectory): array
     {
         return Storage::disk(config('filesystems.storage_service'))->files($this->buildBucketKey($remoteDirectory));
     }
 
-    /** Reads and decodes a bucket JSON file; throws when it is missing, empty or invalid. */
     public function readJsonFromBucket(string $fileName, string $remoteDirectory): array
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -159,7 +151,6 @@ class StorageService
         return $decoded;
     }
 
-    /** Writes a JSON file into a bucket folder, replacing the one with that name. @return string the object key written */
     public function putJsonToBucket(string $fileName, string $remoteDirectory, string $contents): string
     {
         $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
@@ -171,7 +162,6 @@ class StorageService
         return $fileKey;
     }
 
-    /** Copies a local file into a bucket folder without replacing one that is there: a taken name gets "_2", "_3" ... before its extension. Throws when the disk refuses. @return string the object key written */
     public function putLocalFileToBucket(string $localPath, string $fileName, string $remoteDirectory): string
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -211,7 +201,6 @@ class StorageService
         return $disk->exists($fileKey) ? (string) $disk->get($fileKey) : null;
     }
 
-    /** Copies a file to another bucket folder under the same name, replacing the one that is there; the original stays. @return string the object key written */
     public function copyBucketFile(string $fileName, string $fromDirectory, string $toDirectory): string
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -222,8 +211,6 @@ class StorageService
             throw new \RuntimeException("File {$from} not found in the bucket");
         }
 
-        // Use readStream + put instead of disk->copy(): some MinIO setups deny s3:CopyObject
-        // while allowing s3:GetObject + s3:PutObject, causing copy() to silently return false.
         $stream = $disk->readStream($from);
 
         if (!is_resource($stream)) {
@@ -243,7 +230,6 @@ class StorageService
         return $to;
     }
 
-    /** Moves a file to another bucket folder (copy, then delete). If the name exists there, the moved file gets the date and time before its extension. @return string the name in $toDirectory */
     public function moveBucketFile(string $fileName, string $fromDirectory, string $toDirectory): string
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -262,7 +248,6 @@ class StorageService
                 . ($extension === '' ? '' : ".{$extension}");
         }
 
-        // Use readStream + put instead of disk->copy() — same reason as copyBucketFile.
         $stream = $disk->readStream($from);
 
         if (!is_resource($stream)) {
@@ -286,13 +271,11 @@ class StorageService
         return $toFileName;
     }
 
-    /** Signed URL for a stored image, valid TEMP_URL_LIFETIME minutes (the bucket is private). */
     public function generateImageTemporaryUrl(string $path): string
     {
         return $this->temporaryUrl($path);
     }
 
-    /** Signed URL for a stored file, valid TEMP_URL_LIFETIME minutes (the bucket is private). */
     public function generateFileTemporaryUrl(string $path): string
     {
         return $this->temporaryUrl($path);
@@ -303,7 +286,6 @@ class StorageService
         $diskName = config('filesystems.storage_service');
         $disk = Storage::disk($diskName);
 
-        // Only some drivers (s3, minio) can sign a URL, and the Filesystem contract does not declare the method.
         if (!method_exists($disk, 'temporaryUrl')) {
             throw new \RuntimeException("The storage disk \"{$diskName}\" cannot create temporary URLs.");
         }

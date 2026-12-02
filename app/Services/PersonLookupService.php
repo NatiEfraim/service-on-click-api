@@ -2,86 +2,92 @@
 
 namespace App\Services;
 
+use App\Enums\HttpStatusCodeEnum;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Finds a person's details from an ID number (תעודת זהות) for forms whose field carries lookup_source = "person" (the clearance grant):
- * the users table first (the mobile import and the logins fill it), then Vatican by the personal number found there (Vatican is asked
- * by personal number only; it does not look people up by ID number), to split the name into first and last as it holds them.
- * The result keys match form_fields.autofill_key: personal_number, first_name, last_name, rank, phone. Rank comes from Vatican
- * when its column name is configured (services.vatican.rank_column); without one - or for a person Vatican has no rank for -
- * it is null and the screen asks the person to type it. Phone comes from the users table and is offered but never locked
- * (autofill_locked = false on its field).
- */
 class PersonLookupService
 {
     public const SOURCE_LOCAL = 'local';
     public const SOURCE_VATICAN = 'vatican';
 
-    public function __construct(private readonly UserService $users)
+    public const PERSONAL_NUMBER_REGEX = '/^\d{5,9}$/';
+    public const PERSONAL_NUMBER_ERROR = 'מספר אישי חייב להכיל 5 עד 9 ספרות';
+
+    public function __construct(private readonly VaticanService $vatican)
     {
     }
 
-    /**
-     * @return array{found: bool, available: bool, source: ?string, person: ?array{personal_number: ?string, first_name: ?string, last_name: ?string, rank: ?string, phone: ?string}}
-     *         available = false when the only source that could know the person could not be reached
-     */
-    public function byPersonalId(string $personalId): array
+    public function byPersonalNumber(string $personalNumber): array
     {
-        $normalized = UserService::normalizePersonalId($personalId);
+        $personalNumber = trim($personalNumber);
 
-        if ($normalized === null) {
+        if (preg_match(self::PERSONAL_NUMBER_REGEX, $personalNumber) !== 1) {
             return $this->none();
         }
 
-        $local = User::query()->where('personal_id', $normalized)->where('is_deleted', false)->orderBy('id')->first();
+        $local = User::query()->where('personal_number', $personalNumber)->where('is_deleted', false)->orderBy('id')->first();
+        $vaticanDown = false;
 
-        if ($local === null) {
-            return $this->none();
-        }
-
-        [$firstName, $lastName] = $this->splitName($local->full_name);
-        $personalNumber = blank($local->personal_number) ? null : (string) $local->personal_number;
-        $source = self::SOURCE_LOCAL;
-        $rank = null;
-
-        // Vatican holds the two halves of the name - and the rank, once its column is configured; ask it when we have
-        // a personal number to ask with.
-        if ($personalNumber !== null && $this->vaticanConfigured()) {
+        if ($this->vaticanConfigured()) {
             try {
-                $vatican = $this->users->lookupFromVatican($personalNumber);
+                $person = $this->vatican->person($personalNumber);
             } catch (\Throwable $e) {
                 Log::warning('PersonLookupService: Vatican lookup failed: ' . $e->getMessage());
-                $vatican = null;
+                $person = HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
             }
 
-            if ($vatican !== null) {
-                $firstName = $vatican['first_name'] ?? $firstName;
-                $lastName = $vatican['surname'] ?? $lastName;
-                $rank = $vatican['rank'] ?? null;
-                $source = self::SOURCE_VATICAN;
+            if (is_array($person)) {
+                return [
+                    'found' => true,
+                    'available' => true,
+                    'source' => self::SOURCE_VATICAN,
+                    'person' => [
+                        'personal_id' => $person['personal_id'],
+                        'first_name' => $person['first_name'],
+                        'last_name' => $person['surname'],
+                        'rank' => $person['rank'],
+                        'phone' => $person['phone'] ?? ($local === null || blank($local->phone) ? null : (string) $local->phone),
+                        'service_type' => $person['population'] ?? null,
+                        'unit' => $person['unit'] ?? null,
+                        'department' => $person['department'] ?? null,
+                        'branch' => $person['branch'] ?? null,
+                        'section' => $person['section'] ?? null,
+                        'requested_level' => null,
+                    ],
+                ];
             }
+
+            $vaticanDown = $person !== HttpStatusCodeEnum::NOT_FOUND;
         }
 
-        return [
-            'found' => true,
-            'available' => true,
-            'source' => $source,
-            'person' => [
-                'personal_number' => $personalNumber,
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                // null when Vatican was not asked, holds no rank column yet, or has none for this person: the form
-                // then tells the requester to type it (the FE's "דרגה לא התקבלה מהוותיקן" line).
-                'rank' => $rank,
-                // From the users table (the logins and the mobile import fill it): offered, never locked (autofill_locked = false).
-                'phone' => blank($local->phone) ? null : (string) $local->phone,
-            ],
-        ];
+        // fallback when Vatican is not configured or is down.
+        if ($local !== null) {
+            [$firstName, $lastName] = $this->splitName($local->full_name);
+
+            return [
+                'found' => true,
+                'available' => true,
+                'source' => self::SOURCE_LOCAL,
+                'person' => [
+                    'personal_id' => blank($local->personal_id) ? null : (string) $local->personal_id,
+                    'first_name' => $firstName,
+                    'last_name' => $lastName,
+                    'rank' => null,
+                    'phone' => blank($local->phone) ? null : (string) $local->phone,
+                    'service_type' => null,
+                    'unit' => null,
+                    'department' => null,
+                    'branch' => null,
+                    'section' => null,
+                    'requested_level' => null,
+                ],
+            ];
+        }
+
+        return ['found' => false, 'available' => !$vaticanDown, 'source' => null, 'person' => null];
     }
 
-    /** @return array{found: bool, available: bool, source: ?string, person: ?array} */
     private function none(): array
     {
         return ['found' => false, 'available' => true, 'source' => null, 'person' => null];
@@ -92,7 +98,6 @@ class PersonLookupService
         return filled(config('services.vatican.url')) && filled(config('services.vatican.token'));
     }
 
-    /** A full name split at its last space: everything before it is the first name(s), the last word the family name. @return array{0: ?string, 1: ?string} */
     private function splitName(?string $fullName): array
     {
         $fullName = trim((string) $fullName);

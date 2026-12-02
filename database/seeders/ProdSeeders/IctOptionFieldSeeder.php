@@ -37,20 +37,14 @@ class IctOptionFieldSeeder extends Seeder
 
             $this->seedOptions(BookingTypeEnum::PRINTER_INSTALL_BOOKING, 'install_type', ['מדפסת מחוברת', 'מדפסת חדשה']);
 
-            // The מחלקה choices of פתיחת משתמש: the six departments by their one source of truth (DepartmentEnum - the
-            // same names the departments layer and the mobile app know), in the order the product listed them. The
-            // options are תקשוב rows (the ICT id block): nothing here touches the shared departments table.
-            $this->seedOptions(BookingTypeEnum::USER_OPEN_BOOKING, 'department', array_map(
-                fn (DepartmentEnum $department): string => $department->displayName(),
-                [
-                    DepartmentEnum::BORDERS_AND_EXPOSURE,
-                    DepartmentEnum::ECONOMY_AND_HQ,
-                    DepartmentEnum::STRIKE_AND_FIRE,
-                    DepartmentEnum::ROBOTICS_AND_MANEUVER,
-                    DepartmentEnum::ADERET,
-                    DepartmentEnum::LID,
-                ],
-            ));
+            // 2026-12-01: the מחלקה of פתיחת משתמש is no longer a static option list - the unit and the department are
+            // LIVE lists from the org tables (form_fields.options_source), so the org screen is their single source.
+
+            // שינוי שם משתמש: the prefix is a choice of two (the testers' note 2, resolved 2026-12-01).
+            $this->seedOptions(BookingTypeEnum::USER_RENAME_BOOKING, 'username_prefix', [
+                'ז"י/אט"ל/החטיבה הטכנולוגית',
+                'מקטנא"ר',
+            ]);
 
             // temporary lists of five, until the product owner sends the real ones
             $this->seedOptions(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name', [

@@ -13,15 +13,6 @@ use App\Support\FieldValueValidator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 
-/**
- * Validates a web-portal booking submission (POST /bookings/{bookingTypeId}).
- *
- * Request shape (multipart/form-data):
- *   values[{form_field_id}] = "text / date / number value"
- *   values[{form_field_id}] = {option_field_id}   // SELECT field
- *   files[]                 = <UploadedFile>       // images or PDF, optional
- *   comment                 = "הערה"               // optional, saved as the booking's first comment
- */
 class StoreBookingRequest extends FormRequest
 {
     public function authorize(): bool
@@ -32,7 +23,6 @@ class StoreBookingRequest extends FormRequest
         return in_array($bookingTypeId, $available, true);
     }
 
-    /** A line break in the comment box becomes a space before the whitelist sees it - pressing Enter never refuses the booking. */
     protected function prepareForValidation(): void
     {
         if ($this->has('comment') && is_string($this->input('comment'))) {
@@ -45,15 +35,12 @@ class StoreBookingRequest extends FormRequest
         return [
             'values'   => ['nullable', 'array'],
             'values.*' => ['nullable'],
-            // a choice field whose chosen option asks for a typed value: field id => that value
             'option_values'   => ['nullable', 'array'],
             'option_values.*' => ['nullable', 'string', 'max:255'],
-            // The תקשוב (ICT) types take no attachments at all - the desk works from the form's fields alone.
             'files'    => BookingTypeEnum::allowsRequesterAttachments((int) $this->route('bookingTypeId'))
                 ? ['nullable', 'array', 'max:10']
                 : ['prohibited'],
             'files.*'  => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf'],
-            // the same rule every booking comment follows (the workflow's and the mobile side's)
             'comment'  => ['nullable', 'string', 'max:' . Workflow::COMMENT_MAX_LENGTH, 'regex:' . Workflow::COMMENT_REGEX],
         ];
     }
@@ -70,13 +57,6 @@ class StoreBookingRequest extends FormRequest
         ];
     }
 
-    /**
-     * After basic validation, verify that:
-     * - No value is sent for a field of the handler section (those are filled during the handling, never on submission).
-     * - Every required root-level requester field for this type/unit has a value.
-     * - SELECT field values are valid option_field_ids for the given field.
-     * - A typed value obeys the field's own rules (form_fields.field_validations) and its type.
-     */
     public function withValidator(\Illuminate\Contracts\Validation\Validator $validator): void
     {
         $validator->after(function (\Illuminate\Contracts\Validation\Validator $v) {
@@ -102,15 +82,14 @@ class StoreBookingRequest extends FormRequest
                 $value = $submitted[$fieldId] ?? null;
                 $isEmpty = $value === null || $value === '' || $value === [];
 
-                // A field that depends on another one (the printer IP on "מדפסת מחוברת") counts only while the condition holds:
                 // otherwise it is neither required nor checked.
                 if (is_array($field->depends_on) && isset($field->depends_on['field'])) {
                     $parent = $rootFields->firstWhere('field_name', $field->depends_on['field']);
                     $parentValue = $parent ? (string) ($submitted[(string) $parent->id] ?? '') : '';
-                    // A select sends the option's id; the condition names the option.
                     $parentLabel = $parentValue !== '' ? (OptionField::query()->whereKey($parentValue)->value('name') ?? $parentValue) : '';
+                    $wanted = (array) ($field->depends_on['values'] ?? []);
 
-                    if (!in_array($parentLabel, (array) ($field->depends_on['values'] ?? []), true)) {
+                    if ($wanted === [] ? $parentValue === '' : !in_array($parentLabel, $wanted, true)) {
                         continue;
                     }
                 }
@@ -140,13 +119,11 @@ class StoreBookingRequest extends FormRequest
                         continue;
                     }
 
-                    // a list with sub-choices: one of them must be chosen (the chosen id is the sub-choice's)
                     if (OptionField::where('option_field_id', $option->id)->where('is_active', true)->exists()) {
                         $v->errors()->add("values.{$fieldId}", 'יש לבחור תת-אפשרות');
                         continue;
                     }
 
-                    // a "type in a value" choice: its value is required, and a number when the choice is a number
                     if (RequesterFormResource::asksForValue($option)) {
                         $text = trim((string) ($typed[$fieldId] ?? ''));
                         if ($text === '') {
@@ -159,11 +136,50 @@ class StoreBookingRequest extends FormRequest
                     continue;
                 }
 
-                // A typed value: the field's own rules (regex, max...) and its type.
+                if ($field->options_source !== null) {
+                    if ($error = $this->optionsSourceError($field, (string) $value, $rootFields, $submitted)) {
+                        $v->errors()->add("values.{$fieldId}", $error);
+                    }
+
+                    continue;
+                }
+
                 foreach (FieldValueValidator::errorsFor($field, $value) as $error) {
                     $v->errors()->add("values.{$fieldId}", $error);
                 }
             }
         });
+    }
+
+    private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string
+    {
+        $bookingTypeId = (int) $this->route('bookingTypeId');
+        $units = RequesterFormResource::wiredUnits($bookingTypeId);
+
+        if ($field->options_source === 'units') {
+            return $units->first(fn (\App\Models\Unit $unit): bool => $unit->displayName() === trim($value)) !== null
+                ? null
+                : 'יש לבחור יחידה מהרשימה';
+        }
+
+        if ($field->options_source === 'unit_departments') {
+            $unitFieldName = is_array($field->depends_on) ? ($field->depends_on['field'] ?? null) : null;
+            $unitField = $unitFieldName !== null
+                ? $rootFields->firstWhere('field_name', $unitFieldName)
+                : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
+            $unitValue = trim((string) ($submitted[(string) ($unitField?->id)] ?? ''));
+            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
+
+            if ($unit === null) {
+                return 'יש לבחור יחידה לפני בחירת המחלקה';
+            }
+
+            return RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [(int) $unit->id])
+                ->where('name', trim($value))->exists()
+                    ? null
+                    : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
+        }
+
+        return null;
     }
 }

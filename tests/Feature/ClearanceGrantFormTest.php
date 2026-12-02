@@ -11,6 +11,7 @@ use App\Models\BookingValue;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -98,16 +99,23 @@ class ClearanceGrantFormTest extends ManagementTestCase
         $fields = $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/form/' . self::TYPE)->assertOk()->json('data');
 
         $this->assertSame([
-            'personal_id', 'personal_number', 'first_name', 'last_name', 'phone', 'department', 'branch', 'rank', 'service_type',
+            'personal_number', 'personal_id', 'first_name', 'last_name', 'phone', 'department', 'branch', 'rank', 'service_type',
             'commander_name', 'commander_phone', 'requested_level', 'preferred_interview_location', 'candidate_role', 'role_characteristics', 'notes',
         ], array_column($fields, 'field_name'), 'the 16 requester fields, by position, and no handler field');
 
         $byName = collect($fields)->keyBy('field_name');
 
-        $this->assertSame('person', $byName['personal_id']['lookup_source']);
-        $this->assertNull($byName['personal_id']['autofill_key']);
-        $this->assertSame('personal_number', $byName['personal_number']['autofill_key']);
+        // 2026-12-01: the lookup key is the personal number; the ID number comes back from the lookup and locks.
+        $this->assertSame('person', $byName['personal_number']['lookup_source']);
+        $this->assertNull($byName['personal_number']['autofill_key']);
+        $this->assertSame('personal_id', $byName['personal_id']['autofill_key']);
         $this->assertSame('rank', $byName['rank']['autofill_key']);
+        // The choice fields Vatican prefills: the service type is a fact and locks; the requested level is only a
+        // starting choice (the request may ask for a HIGHER level), so it stays the requester's.
+        $this->assertSame('service_type', $byName['service_type']['autofill_key']);
+        $this->assertTrue((bool) $byName['service_type']['autofill_locked']);
+        $this->assertSame('requested_level', $byName['requested_level']['autofill_key']);
+        $this->assertFalse((bool) $byName['requested_level']['autofill_locked']);
         $this->assertSame('requester', $byName['notes']['section']);
         $this->assertSame(4, $byName['notes']['col_span']);
         $this->assertSame(2, $byName['candidate_role']['col_span']);
@@ -213,38 +221,108 @@ class ClearanceGrantFormTest extends ManagementTestCase
 
     public function test_the_person_lookup_fills_the_candidates_details_and_the_server_does_not_trust_the_client_for_them(): void
     {
-        // Someone the system knows (the mobile import and the logins fill the users table).
+        // Someone the system knows (the mobile import and the logins fill the users table; Vatican is not configured
+        // in tests, so the users table answers). The lookup is keyed by the PERSONAL NUMBER.
         User::factory()->create(['personal_id' => '300000777', 'personal_number' => '7777777', 'full_name' => 'משה אהרון כהן', 'unit_id' => UnitEnum::H->value]);
 
         $lookup = $this->as(self::SECURITY_OFFICER)
-            ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_id=300000777')
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=7777777')
             ->assertOk()
             ->json('data');
 
         $this->assertTrue($lookup['found']);
-        $this->assertSame(['personal_number' => '7777777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null], $lookup['person']);
-        $this->assertDatabaseHas('audit_log', ['action' => 'person.lookup', 'entity_id' => '300000777', 'booking_type_id' => self::TYPE]);
+        $this->assertSame(['personal_id' => '300000777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null, 'service_type' => null, 'unit' => null, 'department' => null, 'branch' => null, 'section' => null, 'requested_level' => null], $lookup['person']);
+        $this->assertDatabaseHas('audit_log', ['action' => 'person.lookup', 'entity_id' => '7777777', 'booking_type_id' => self::TYPE]);
 
-        $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_id=300000001')
+        $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=3000001')
             ->assertOk()->assertJsonPath('data.found', false);
-        $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_id=12345')->assertUnprocessable();
-        $this->as(self::PLAIN_USER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_id=300000777')->assertForbidden();
-        $this->as(self::PLAIN_USER)->getJson('/api/requester/person-lookup?booking_type_id=22&personal_id=300000777')->assertForbidden();
+        $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=1234')->assertUnprocessable();
+        $this->as(self::PLAIN_USER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=7777777')->assertForbidden();
+        $this->as(self::PLAIN_USER)->getJson('/api/requester/person-lookup?booking_type_id=22&personal_number=7777777')->assertForbidden();
 
         // On submission the looked-up details win over what the client typed; a person who is not found keeps the typed ones.
         $fields = $this->fields();
-        $found = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues(['personal_id' => '300000777', 'first_name' => 'אחר', 'last_name' => 'לגמרי', 'personal_number' => '1111111', 'rank' => 'רס"ן'])])
+        $found = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues(['personal_number' => '7777777', 'first_name' => 'אחר', 'last_name' => 'לגמרי', 'personal_id' => '111111118', 'rank' => 'רס"ן'])])
             ->assertCreated()->json('data.uuid');
         $stored = fn (string $uuid, string $name) => BookingValue::where('booking_id', Booking::where('uuid', $uuid)->value('id'))->where('form_field_id', $fields[$name]->id)->value('value');
 
         $this->assertSame('משה אהרון', $stored($found, 'first_name'));
         $this->assertSame('כהן', $stored($found, 'last_name'));
-        $this->assertSame('7777777', $stored($found, 'personal_number'));
+        $this->assertSame('300000777', $stored($found, 'personal_id'));
         $this->assertSame('רס"ן', $stored($found, 'rank'), 'no source holds the rank: the typed one stays');
 
-        $notFound = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues(['personal_id' => '300000199', 'first_name' => 'דנה'])])
+        $notFound = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues(['personal_number' => '7654329', 'first_name' => 'דנה'])])
             ->assertCreated()->json('data.uuid');
         $this->assertSame('דנה', $stored($notFound, 'first_name'));
+    }
+
+    public function test_vatican_prefills_the_choice_fields_and_the_store_trusts_only_the_registry(): void
+    {
+        config(['services.vatican.url' => 'http://vatican.test', 'services.vatican.token' => 'vatican-secret']);
+
+        Http::fake([
+            'vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
+            // The rank, population and the org placement arrive as OBJECTS - their display name sits in "name".
+            // classification is not asked for (the token lacks its scope), so רמת סיווג stays the requester's choice.
+            'vatican.test/api/users/7777801*' => Http::response([[
+                'personal_id' => '300000801',
+                'first_name' => 'יונתן',
+                'surname' => 'לוי',
+                'phone_number' => '0501112233',
+                'rank' => ['id' => 7, 'name' => 'סרן'],
+                'population' => ['id' => 2, 'name' => 'קבע'],
+                'division' => ['id' => 5, 'name' => 'מחלקת מבצעים'],
+                'branch' => ['id' => 3, 'name' => 'ענף א'],
+            ]]),
+            // A population the form's list does not offer: the choice stays the requester's.
+            'vatican.test/api/users/7777802*' => Http::response([[
+                'personal_id' => '300000802',
+                'first_name' => 'דוד',
+                'surname' => 'כהן',
+                'population' => ['id' => 9, 'name' => 'אוכלוסייה שאינה ברשימה'],
+            ]]),
+        ]);
+
+        // The lookup serves the choice values by display NAME.
+        $lookup = $this->as(self::SECURITY_OFFICER)
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=7777801')
+            ->assertOk()->json('data');
+        $this->assertSame('קבע', $lookup['person']['service_type']);
+        // רמת סיווג is never prefilled: the token cannot read classification, so the requester picks the level.
+        $this->assertNull($lookup['person']['requested_level']);
+        $this->assertSame('סרן', $lookup['person']['rank']);
+        $this->assertSame('300000801', $lookup['person']['personal_id']);
+        // The phone and the org placement come through too (division -> department).
+        $this->assertSame('0501112233', $lookup['person']['phone']);
+        $this->assertSame('מחלקת מבצעים', $lookup['person']['department']);
+        $this->assertSame('ענף א', $lookup['person']['branch']);
+
+        $fields = $this->fields();
+        $stored = fn (string $uuid, string $name) => BookingValue::where('booking_id', Booking::where('uuid', $uuid)->value('id'))->where('form_field_id', $fields[$name]->id)->value('value');
+        // A choice field keeps its option on option_field_id, not in value.
+        $storedOption = fn (string $uuid, string $name) => (int) BookingValue::where('booking_id', Booking::where('uuid', $uuid)->value('id'))->where('form_field_id', $fields[$name]->id)->value('option_field_id');
+
+        // On submission the LOCKED service type follows the registry (the tampered חובה becomes קבע) and so does the
+        // rank; the requested level is the requester's own choice (autofill_locked = false) and stays as sent.
+        $found = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues([
+            'personal_number' => '7777801',
+            'service_type' => $this->optionId('service_type', 'mandatory'),
+            'requested_level' => $this->optionId('requested_level', 'top_secret'),
+            'rank' => 'טוראי',
+        ])])->assertCreated()->json('data.uuid');
+
+        $this->assertSame($this->optionId('service_type', 'career'), $storedOption($found, 'service_type'));
+        $this->assertSame($this->optionId('requested_level', 'top_secret'), $storedOption($found, 'requested_level'));
+        $this->assertSame('סרן', $stored($found, 'rank'));
+        $this->assertSame('300000801', $stored($found, 'personal_id'));
+
+        // A value the list does not offer never lands: what the requester chose stays.
+        $second = $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues([
+            'personal_number' => '7777802',
+            'service_type' => $this->optionId('service_type', 'reserve'),
+        ])])->assertCreated()->json('data.uuid');
+
+        $this->assertSame($this->optionId('service_type', 'reserve'), $storedOption($second, 'service_type'));
     }
 
     /** The option editor: a field whose choices all carry codes (the clearance levels) compares codes, so a new choice needs one; codes travel through the request. */
