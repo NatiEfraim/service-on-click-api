@@ -123,9 +123,48 @@ class ClearanceGrantFormTest extends ManagementTestCase
         $this->assertIsArray($byName['personal_id']['validations'], 'validations is an object, not a JSON string');
         $this->assertSame('תעודת זהות חייבת להכיל 9 ספרות בדיוק', $byName['personal_id']['validations']['regex:/^\d{9}$/']);
         $this->assertSame(['restricted', 'secret', 'top_secret'], array_column($byName['requested_level']['options'], 'code'));
+        // 2026-12-02: סוג שירות mirrors Vatican's population list (GET /api/populations) EXACTLY by name, so a person-lookup
+        // (service_type = the population name) matches an option by name and locks the select.
+        $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], array_column($byName['service_type']['options'], 'name'));
+        $this->assertSame(['mandatory', 'career', 'civilian', 'reserve', 'advisor', 'exempt'], array_column($byName['service_type']['options'], 'code'));
 
         // The handler section exists on the type but is not the requester's to see or fill.
         $this->assertSame(3, FormField::query()->where('booking_type_id', self::TYPE)->section(FormSectionEnum::HANDLER)->count());
+    }
+
+    /** Re-seeding an older database (service_type still labelled אע"צ, and a stray extra) onto the Vatican-mirrored list. */
+    public function test_reseeding_mirrors_vatican_populations_and_retires_the_old_service_type_placeholders(): void
+    {
+        $fieldId = $this->fields()['service_type']->id;
+
+        $makeStale = function (string $name) use ($fieldId): OptionField {
+            $option = new OptionField(['form_field_id' => $fieldId, 'name' => $name, 'code' => 'civilian']);
+            $option->id = OptionField::nextSeededIdFor(\App\Enums\SystemDomainEnum::INFOSEC);
+            $option->field_type_id = \App\Enums\FieldTypeEnum::TEXT->getFieldTypeId();
+            $option->is_active = true;
+            $option->save();
+
+            return $option;
+        };
+
+        $used = $makeStale('אע"צ');          // a request already chose it
+        $unused = $makeStale('ישן ללא שימוש'); // nobody ever did
+        $booking = Booking::create([
+            'serial_number' => 800009001, 'unit_id' => UnitEnum::H->value, 'booking_type_id' => self::TYPE,
+            'user_id' => User::where('personal_number', self::SECURITY_OFFICER)->value('id'),
+            'status_id' => 101, 'status_source' => 'web', 'status_changed_at' => now(), 'version' => 1, 'is_status_exported' => true,
+        ]);
+        BookingValue::create(['booking_id' => $booking->id, 'form_field_id' => $fieldId, 'option_field_id' => $used->id, 'value' => null]);
+
+        $this->seed(\Database\Seeders\ProdSeeders\InfosecOptionFieldSeeder::class);
+
+        // The used placeholder is ARCHIVED (old requests still read it); the unused one is deleted outright.
+        $this->assertFalse((bool) $used->fresh()->is_active, 'a referenced placeholder is archived, not deleted');
+        $this->assertNull($unused->fresh(), 'an unreferenced placeholder is deleted');
+
+        // The active list now mirrors Vatican's populations exactly, by name - so a lookup matches and locks.
+        $active = OptionField::query()->where('form_field_id', $fieldId)->where('is_active', true)->whereNull('option_field_id')->orderBy('id')->pluck('name')->all();
+        $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], $active);
     }
 
     public function test_only_the_security_officer_and_the_super_admin_submit_the_clearance_grant(): void

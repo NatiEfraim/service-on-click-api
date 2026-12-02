@@ -79,8 +79,8 @@ class InfosecFormFieldSeeder extends Seeder
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch');
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
-        // 2026-12-01: Vatican's population (קבע/חובה/מילואים/אע"צ) prefills and locks the choice; a person it holds
-        // none for - or a value the list does not offer - leaves the choice to the requester.
+        // 2026-12-02: Vatican's population (חובה/קבע/אזרח/מילואים/יועץ/פטור - mirrored by name in InfosecOptionFieldSeeder)
+        // prefills and locks the choice; a person it holds none for - or a value the list does not offer - leaves the choice to the requester.
         $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג שירות'], position: 90, autofillKey: 'service_type');
         $this->create($id, 'commander_name', 'שם מפקד', FieldTypeEnum::TEXT, true, $text('יש להזין שם מפקד'), position: 100);
         $this->create($id, 'commander_phone', 'נייד מפקד', FieldTypeEnum::TEL, true, [
