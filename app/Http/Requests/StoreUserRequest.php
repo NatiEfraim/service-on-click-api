@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -22,7 +23,9 @@ class StoreUserRequest extends FormRequest
         $this->merge([
             'personal_number' => trim((string) $this->input('personal_number')),
             'full_name' => trim((string) $this->input('full_name')),
-            'phone' => trim((string) $this->input('phone')) ?: null,
+            // Vatican hands the phone over as 054-3524993 as often as 0543524993: the hyphen is dropped before the
+            // rule looks at it, so the row is stored as plain digits either way.
+            'phone' => PhoneNumber::clean($this->input('phone')),
         ]);
     }
 
@@ -31,7 +34,7 @@ class StoreUserRequest extends FormRequest
         return [
             'personal_number' => ['required', 'regex:/^\d{7,8}$/', 'unique:users,personal_number'],
             'full_name' => ['required', 'max:30', "regex:/^[א-ת'\-\s]+$/u"],
-            'phone' => ['nullable', 'regex:/^05\d{8}$/'],
+            'phone' => ['nullable', PhoneNumber::RULE],
             'unit_id' => ['required', 'integer', 'exists:units,id'],
             // Optional: an active department of the person's unit.
             'department_id' => [
@@ -51,7 +54,7 @@ class StoreUserRequest extends FormRequest
             'full_name.required' => 'שם מלא הוא שדה חובה ואינו יכול לעלות על 30 תווים',
             'full_name.max' => 'שם מלא הוא שדה חובה ואינו יכול לעלות על 30 תווים',
             'full_name.regex' => 'שם מלא יכול להכיל אותיות בעברית בלבד',
-            'phone.regex' => 'מספר טלפון אינו תקין - יש להזין 10 ספרות המתחילות ב-05',
+            'phone.regex' => 'מספר טלפון אינו תקין (נייד 05, קו 02/03/04/08/09 או 07)',
             'unit_id.required' => 'יש לבחור יחידה',
             'unit_id.integer' => 'יש לבחור יחידה',
             'unit_id.exists' => 'היחידה שנבחרה אינה קיימת',

@@ -91,15 +91,8 @@ class BookingSuperAdminManagementController extends Controller
 
     public function uploadInfosecGuidelines(\App\Http\Requests\UploadInfosecGuidelinesRequest $request): JsonResponse
     {
-        $user = Auth::user();
-        $mayUpload = $user !== null && (
-            $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())
-            || $user->hasRole(RoleEnum::ADMIN_ICT->toSpatieRoleName())
-            || $user->hasRole(RoleEnum::INFOSEC_OFFICER->toSpatieRoleName())
-        );
-
-        if (!$mayUpload) {
-            return response()->json(['message' => 'העלאת ההנחיות שמורה למפקדי ביטחון המידע והתקשוב'], Response::HTTP_FORBIDDEN);
+        if (!BookingSuperAdminManagementService::mayEditGuidelines(Auth::user())) {
+            return response()->json(['message' => 'העלאת ההנחיות שמורה למנהלי המערכת ולמפקדי ביטחון המידע והתקשוב'], Response::HTTP_FORBIDDEN);
         }
 
         $result = $this->bookingSuperAdminManagementService->uploadInfosecGuidelines($request->file('file'));

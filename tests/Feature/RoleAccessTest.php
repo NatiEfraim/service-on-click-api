@@ -296,7 +296,8 @@ class RoleAccessTest extends ManagementTestCase
         // VIEWING (2026-11-25, the frontend's request) - own unit only; the write endpoints stay admin-tier (middleware).
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/' . $this->infosecTypeIds()[0])->assertOk();
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/2/' . $this->infosecTypeIds()[0])->assertForbidden();
-        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings-super-admin-management/form-fields/1/' . $this->infosecTypeIds()[0], [])->assertForbidden();
+        // 2026-12-02: the form structure is frozen - the "add a field" endpoint is gone for every role.
+        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings-super-admin-management/form-fields/1/' . $this->infosecTypeIds()[0], [])->assertNotFound();
         $this->as(self::INFOSEC_OFFICER)->putJson('/api/bookings-admin-management/targets', ['booking_type_id' => $this->infosecTypeIds()[0], 'target_hours' => 24])->assertForbidden();
         // A desk representative is a handler, not a commander: the ICT settings stay closed to them.
         $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/settings/1/' . $this->ictTypeIds()[0])->assertForbidden();

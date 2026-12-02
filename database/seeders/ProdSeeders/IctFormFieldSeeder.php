@@ -7,6 +7,7 @@ use App\Enums\FieldTypeEnum;
 use App\Enums\SystemDomainEnum;
 use App\Enums\UnitEnum;
 use App\Models\FormField;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -22,7 +23,7 @@ class IctFormFieldSeeder extends Seeder
 {
     private const NETWORK_LABEL = 'רשת';
 
-    private const PHONE_REGEX = 'regex:/^(?:(?:0[23489]\d{7})|(?:05[0123458]\d{7})|(?:051\d{7}))$/';
+    private const PHONE_REGEX = PhoneNumber::RULE;
 
     public function run(): void
     {

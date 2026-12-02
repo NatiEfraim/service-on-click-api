@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\HttpStatusCodeEnum;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -45,7 +46,9 @@ class VaticanService
             'first_name' => $firstName,
             'surname' => $surname,
             'rank' => $this->nameOf($row['rank'] ?? null),
-            'phone' => $this->text($row['phone_number'] ?? ($row['phoneNumber'] ?? null)),
+            // Vatican spells it 053-2157802 or 0532157802; the form gets the plain digits, and nothing at all
+            // when the registry holds something that cannot be an Israeli number.
+            'phone' => PhoneNumber::normalize($row['phone_number'] ?? ($row['phoneNumber'] ?? null)),
             // object like the rank, taken by its name.
             'population' => $this->nameOf($row['population'] ?? null),
             'unit' => $this->nameOf($row['unit'] ?? null),

@@ -10,6 +10,7 @@ use App\Enums\SystemDomainEnum;
 use App\Enums\UnitEnum;
 use App\Models\FormField;
 use App\Models\OptionField;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -25,7 +26,6 @@ use Illuminate\Support\Facades\Log;
  */
 class InfosecFormFieldSeeder extends Seeder
 {
-    private const MOBILE_PHONE = 'regex:/^05[0123458]\d{7}$/';
 
     public function run(): void
     {
@@ -73,7 +73,7 @@ class InfosecFormFieldSeeder extends Seeder
         // מותיקן, ניתן לעריכה - Vatican's phone prefills but stays the requester's to correct.
         $this->create($id, 'phone', 'מספר טלפון', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק מספר טלפון',
-            self::MOBILE_PHONE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
+            PhoneNumber::RULE => 'מספר טלפון לא תקין (נייד 05 או קו 02/03/04/08/09)',
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
         // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
@@ -85,7 +85,7 @@ class InfosecFormFieldSeeder extends Seeder
         $this->create($id, 'commander_name', 'שם מפקד', FieldTypeEnum::TEXT, true, $text('יש להזין שם מפקד'), position: 100);
         $this->create($id, 'commander_phone', 'נייד מפקד', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק נייד מפקד',
-            self::MOBILE_PHONE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
+            PhoneNumber::MOBILE_RULE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
         ], position: 110);
         // Vatican's current classification is OFFERED as the starting choice but never locked: the whole point of
         // the request may be a higher level (העלאת רמת סיווג), so the requester may change it.

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Config\FormFieldRules;
 use App\Domain\Config\OptionChangeSet;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FormFieldEnum;
@@ -1444,6 +1445,17 @@ class BookingSuperAdminManagementService
             }
 
             $before = (string) $field->field_display_name;
+
+            if ($displayName === $before) {
+                return ['form_field_id' => (int) $field->id, 'field_display_name' => $displayName];
+            }
+
+            $error = FormFieldRules::validateLabel($displayName, $this->labelSiblings($field), (int) $field->id);
+
+            if ($error !== null) {
+                throw new DomainError($error, 422);
+            }
+
             $field->update(['field_display_name' => $displayName]);
 
             app(AuditService::class)->record([
@@ -1456,12 +1468,49 @@ class BookingSuperAdminManagementService
                 'after' => ['field_display_name' => $displayName],
             ], Auth::user());
 
+            // The mobile app knows the field by its name and must hear the new label.
+            $this->queueConfigChange('form_field', 'update', [
+                'unit_id' => (int) $field->unit_id,
+                'booking_type_id' => (int) $field->booking_type_id,
+                'field_key' => $field->field_name,
+                'data' => ['field_display_name' => $displayName],
+            ]);
+
             return ['form_field_id' => (int) $field->id, 'field_display_name' => $displayName];
+        } catch (DomainError $e) {
+            throw $e;
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
+    }
+
+    /**
+     * The active fields of the same form, for the duplicate-name check.
+     *
+     * @return array<int, array{id: int, field_display_name: string}>
+     */
+    private function labelSiblings(FormField $field): array
+    {
+        return FormField::query()
+            ->where('unit_id', $field->unit_id)
+            ->where('booking_type_id', $field->booking_type_id)
+            ->where('is_active', true)
+            ->get(['id', 'field_display_name'])
+            ->map(fn (FormField $row): array => ['id' => (int) $row->id, 'field_display_name' => (string) $row->field_display_name])
+            ->all();
+    }
+
+    /** Who may replace the הנחיות PDF the requester opens. */
+    public static function mayEditGuidelines(?User $user): bool
+    {
+        return $user !== null && (
+            $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::ADMIN->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::ADMIN_ICT->toSpatieRoleName())
+            || $user->hasRole(RoleEnum::INFOSEC_OFFICER->toSpatieRoleName())
+        );
     }
 
     public const INFOSEC_GUIDELINES_KEY = 'infosec-guidelines/guidelines.pdf';

@@ -208,8 +208,9 @@ class SelectOptionsManagementTest extends ManagementTestCase
 
         $pdf = UploadedFile::fake()->createWithContent('הנחיות אמיתיות.pdf', "%PDF-1.7\nREAL REGULATIONS BODY\n%%EOF");
 
-        // The camp admin may not; the two domain commanders may - and from that moment every requester reads the upload.
-        $this->as(self::ADMIN)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertForbidden();
+        // 2026-12-02: the camp admin updates the guidelines too, beside the two domain commanders - and from that
+        // moment every requester reads the upload.
+        $this->as(self::ADMIN)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertOk();
         $this->as(self::INFOSEC_OFFICER)->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertOk();
         $this->as('1000033')->post(self::ADMIN_BASE . '/infosec-guidelines', ['file' => $pdf], ['Accept' => 'application/json'])->assertOk();
 

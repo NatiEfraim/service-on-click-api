@@ -143,35 +143,46 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'user.create', 'entity_id' => '3000009']);
     }
 
-    //----------------------------- Editable fields ---------------------------//
-
-    public function test_the_super_admin_decides_which_date_and_time_fields_an_approver_may_correct(): void
+    /** Vatican fills the new-user dialog with 054-3524993 as often as 0543524993: both are saved as plain digits. */
+    public function test_a_new_user_takes_the_phone_in_the_spelling_vatican_returns_it(): void
     {
-        // Field 2 is the start date of a car booking; it is editable as seeded.
-        $field = FormField::findOrFail(2);
-        $this->assertTrue($field->editable);
+        $accepted = [
+            '3000020' => ['054-3524993', '0543524993'],
+            '3000021' => ['0543524993', '0543524993'],
+            '3000022' => ['03-7368839', '037368839'],
+            '3000023' => ['037368839', '037368839'],
+            '3000024' => ['+972-54-3524993', '0543524993'],
+        ];
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => $field->version])
-            ->assertOk()->assertJsonPath('data.editable', false)->assertJsonPath('data.version', $field->version + 1);
+        foreach ($accepted as $personalNumber => [$sent, $stored]) {
+            $this->as(self::ADMIN)->postJson('/api/users', [
+                'personal_number' => (string) $personalNumber, 'full_name' => 'משתמש חדש', 'phone' => $sent,
+            ])->assertCreated();
 
-        $this->assertFalse(FormField::findOrFail(2)->editable);
-        $this->assertDatabaseHas('audit_log', ['action' => 'config.form_field.editable']);
+            $this->assertSame($stored, User::where('personal_number', (string) $personalNumber)->value('phone'), "sent {$sent}");
+        }
 
-        // The version the screen saw is stale now.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => true, 'version' => $field->version])->assertStatus(409);
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => true, 'version' => $field->version + 1])->assertOk();
+        // A number that cannot be an Israeli one is still refused, with the field's message.
+        $this->as(self::ADMIN)->postJson('/api/users', [
+            'personal_number' => '3000025', 'full_name' => 'משתמש פסול', 'phone' => '(754) 825-1913',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['phone']);
     }
 
-    public function test_only_a_date_or_a_time_can_be_made_editable_and_only_by_the_super_admin(): void
+    //----------------------------- Editable fields ---------------------------//
+
+    /**
+     * 2026-12-02: the editable flag is seeded, never toggled through the API - the form structure is frozen
+     * (see FormStructureTest). What the flag still does for an approver is covered by the booking-value tests.
+     */
+    public function test_the_editable_flag_is_not_changed_through_the_api(): void
     {
-        // Field 1 of the car booking is a text field.
-        $text = FormField::query()->where('booking_type_id', 1)->whereNotIn('field_type_id', [3, 4])->firstOrFail();
+        $field = FormField::findOrFail(2);
+        $this->assertTrue($field->editable, 'the start date of a car booking is editable as seeded');
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/form-fields/{$text->id}/editable", ['editable' => true, 'version' => $text->version])
-            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => $field->version])
+            ->assertNotFound();
 
-        $this->as(self::ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => 1])->assertForbidden();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/99999/editable', ['editable' => false, 'version' => 1])->assertNotFound();
+        $this->assertTrue(FormField::findOrFail(2)->editable, 'and stays as seeded');
     }
 
     //----------------------------- Audit endpoints ---------------------------//

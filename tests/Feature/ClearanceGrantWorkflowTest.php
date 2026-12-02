@@ -464,8 +464,10 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
             }
         }
 
-        // The config channel: a field added to the clearance form queues nothing.
-        $this->as(self::SUPER_ADMIN)->postJson('/api/bookings-super-admin-management/form-fields/1/14', ['field_display_name' => 'שדה נוסף', 'field_type_id' => 2, 'is_required' => false])->assertCreated();
+        // The config channel: renaming a field of the clearance form queues nothing - a web-only type never reaches the app.
+        $this->as(self::SUPER_ADMIN)
+            ->putJson('/api/bookings-super-admin-management/update-field-label/' . $this->field(ClearanceGrantFields::RANK)->id, ['field_display_name' => 'דרגה נוכחית'])
+            ->assertOk();
         $this->assertSame(0, SyncFile::where('kind', SyncFile::KIND_SYSTEM_CONFIG)->count());
 
         // The sync-status screen does not list it.
