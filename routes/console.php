@@ -83,20 +83,20 @@ Schedule::command(AdvanceWorkflowCommand::class)
 //     ->withoutOverlapping(15);
 
 
-Schedule::command(ImportBookingJsonBucketCommand::class)
-    ->everyTenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(10);
+// Schedule::command(ImportBookingJsonBucketCommand::class)
+//     ->everyTenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(10);
 
-Schedule::command(ImportFileBucketCommand::class)
-    ->everyFifteenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ImportFileBucketCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
-Schedule::command(ImportApplicationLogJsonBucketCommand::class)
-    ->everyFifteenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ImportApplicationLogJsonBucketCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
