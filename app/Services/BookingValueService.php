@@ -350,6 +350,11 @@ class BookingValueService
 
     private function queueForMobileApp(Booking $booking, array $edits, ?string $personalId, string $correlationId): void
     {
+        // An ICT or ביטחון מידע booking is not in the mobile app - its edits stay here.
+        if (!BookingTypeEnum::isMobileSyncedId((int) $booking->booking_type_id)) {
+            return;
+        }
+
         $changedAt = now();
 
         $json = json_encode([

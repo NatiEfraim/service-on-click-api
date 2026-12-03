@@ -8,8 +8,8 @@ use App\Enums\DepartmentEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
-use App\Models\BookingType;
 use App\Models\User;
+use App\Support\PhoneNumber;
 use App\Traits\GuardsDigitalHatchRuns;
 use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
@@ -133,17 +133,21 @@ class UsersExportService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
+    /**
+     * One row per person whose access changed (is_exported_role = 0), carrying everything they have now on the booking
+     * types of the mobile app - the app cleans the person's roles and permissions and gives them again from this row.
+     * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged; they stay
+     * waiting and go out on the first run after the field is filled. department_id may be null.
+     */
     public function payload(array &$waiting = []): array
     {
         $superAdmin = RoleEnum::SUPER_ADMIN->toSpatieRoleName();
-        $webOnlyTypeIds = BookingTypeEnum::webOnlyIds();
-        $bookingTypeIds = BookingType::query()->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)
-            ->reject(fn (int $id): bool => in_array($id, $webOnlyTypeIds, true))->values()->all();
+        // Only the booking types of the mobile app (מפקדת מחנה) - ICT and ביטחון מידע permissions never go out.
+        $bookingTypeIds = BookingTypeEnum::mobileSyncedIds();
 
         $users = User::query()
             ->where('is_deleted', false)
             ->where('is_exported_role', false)
-            ->whereNotNull('personal_id')
             ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin)))
             ->with(['permissions:id,name', 'roles:id,name'])
             ->get();
@@ -153,12 +157,6 @@ class UsersExportService
         $unknownDepartments = [];
 
         foreach ($users as $user) {
-            $personalId = UserService::normalizePersonalId($user->personal_id);
-
-            if ($personalId === null) {
-                continue;
-            }
-
             $idsByRole = [];
 
             foreach ($user->permissions as $permission) {
@@ -170,7 +168,7 @@ class UsersExportService
 
                 $role = $parsed['permission']->toRoleEnum();
 
-                if ($role->isWebOnly() || in_array($parsed['booking_type_id'], $webOnlyTypeIds, true)) {
+                if ($role->isWebOnly() || !in_array($parsed['booking_type_id'], $bookingTypeIds, true)) {
                     continue;
                 }
 
@@ -181,13 +179,10 @@ class UsersExportService
                 $idsByRole[RoleEnum::SUPER_ADMIN->value] = $bookingTypeIds;
             }
 
-            if ($idsByRole === []) {
-                continue;
-            }
-
             ksort($idsByRole);
 
             $bookingTypeRoles = [];
+
             foreach ($idsByRole as $roleId => $ids) {
                 $ids = array_values(array_unique($ids));
                 sort($ids);
@@ -195,7 +190,45 @@ class UsersExportService
                 $bookingTypeRoles[] = ['role_id' => $roleId, 'booking_type_ids' => $ids];
             }
 
-            $phone = trim((string) $user->phone);
+            // Nothing on the booking types of the mobile app (only ICT / ביטחון מידע roles): there is no row to send.
+            if ($bookingTypeRoles === []) {
+                continue;
+            }
+
+            $personalId = UserService::normalizePersonalId($user->personal_id);
+            $phone = PhoneNumber::clean($user->phone);
+            $createdAt = $user->created_at?->getTimestamp();
+            $updatedAt = $user->updated_at?->getTimestamp();
+
+            $missing = [];
+
+            if ($personalId === null) {
+                $missing[] = 'personal_id';
+            }
+
+            if ($phone === null || preg_match('/^05\d{8}$/', $phone) !== 1) {
+                $missing[] = 'phone';
+            }
+
+            if ($user->unit_id === null) {
+                $missing[] = 'unit_id';
+            }
+
+            if ($createdAt === null) {
+                $missing[] = 'created_at';
+            }
+
+            if ($updatedAt === null) {
+                $missing[] = 'updated_at';
+            }
+
+            // Not marked as sent: they stay waiting and go out on the first run after the field is filled.
+            if ($missing !== []) {
+                Log::warning("UsersExportService: personalNumber {$user->personal_number} has not been exported since he has no " . implode(', ', $missing) . '.');
+
+                continue;
+            }
+
             $departmentId = $user->department_id === null ? null : DepartmentEnum::tryFrom((int) $user->department_id)?->value;
 
             if ($departmentId === null && $user->department_id !== null) {
@@ -204,12 +237,12 @@ class UsersExportService
 
             $rows[] = [
                 'personal_id' => $personalId,
-                'phone' => $phone === '' ? null : $phone,
-                'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
+                'phone' => $phone,
+                'unit_id' => (int) $user->unit_id,
                 'booking_type_roles' => $bookingTypeRoles,
                 'department_id' => $departmentId,
-                'created_at' => (string) ($user->created_at?->getTimestamp() ?? 0),
-                'updated_at' => (string) ($user->updated_at?->getTimestamp() ?? 0),
+                'created_at' => (string) $createdAt,
+                'updated_at' => (string) $updatedAt,
             ];
             $waiting[$user->id] = $user->getRawOriginal('updated_at');
         }

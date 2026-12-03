@@ -493,6 +493,22 @@ enum BookingTypeEnum
         ];
     }
 
+    /**
+     * The ids of the booking types the mobile app has (the מפקדת מחנה ones). Only they travel to the app: their
+     * booking statuses, the user permissions on them and their system references. ICT and ביטחון מידע never leave the web.
+     *
+     * @return array<int, int>
+     */
+    public static function mobileSyncedIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::campCommandCases())));
+    }
+
+    public static function isMobileSyncedId(?int $bookingTypeId): bool
+    {
+        return $bookingTypeId !== null && in_array($bookingTypeId, self::mobileSyncedIds(), true);
+    }
+
     public static function infosecCases(): array
     {
         return [

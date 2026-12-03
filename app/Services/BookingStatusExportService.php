@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Domain\Sync\ExportFileNames;
 use App\Domain\Sync\PayloadGuard;
 use App\Domain\Workflow\Workflow;
+use App\Enums\BookingTypeEnum;
 use App\Exceptions\DomainError;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
@@ -272,6 +273,8 @@ class BookingStatusExportService
     {
         return Booking::query()
             ->whereNotNull('serial_number')
+            // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out.
+            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->where('status_source', 'internal')
             ->where(fn ($query) => $query->whereNull('ext_status_id')->orWhereColumn('ext_status_id', '!=', 'status_id'))
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))

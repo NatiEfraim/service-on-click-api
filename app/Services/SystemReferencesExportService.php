@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Models\SystemReference;
@@ -130,6 +131,8 @@ class SystemReferencesExportService
     {
         $records = SystemReference::query()
             ->where('is_exported', false)
+            // Only the booking types of the mobile app - ICT and ביטחון מידע references stay here.
+            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->get(['id', 'booking_type_id', 'unit_id', 'name', 'value', 'updated_at']);
 
         if ($records->isEmpty()) {
