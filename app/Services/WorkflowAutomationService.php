@@ -122,14 +122,14 @@ class WorkflowAutomationService
 
                 foreach ($bookings as $booking) {
                     $checked++;
-                    ['personal_id' => $personalId, 'requested_code' => $requestedCode] = $this->candidate($booking);
+                    ['personal_number' => $personalNumber, 'requested_code' => $requestedCode] = $this->candidate($booking);
 
-                    if ($personalId === null || $requestedCode === null) {
+                    if ($personalNumber === null || $requestedCode === null) {
                         continue;
                     }
 
                     try {
-                        $granted = $this->registry->levelCodeFor($personalId);
+                        $granted = $this->registry->levelCodeFor($personalNumber);
                     } catch (\Throwable $e) {
                         Log::warning('WorkflowAutomationService: the clearance registry could not be reached: ' . $e->getMessage());
 
@@ -150,12 +150,18 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
+    /**
+     * The candidate the registry is asked about. Keyed by the PERSONAL NUMBER (מ.א) - that is what the registry is
+     * indexed by, not the ID number.
+     *
+     * @return array{personal_number: ?string, requested_code: ?string}
+     */
     private function candidate(Booking $booking): array
     {
         $fields = FormField::query()
             ->where('booking_type_id', $booking->booking_type_id)
             ->where('unit_id', $booking->unit_id)
-            ->whereIn('field_name', [ClearanceGrantFields::PERSONAL_ID, ClearanceGrantFields::REQUESTED_LEVEL])
+            ->whereIn('field_name', [ClearanceGrantFields::PERSONAL_NUMBER, ClearanceGrantFields::REQUESTED_LEVEL])
             ->get()
             ->keyBy('field_name');
 
@@ -165,20 +171,20 @@ class WorkflowAutomationService
             ->get()
             ->keyBy('form_field_id');
 
-        $personalId = null;
+        $personalNumber = null;
         $requestedCode = null;
 
-        if (($field = $fields->get(ClearanceGrantFields::PERSONAL_ID)) !== null && ($row = $rows->get($field->id)) !== null) {
+        if (($field = $fields->get(ClearanceGrantFields::PERSONAL_NUMBER)) !== null && ($row = $rows->get($field->id)) !== null) {
             $value = $row->value;
             $value = is_array($value) && array_is_list($value) && count($value) === 1 ? $value[0] : $value;
-            $personalId = is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
+            $personalNumber = is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
         }
 
         if (($field = $fields->get(ClearanceGrantFields::REQUESTED_LEVEL)) !== null && ($row = $rows->get($field->id)) !== null && $row->option_field_id !== null) {
             $requestedCode = OptionField::query()->whereKey($row->option_field_id)->value('code');
         }
 
-        return ['personal_id' => $personalId, 'requested_code' => $requestedCode === null ? null : (string) $requestedCode];
+        return ['personal_number' => $personalNumber, 'requested_code' => $requestedCode === null ? null : (string) $requestedCode];
     }
 
     private function move(int $bookingId, Transition $transition, callable $stillApplies, string $reason): bool

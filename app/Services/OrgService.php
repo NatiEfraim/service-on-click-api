@@ -21,6 +21,7 @@ class OrgService
     public function __construct(
         private readonly AuditService $audit,
         private readonly ConfigOutboxService $configOutbox,
+        private readonly FormProvisioningService $formProvisioning,
     ) {
     }
 
@@ -310,6 +311,8 @@ class OrgService
 
             foreach (array_diff($ids, $before) as $bookingTypeId) {
                 UnitHasBookingType::query()->firstOrCreate(['unit_id' => $unit->id, 'booking_type_id' => $bookingTypeId]);
+                // A web-only type new to this unit opens an empty form unless the unit gets its own copy of H's.
+                $this->formProvisioning->ensureFor((int) $unit->id, (int) $bookingTypeId);
             }
 
             $departmentIds = Department::query()->where('unit_id', $unit->id)->pluck('id');

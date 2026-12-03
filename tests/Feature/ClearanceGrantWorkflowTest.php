@@ -45,7 +45,10 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
 
     //----------------------------- Fixtures ------------------------------------//
 
-    /** A request of the קב"ט at the start of the route, with the requester values the route reads (ID number, requested level). */
+    /** The candidate the registry is asked about: Vatican is keyed by the personal number, not the ID number. */
+    private const CANDIDATE_PERSONAL_NUMBER = '7654321';
+
+    /** A request of the קב"ט at the start of the route, with the requester values the route reads (מ.א, ת.ז, requested level). */
     private function request(array $attributes = [], string $requestedLevelCode = 'secret'): Booking
     {
         static $serial = 800000300;
@@ -63,6 +66,7 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
         ]);
 
         BookingValue::create(['booking_id' => $booking->id, 'form_field_id' => $this->field(ClearanceGrantFields::PERSONAL_ID)->id, 'value' => '300000199']);
+        BookingValue::create(['booking_id' => $booking->id, 'form_field_id' => $this->field(ClearanceGrantFields::PERSONAL_NUMBER)->id, 'value' => self::CANDIDATE_PERSONAL_NUMBER]);
         BookingValue::create([
             'booking_id' => $booking->id,
             'form_field_id' => $this->field(ClearanceGrantFields::REQUESTED_LEVEL)->id,
@@ -219,7 +223,8 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
             collect($detail['handler_fields'])->firstWhere('field_name', 'interview_location')['value'],
         ]);
         $this->assertSame(['done', 'done', 'current', 'upcoming', 'upcoming', 'upcoming'], array_column($detail['progress'], 'state'));
-        $this->assertSame([101, 4], array_column($detail['actions'], 'status_id'), 'the interview moment is the scheduler\'s: no forward button');
+        // The scheduler moves this on when the moment passes; since 2026-12-03 the officer may also say it already happened.
+        $this->assertSame([103, 101, 4], array_column($detail['actions'], 'status_id'));
         $this->assertSame('handler', collect($detail['booking_values'])->firstWhere('field_name', 'interview_location')['section']);
     }
 
@@ -292,9 +297,9 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
 
         config(['workflow.clearance.auto_close' => true]);
         $this->app->bind(ClearanceRegistry::class, fn () => new class implements ClearanceRegistry {
-            public function levelCodeFor(string $personalId): ?string
+            public function levelCodeFor(string $personalNumber): ?string
             {
-                return $personalId === '300000199' ? 'secret' : null;
+                return $personalNumber === '7654321' ? 'secret' : null;
             }
         });
 
@@ -309,7 +314,7 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
 
         // A registry that is down moves nothing.
         $this->app->bind(ClearanceRegistry::class, fn () => new class implements ClearanceRegistry {
-            public function levelCodeFor(string $personalId): ?string
+            public function levelCodeFor(string $personalNumber): ?string
             {
                 throw new \RuntimeException('down');
             }
@@ -412,7 +417,8 @@ class ClearanceGrantWorkflowTest extends ManagementTestCase
 
         // What each one is told about themself: the infosec officer handles 14 as the owner of its route, and 15 and 16 as their decider.
         $officer = $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/me')->assertOk()->json('data');
-        $this->assertEqualsCanonicalizing([14, 15, 16], $officer['managed_booking_types']);
+        // ... plus the ICT types they gate (24, 26) - those are work, not a domain, so they stay out of the dashboard.
+        $this->assertEqualsCanonicalizing([14, 15, 16, ...\App\Enums\BookingTypeEnum::infosecGatedIds()], $officer['managed_booking_types']);
         $this->assertEqualsCanonicalizing([14, 15, 16], $officer['dashboard_booking_types']);
         $this->assertTrue($officer['capabilities']['dashboard.view']);
         $this->assertFalse($officer['is_handler_only']);

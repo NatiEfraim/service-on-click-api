@@ -36,6 +36,9 @@ return new class extends Migration
             $table->timestamp('handler_assigned_at')->nullable();
             // When the next AUTOMATIC transition of a route type is due (UTC), e.g. the interview moment; null = none.
             $table->timestamp('stage_due_at')->nullable();
+            // Gated תקשוב types (פתיחת משתמש, תיקיות רשת): did this request go through ביטחון מידע? Decided once on
+            // submission (App\Domain\Workflow\InfosecGate) and kept, so the officer sees only what passed through them.
+            $table->boolean('needs_infosec_approval')->default(false)->index();
             $table->timestamps();
 
             $table->index(['unit_id', 'booking_type_id', 'status_id'], 'bookings_unit_type_status_index');

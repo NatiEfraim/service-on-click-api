@@ -4,5 +4,6 @@ namespace App\Domain\Clearance;
 
 interface ClearanceRegistry
 {
-    public function levelCodeFor(string $personalId): ?string;
+    /** The clearance a person currently holds, as a ClearanceLevel code; null when the registry does not say. */
+    public function levelCodeFor(string $personalNumber): ?string;
 }

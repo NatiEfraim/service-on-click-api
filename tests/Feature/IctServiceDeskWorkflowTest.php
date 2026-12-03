@@ -180,9 +180,9 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
         $this->assertTrue($commander['is_ict_admin']);
         $this->assertFalse($commander['is_admin']);
         $this->assertFalse($commander['is_handler_only']);
-        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25], $commander['managed_booking_types']);
-        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25], $commander['route_owner_booking_types']);
-        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25], $commander['dashboard_booking_types']);
+        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25, 26], $commander['managed_booking_types']);
+        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25, 26], $commander['route_owner_booking_types']);
+        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25, 26], $commander['dashboard_booking_types']);
         $this->assertTrue($commander['capabilities']['dashboard.view']);
         $this->assertTrue($commander['capabilities']['users.manage']);
         $this->assertTrue($commander['capabilities']['reports.view']);
@@ -210,7 +210,7 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
         // The commander's permissions screen holds the ICT types alone.
         $screen = $this->as(self::COMMANDER)->getJson('/api/bookings-admin-management/get-approver-permissions/' . $this->user(self::NO_ROLE)->uuid)
             ->assertOk()->json('data');
-        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25], array_column($screen['permissions'], 'booking_type_id'));
+        $this->assertEqualsCanonicalizing([20, 21, 22, 23, 24, 25, 26], array_column($screen['permissions'], 'booking_type_id'));
         $this->assertArrayHasKey('is_vice_approver', $screen['permissions'][0]);
         $this->assertArrayHasKey('is_user', $screen['permissions'][0]);
         $this->assertArrayNotHasKey('is_admin_ict', $screen['permissions'][0], 'the commander role is the super admin\'s to give');
@@ -329,7 +329,7 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
 
         $fields = [];
 
-        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'phone', 'unit', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
+        foreach (['personal_id', 'personal_number', 'first_name', 'last_name', 'rank', 'service_type', 'phone', 'unit', 'department', 'branch', 'section', 'role', 'network', 'security_declaration'] as $name) {
             $fields[$name] = $this->field(self::USER_OPEN, $name);
         }
 
@@ -340,6 +340,7 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
             (string) $fields['first_name']->id => 'זיוף',
             (string) $fields['last_name']->id => 'מזויף',
             (string) $fields['rank']->id => 'רס"ל',
+            (string) $fields['service_type']->id => $this->optionId($fields['service_type'], 'קבע'),
             // Editable autofill: what the requester typed stays.
             (string) $fields['phone']->id => '0529999999',
             // 2026-12-01: the unit first, then a department of that unit - both live from the org tables, stored as names.

@@ -90,10 +90,10 @@ class ManagementInsightTest extends ManagementTestCase
     {
         $super = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
         // 19 statuses shared with the mobile app (the external wait included) + the 5 of the clearance grant route
-        // + the ICT desk's in_service_desk (151); 10 stages of the approver chains (external_party included)
-        // + the clearance route's 4 + the desk's 2.
-        $this->assertCount(25, $super['statuses']);
-        $this->assertCount(16, $super['stages']);
+        // + the ICT desk's two (151 and the ביטחון מידע gate 152); 10 stages of the approver chains (external_party
+        // included) + the clearance route's 4 + the desk's 2 + the gate's one.
+        $this->assertCount(26, $super['statuses']);
+        $this->assertCount(17, $super['stages']);
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);

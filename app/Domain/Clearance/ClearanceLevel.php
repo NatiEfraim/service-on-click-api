@@ -7,11 +7,13 @@ final class ClearanceLevel
     public const RESTRICTED = 'restricted';
     public const SECRET = 'secret';
     public const TOP_SECRET = 'top_secret';
+    public const TOP_SECRET_COMMUNITY = 'top_secret_community';
 
     private const RANKS = [
         self::RESTRICTED => 1,
         self::SECRET => 2,
         self::TOP_SECRET => 3,
+        self::TOP_SECRET_COMMUNITY => 4,
     ];
 
     public static function rank(?string $code): ?int

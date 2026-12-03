@@ -382,7 +382,12 @@ class RequesterPortalLabTest extends ManagementTestCase
             if ($bookingTypeId === 14) {
                 $this->assertSame(101, (int) $shown['status']['id'], "{$label}: a new clearance request waits for its assignment");
                 $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 101)['state'], "{$label}: the progress bar stands at the first step");
-            } elseif ($bookingTypeId >= 20 && $bookingTypeId <= 25) {
+            } elseif (in_array($bookingTypeId, \App\Enums\BookingTypeEnum::infosecGatedIds(), true)) {
+                // 2026-12-03: a type behind the ביטחון מידע gate. The lab submits as a person Vatican does not confirm,
+                // so the gate is closed and the request starts one step earlier - which is the first step of ITS bar.
+                $this->assertSame(152, (int) $shown['status']['id'], "{$label}: an unverified requester waits for ביטחון מידע");
+                $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 152)['state'], "{$label}: the progress bar stands at the gate");
+            } elseif (in_array($bookingTypeId, \App\Domain\Workflow\Routes\IctServiceDeskRoute::bookingTypeIds(), true)) {
                 // The ICT service desk route: a new request waits in the queue (1), the first step of its own progress bar.
                 $this->assertSame(1, (int) $shown['status']['id'], "{$label}: a new request waits in the desk's queue");
                 $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 1)['state'], "{$label}: the progress bar stands at the first step");

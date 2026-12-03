@@ -20,6 +20,7 @@ enum BookingStageEnum: string
     case AWAITING_CLEARANCE = 'awaiting_clearance';
     case SERVICE_DESK_QUEUE = 'service_desk_queue';
     case SERVICE_DESK_HANDLING = 'service_desk_handling';
+    case INFOSEC_APPROVAL = 'infosec_approval';
 
     public function label(): string
     {
@@ -40,6 +41,7 @@ enum BookingStageEnum: string
             self::AWAITING_CLEARANCE => 'ממתין לקבלת הכשר',
             self::SERVICE_DESK_QUEUE => 'ממתין לנציג מוקד',
             self::SERVICE_DESK_HANDLING => 'בטיפול נציג מוקד',
+            self::INFOSEC_APPROVAL => 'ממתין לאישור ביטחון מידע',
         };
     }
 
@@ -53,7 +55,7 @@ enum BookingStageEnum: string
             self::CLOSED => null,
             self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => 'approval',
             self::INTERVIEW_SCHEDULED, self::AWAITING_CLEARANCE => 'realization',
-            self::SERVICE_DESK_QUEUE => 'approval',
+            self::SERVICE_DESK_QUEUE, self::INFOSEC_APPROVAL => 'approval',
             self::SERVICE_DESK_HANDLING => 'realization',
         };
     }
@@ -65,7 +67,7 @@ enum BookingStageEnum: string
             self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
             self::APPROVER, self::REALIZATION, self::BARBER, self::EXTERNAL_PARTY => RoleEnum::APPROVER,
             self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => RoleEnum::INTERVIEW_COORDINATOR,
-            self::AWAITING_CLEARANCE => RoleEnum::INFOSEC_OFFICER,
+            self::AWAITING_CLEARANCE, self::INFOSEC_APPROVAL => RoleEnum::INFOSEC_OFFICER,
             self::SERVICE_DESK_QUEUE, self::SERVICE_DESK_HANDLING => RoleEnum::VICE_APPROVER,
             default => null,
         };

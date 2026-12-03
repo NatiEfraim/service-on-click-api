@@ -49,6 +49,7 @@ enum BookingTypeEnum
     case USER_RENAME_BOOKING;
     case USER_OPEN_BOOKING;
     case USER_MOVE_BOOKING;
+    case NETWORK_FOLDERS_BOOKING;
 
     public function getBookingTypeId(): ?int
     {
@@ -149,6 +150,7 @@ enum BookingTypeEnum
             self::USER_RENAME_BOOKING => 'user_rename',
             self::USER_OPEN_BOOKING => 'user_open',
             self::USER_MOVE_BOOKING => 'user_move',
+            self::NETWORK_FOLDERS_BOOKING => 'network_folders',
 
             default => null,
         };
@@ -201,6 +203,7 @@ enum BookingTypeEnum
             'user_rename' => self::USER_RENAME_BOOKING,
             'user_open' => self::USER_OPEN_BOOKING,
             'user_move' => self::USER_MOVE_BOOKING,
+            'network_folders' => self::NETWORK_FOLDERS_BOOKING,
 
             default => null,
         };
@@ -415,7 +418,23 @@ enum BookingTypeEnum
             self::USER_RENAME_BOOKING,
             self::USER_OPEN_BOOKING,
             self::USER_MOVE_BOOKING,
+            self::NETWORK_FOLDERS_BOOKING,
         ];
+    }
+
+    /** ICT types whose requests may wait for ביטחון מידע before they reach the service desk (InfosecGate decides). */
+    public static function infosecGatedCases(): array
+    {
+        return [
+            self::USER_OPEN_BOOKING,
+            self::NETWORK_FOLDERS_BOOKING,
+        ];
+    }
+
+    /** @return array<int, int> */
+    public static function infosecGatedIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::infosecGatedCases())));
     }
 
     public static function allowsRequesterAttachments(int $bookingTypeId): bool

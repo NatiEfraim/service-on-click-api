@@ -85,8 +85,9 @@ final class ClearanceGrantRoute implements TypeRoute
 
         return [
             new Transition(from: Status::INTERVIEW_ASSIGNMENT->value, to: Status::INTERVIEW_SCHEDULED->value, roles: [$officer, $coordinator], label: 'נקבע מול המועמד', requiresHandler: true, requiredFields: $interview),
-            // T2: the interview moment has passed (scheduler).
+            // T2: the interview moment has passed (scheduler), or the officer says it already happened.
             new Transition(from: Status::INTERVIEW_SCHEDULED->value, to: Status::INTERVIEWED->value, roles: [], label: 'תוחקר', auto: Transition::AUTO_DUE),
+            new Transition(from: Status::INTERVIEW_SCHEDULED->value, to: Status::INTERVIEWED->value, roles: [$officer, $coordinator], label: 'התחקיר בוצע'),
             new Transition(from: Status::INTERVIEWED->value, to: Status::AWAITING_CLEARANCE->value, roles: [$officer, $coordinator], label: 'התחקיר בוצע - העברה להכשר'),
             new Transition(from: Status::AWAITING_CLEARANCE->value, to: Status::CLEARANCE_GRANTED->value, roles: [], label: 'קיבל הכשר ביטחוני', direction: Transition::DIRECTION_CLOSE, auto: Transition::AUTO_REGISTRY),
             // T5: במ confirms the clearance was recorded.

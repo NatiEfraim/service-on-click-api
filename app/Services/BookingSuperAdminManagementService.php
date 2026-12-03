@@ -27,6 +27,7 @@ use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\Unit;
 use App\Models\User;
+use App\Support\AttachmentGuidance;
 use App\Support\PermissionRules;
 use App\Traits\AuditsConfigChanges;
 use App\Traits\AuditsPermissionChanges;
@@ -1530,6 +1531,30 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::OK;
         } catch (\Exception $e) {
             Log::error('Infosec guidelines upload failed: ' . $e->getMessage());
+            $this->storageService->logToS3();
+            return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
+        }
+    }
+
+    /** Replace the blank form the requester of this booking type downloads, fills by hand and scans back in. */
+    public function uploadFormTemplate(UploadedFile $file, int $bookingTypeId): HttpStatusCodeEnum
+    {
+        $key = AttachmentGuidance::templateKey($bookingTypeId);
+
+        try {
+            Storage::disk(config('filesystems.storage_service'))->put($key, $file->get());
+
+            app(AuditService::class)->record([
+                'action' => 'config.form_template.upload',
+                'entity_type' => 'file',
+                'entity_id' => $key,
+                'booking_type_id' => $bookingTypeId,
+                'after' => ['original_name' => $file->getClientOriginalName(), 'size' => $file->getSize()],
+            ], Auth::user());
+
+            return HttpStatusCodeEnum::OK;
+        } catch (\Exception $e) {
+            Log::error('Form template upload failed: ' . $e->getMessage());
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }

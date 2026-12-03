@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
 
 class DatabaseStructureTest extends ManagementTestCase
 {
-    /** booking_type_id => name - ids 1-13 are the mobile app's (exported bookings carry them); 14-25 are web only. */
+    /** booking_type_id => name - ids 1-13 are the mobile app's (exported bookings carry them); 14-26 are web only. */
     private const BOOKING_TYPES = [
         1 => 'car_booking',
         2 => 'car_maintenance_booking',
@@ -31,9 +31,15 @@ class DatabaseStructureTest extends ManagementTestCase
         23 => 'user_rename',
         24 => 'user_open',
         25 => 'user_move',
+        26 => 'network_folders',
     ];
 
     private const LEGACY_TYPE_IDS = [1, 2, 3, 4, 5, 8, 10, 11, 13];
+
+    private const ICT_TYPE_IDS = [20, 21, 22, 23, 24, 25, 26];
+
+    /** The ICT types whose requests may wait for ביטחון מידע before the desk queue. */
+    private const GATED_ICT_TYPE_IDS = [24, 26];
 
     /** The permission prefixes each booking type has (= its roles in booking_type_has_roles). @return array<int, array<int, string>> */
     private function expectedPrefixes(): array
@@ -51,8 +57,13 @@ class DatabaseStructureTest extends ManagementTestCase
         $expected[15] = $expected[16] = ['user_', 'infosec_officer_'];
 
         // The ICT service desk route: the plain user submits, the representative (vice approver) works the queue, the commander owns it.
-        foreach ([20, 21, 22, 23, 24, 25] as $id) {
+        foreach (self::ICT_TYPE_IDS as $id) {
             $expected[$id] = ['user_', 'vice_approver_', 'admin_ict_'];
+        }
+
+        // 2026-12-03: and on the gated ones, the ביטחון מידע officer stands before the queue.
+        foreach (self::GATED_ICT_TYPE_IDS as $id) {
+            $expected[$id][] = 'infosec_officer_';
         }
 
         return $expected;
@@ -109,7 +120,8 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertNotContains('user_14', $permissions, 'the clearance grant is submitted by its own role, not the plain user');
         $this->assertNotContains('admin_14', $permissions, 'nothing of the approver chain on a route type');
         $this->assertNotContains('ict_handler_20', $permissions, 'the old single-handler role of the ICT types is gone');
-        $this->assertSame(62, $count);
+        $this->assertNotContains('infosec_officer_20', $permissions, 'the officer gates only the two types that need them');
+        $this->assertSame(67, $count);
         $this->assertCount($count, $permissions);
     }
 
@@ -167,20 +179,21 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 8)->count(), 'the other types keep their roles');
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 10)->count(), 'out-unit food has the control officer since the flow switch');
         $this->assertSame(4, DB::table('booking_type_has_roles')->where('booking_type_id', 11)->count(), 'in-unit food is back on the standard roles');
-        $this->assertSame(62, DB::table('booking_type_has_roles')->count());
+        $this->assertSame(67, DB::table('booking_type_has_roles')->count());
     }
 
     public function test_each_booking_type_can_reach_its_own_statuses(): void
     {
         // 19 shared with the mobile app (waiting_for_external_party included), 5 of the clearance grant route
-        // (101-105, the ביטחון מידע status block) and 1 of the ICT service desk route (151, the תקשוב block).
-        $this->assertSame(25, DB::table('statuses')->count());
-        $this->assertSame([101, 102, 103, 104, 105, 151], DB::table('statuses')->where('id', '>=', 100)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all());
+        // (101-105, the ביטחון מידע status block) and 2 of the ICT service desk route (151 and the gate's 152).
+        $this->assertSame(26, DB::table('statuses')->count());
+        $this->assertSame([101, 102, 103, 104, 105, 151, 152], DB::table('statuses')->where('id', '>=', 100)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all());
         $this->assertSame(18, DB::table('action_types')->count());
 
         // Status 19 reaches types 3, 4, 8, 10, 11, 13; the control officer's 17/18 reach 8 and 10 (the 2026-11-25
-        // flow switch moved them from in-unit 11); an ICT type reaches the service desk route's five statuses (1, 151, 5, 7, 6).
-        $expectedCounts = [1 => 8, 2 => 8, 3 => 9, 4 => 9, 5 => 5, 8 => 14, 10 => 11, 11 => 9, 13 => 9, 14 => 6, 15 => 8, 20 => 5, 25 => 5];
+        // flow switch moved them from in-unit 11); an ICT type reaches the service desk route's five statuses
+        // (1, 151, 5, 7, 6), and a gated one two more - the gate (152) and its refusal (4).
+        $expectedCounts = [1 => 8, 2 => 8, 3 => 9, 4 => 9, 5 => 5, 8 => 14, 10 => 11, 11 => 9, 13 => 9, 14 => 6, 15 => 8, 20 => 5, 24 => 7, 25 => 5, 26 => 7];
 
         foreach ($expectedCounts as $bookingTypeId => $count) {
             $this->assertSame(
@@ -280,7 +293,7 @@ class DatabaseStructureTest extends ManagementTestCase
         $blocks = [
             'camp' => [self::LEGACY_TYPE_IDS, [1, 1000], [1, 10000]],
             'infosec' => [[14, 15, 16], [1001, 2999], [10001, 29999]],
-            'ict' => [[20, 21, 22, 23, 24, 25], [3001, 4999], [30001, 49999]],
+            'ict' => [self::ICT_TYPE_IDS, [3001, 4999], [30001, 49999]],
         ];
 
         foreach ($blocks as $system => [$typeIds, [$fieldFloor, $fieldCeiling], [$optionFloor, $optionCeiling]]) {
@@ -298,11 +311,12 @@ class DatabaseStructureTest extends ManagementTestCase
                 ->count(), "a {$system} option left its block {$optionFloor}-{$optionCeiling}");
         }
 
-        // A status or role of a web system's block is linked only to that system's booking types.
+        // A status or role of a web system's block is linked only to that system's booking types - with one deliberate
+        // crossing: the ביטחון מידע officer stands at the gate of the תקשוב types that need an approval (SystemDomainContractSeeder).
         $this->assertSame(0, DB::table('booking_type_has_statuses')->whereBetween('status_id', [101, 149])->whereNotIn('booking_type_id', [14, 15, 16])->count());
-        $this->assertSame(0, DB::table('booking_type_has_statuses')->whereBetween('status_id', [151, 199])->whereNotIn('booking_type_id', [20, 21, 22, 23, 24, 25])->count());
-        $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [101, 149])->whereNotIn('booking_type_id', [14, 15, 16])->count());
-        $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [151, 199])->whereNotIn('booking_type_id', [20, 21, 22, 23, 24, 25])->count());
+        $this->assertSame(0, DB::table('booking_type_has_statuses')->whereBetween('status_id', [151, 199])->whereNotIn('booking_type_id', self::ICT_TYPE_IDS)->count());
+        $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [101, 149])->whereNotIn('booking_type_id', [14, 15, 16, ...self::GATED_ICT_TYPE_IDS])->count());
+        $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [151, 199])->whereNotIn('booking_type_id', self::ICT_TYPE_IDS)->count());
 
         // The camp band itself is contiguous with the mobile seed (fields 1-107, options 1-362 today).
         $this->assertSame(107, DB::table('form_fields')->where('id', '<=', 1000)->count());

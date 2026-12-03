@@ -519,8 +519,9 @@ class WorkflowTest extends TestCase
         // The coordinator schedules and passes the interview on; the officer also moves back, refuses and closes; the super admin (admin_14) everything.
         $this->assertSame([102, 4], $this->targets(S::INTERVIEW_ASSIGNMENT, ['infosec_officer_14'], 14, $workflow));
         $this->assertSame([102], $this->targets(S::INTERVIEW_ASSIGNMENT, ['interview_coordinator_14'], 14, $workflow));
-        $this->assertSame([101, 4], $this->targets(S::INTERVIEW_SCHEDULED, ['infosec_officer_14'], 14, $workflow), 'the interview moment is the scheduler\'s, not a button');
-        $this->assertSame([], $this->targets(S::INTERVIEW_SCHEDULED, ['interview_coordinator_14'], 14, $workflow));
+        // The scheduler moves it on when the moment passes; since 2026-12-03 the officer may also say it already happened.
+        $this->assertSame([103, 101, 4], $this->targets(S::INTERVIEW_SCHEDULED, ['infosec_officer_14'], 14, $workflow));
+        $this->assertSame([103], $this->targets(S::INTERVIEW_SCHEDULED, ['interview_coordinator_14'], 14, $workflow), 'the coordinator may say the interview happened, nothing more');
         $this->assertSame([104, 101, 4], $this->targets(S::INTERVIEWED, ['infosec_officer_14'], 14, $workflow));
         $this->assertSame([104], $this->targets(S::INTERVIEWED, ['interview_coordinator_14'], 14, $workflow));
         $this->assertSame([105, 101, 4], $this->targets(S::AWAITING_CLEARANCE, ['infosec_officer_14'], 14, $workflow));
@@ -541,7 +542,12 @@ class WorkflowTest extends TestCase
         $this->assertSame(['interview_location', 'interview_date', 'interview_time'], $back->clearsFields);
         $this->assertNotNull(Workflow::validateComment(S::INTERVIEW_ASSIGNMENT, '', $back->commentRequired));
         $this->assertNull(Workflow::validateComment(S::INTERVIEW_SCHEDULED, '', $schedule->commentRequired));
-        $this->assertNull($workflow->transitionFor(14, S::INTERVIEW_SCHEDULED, S::INTERVIEWED), 'an automatic move is not a manual transition');
+        // 102 -> 103 is reached two ways: the scheduler's automatic move, and the manual "התחקיר בוצע". transitionFor
+        // looks for the MANUAL one, so it finds the button and not the clock.
+        $interviewed = $workflow->transitionFor(14, S::INTERVIEW_SCHEDULED, S::INTERVIEWED);
+        $this->assertSame('התחקיר בוצע', $interviewed->label);
+        $this->assertNull($interviewed->auto);
+        $this->assertFalse($interviewed->commentRequired);
 
         // The handler fields are written while the request waits for the assignment or the interview, by the route's roles.
         $this->assertTrue($workflow->canEditValues(S::INTERVIEW_ASSIGNMENT, ['interview_coordinator_14'], 14));

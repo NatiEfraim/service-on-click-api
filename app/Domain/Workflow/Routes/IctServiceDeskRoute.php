@@ -9,8 +9,17 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum as Status;
 
+/**
+ * The תקשוב service desk. Two shapes of the same route: the plain one (a request lands in the desk queue), and the
+ * gated one, whose requests may start one step earlier - ממתין לאישור ביטחון מידע - when InfosecGate says so.
+ * Which request starts where is decided once, on submission; the rest of the route is identical.
+ */
 final class IctServiceDeskRoute implements TypeRoute
 {
+    public function __construct(private readonly bool $infosecGate = false)
+    {
+    }
+
     public static function bookingTypes(): array
     {
         return BookingTypeEnum::ictCases();
@@ -26,7 +35,12 @@ final class IctServiceDeskRoute implements TypeRoute
 
     public function key(): string
     {
-        return 'ict_service_desk';
+        return $this->infosecGate ? 'ict_infosec_gated' : 'ict_service_desk';
+    }
+
+    public function hasInfosecGate(): bool
+    {
+        return $this->infosecGate;
     }
 
     public function initialStatus(): int
@@ -34,19 +48,40 @@ final class IctServiceDeskRoute implements TypeRoute
         return Status::RECEIVED->value;
     }
 
+    /** Where a request that needs the ביטחון מידע approval is created. */
+    public function gatedInitialStatus(): int
+    {
+        return Status::AWAITING_INFOSEC_APPROVAL->value;
+    }
+
     public function statusIds(): array
     {
-        return [...$this->steps(), Status::CANCELED_BY_APPROVER->value, Status::CANCELED_BY_USER->value];
+        return [
+            ...$this->steps(),
+            Status::CANCELED_BY_APPROVER->value,
+            Status::CANCELED_BY_USER->value,
+            ...($this->infosecGate ? [Status::REJECTED->value] : []),
+        ];
     }
 
     public function steps(): array
     {
-        return [Status::RECEIVED->value, Status::IN_SERVICE_DESK->value, Status::COMPLETED->value];
+        return [
+            ...($this->infosecGate ? [Status::AWAITING_INFOSEC_APPROVAL->value] : []),
+            Status::RECEIVED->value,
+            Status::IN_SERVICE_DESK->value,
+            Status::COMPLETED->value,
+        ];
     }
 
     public function terminalStatuses(): array
     {
-        return [Status::COMPLETED->value, Status::CANCELED_BY_APPROVER->value, Status::CANCELED_BY_USER->value];
+        return [
+            Status::COMPLETED->value,
+            Status::CANCELED_BY_APPROVER->value,
+            Status::CANCELED_BY_USER->value,
+            ...($this->infosecGate ? [Status::REJECTED->value] : []),
+        ];
     }
 
     public function successStatus(): int
@@ -63,6 +98,7 @@ final class IctServiceDeskRoute implements TypeRoute
         }
 
         return match ($status) {
+            Status::AWAITING_INFOSEC_APPROVAL => BookingStageEnum::INFOSEC_APPROVAL,
             Status::IN_SERVICE_DESK => BookingStageEnum::SERVICE_DESK_HANDLING,
             default => BookingStageEnum::SERVICE_DESK_QUEUE,
         };
@@ -70,7 +106,11 @@ final class IctServiceDeskRoute implements TypeRoute
 
     public function roles(): array
     {
-        return [RoleEnum::VICE_APPROVER, RoleEnum::ADMIN_ICT];
+        return [
+            RoleEnum::VICE_APPROVER,
+            RoleEnum::ADMIN_ICT,
+            ...($this->infosecGate ? [RoleEnum::INFOSEC_OFFICER] : []),
+        ];
     }
 
     public function ownerRole(): RoleEnum
@@ -92,7 +132,7 @@ final class IctServiceDeskRoute implements TypeRoute
         $completed = Status::COMPLETED->value;
         $notDone = Status::CANCELED_BY_APPROVER->value;
 
-        return [
+        $transitions = [
             new Transition(from: $received, to: $handling, roles: $desk, label: 'לקיחה לטיפול', assignsActor: true),
             // T2 / T3: a short request is closed straight from the queue.
             new Transition(from: $received, to: $completed, roles: $desk, label: 'סגירת פנייה - טופלה', direction: Transition::DIRECTION_CLOSE),
@@ -106,6 +146,16 @@ final class IctServiceDeskRoute implements TypeRoute
             new Transition(from: $notDone, to: $handling, roles: $commander, label: 'פתיחה מחדש', direction: Transition::DIRECTION_BACK, commentRequired: true),
             new Transition(from: $received, to: $handling, roles: [], label: 'טופל אוטומטית', auto: Transition::AUTO_AUTOMATION),
         ];
+
+        if ($this->infosecGate) {
+            $officer = [RoleEnum::INFOSEC_OFFICER];
+            $waiting = Status::AWAITING_INFOSEC_APPROVAL->value;
+
+            $transitions[] = new Transition(from: $waiting, to: $received, roles: $officer, label: 'אישור ביטחון מידע - העברה למוקד');
+            $transitions[] = new Transition(from: $waiting, to: Status::REJECTED->value, roles: $officer, label: 'דחיית הבקשה', direction: Transition::DIRECTION_REJECT, commentRequired: true);
+        }
+
+        return $transitions;
     }
 
     public function transitionsFrom(int $statusId): array

@@ -161,7 +161,7 @@ class AttachmentService
     {
         $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id']);
 
-        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
+        if ($booking === null || !$scope->canSee($booking)) {
             throw new DomainError('לא נמצא', 404);
         }
 

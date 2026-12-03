@@ -63,7 +63,7 @@ class InfosecFormFieldSeeder extends Seeder
         $this->create($id, ClearanceGrantFields::PERSONAL_NUMBER, 'מספר אישי', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר אישי',
             'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
-        ], position: 10, lookupSource: 'person');
+        ], position: 10, lookupSource: 'person', hint: 'אע"צ - יש להוסיף את הקידומת 9 לפני המספר האישי');
         $this->create($id, ClearanceGrantFields::PERSONAL_ID, 'תעודת זהות', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר תעודת זהות',
             'regex:/^\d{9}$/' => 'תעודת זהות חייבת להכיל 9 ספרות בדיוק',
@@ -89,7 +89,7 @@ class InfosecFormFieldSeeder extends Seeder
         ], position: 110);
         // Vatican's current classification is OFFERED as the starting choice but never locked: the whole point of
         // the request may be a higher level (העלאת רמת סיווג), so the requester may change it.
-        $this->create($id, ClearanceGrantFields::REQUESTED_LEVEL, 'רמת סיווג', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רמת סיווג'], position: 120, autofillKey: 'requested_level', autofillLocked: false);
+        $this->create($id, ClearanceGrantFields::REQUESTED_LEVEL, 'רמת סיווג נדרשת', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רמת סיווג נדרשת'], position: 120, autofillKey: 'requested_level', autofillLocked: false);
         $this->create($id, 'preferred_interview_location', 'מיקום מועדף לתחקיר', FieldTypeEnum::SELECT, false, [], position: 130, colSpan: 2);
         $this->create($id, 'candidate_role', 'תפקיד נדרש', FieldTypeEnum::TEXT_AREA, true, [
             'required' => 'יש להזין תפקיד',
@@ -194,6 +194,7 @@ class InfosecFormFieldSeeder extends Seeder
         ?string $lookupSource = null,
         ?string $autofillKey = null,
         bool $autofillLocked = true,
+        ?string $hint = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -236,6 +237,7 @@ class InfosecFormFieldSeeder extends Seeder
             'lookup_source' => $lookupSource,
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
+            'hint' => $hint,
         ])->save();
     }
 

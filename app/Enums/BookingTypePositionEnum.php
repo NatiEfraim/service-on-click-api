@@ -46,4 +46,5 @@ enum BookingTypePositionEnum:string
     case USER_RENAME_BOOKING = '39';
     case USER_OPEN_BOOKING = '40';
     case USER_MOVE_BOOKING = '41';
+    case NETWORK_FOLDERS_BOOKING = '42';
 }

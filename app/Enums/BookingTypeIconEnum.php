@@ -51,4 +51,5 @@ enum BookingTypeIconEnum: string
     case USER_RENAME_BOOKING = '44';
     case USER_OPEN_BOOKING = '45';
     case USER_MOVE_BOOKING = '46';
+    case NETWORK_FOLDERS_BOOKING = '47';
 }

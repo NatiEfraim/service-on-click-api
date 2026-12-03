@@ -7,6 +7,7 @@ use App\Http\Requests\RemoveOptionFieldRequest;
 use App\Http\Requests\UpdateFormFieldOptionRequest;
 use App\Http\Requests\UpdateOptionFieldRequest;
 use App\Http\Requests\UpdateStatementRequest;
+use App\Http\Requests\UploadFormTemplateRequest;
 use App\Services\BookingSuperAdminManagementService;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Http\JsonResponse;
@@ -102,6 +103,20 @@ class BookingSuperAdminManagementController extends Controller
         }
 
         return response()->json(['message' => 'קובץ ההנחיות הועלה בהצלחה'], Response::HTTP_OK);
+    }
+
+    /** Replace the blank form the requester of a booking type downloads (e.g. שאלון לזימון תחקיר ביטחוני of type 14). */
+    public function uploadFormTemplate(int $bookingTypeId, UploadFormTemplateRequest $request): JsonResponse
+    {
+        $this->assertSelectScope(unitId: (int) Auth::user()?->unit_id, bookingTypeId: $bookingTypeId);
+
+        $result = $this->bookingSuperAdminManagementService->uploadFormTemplate($request->file('file'), $bookingTypeId);
+
+        if ($result !== HttpStatusCodeEnum::OK) {
+            return response()->json(['message' => 'שירות האחסון אינו זמין כעת, נסו שוב מאוחר יותר'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        return response()->json(['message' => 'הטופס להורדה הועלה בהצלחה'], Response::HTTP_OK);
     }
 
     /** Assign/remove admin roles and permissions per booking type. */
