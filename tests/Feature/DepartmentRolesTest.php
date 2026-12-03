@@ -69,8 +69,10 @@ class DepartmentRolesTest extends ManagementTestCase
     /** A רמ"ד תו"ב of the out-unit food type (role 7 + out_unit_food_control_officer_10) with an ID number, in a shared department. */
     private function foodOfficer(DepartmentEnum $department = DepartmentEnum::BORDERS_AND_EXPOSURE): User
     {
+        // With a phone: the users file carries one, and UsersExportService leaves out a person who has none.
         $officer = $this->createPerson(self::OFFICER, RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER, [
             'personal_id' => self::OFFICER_PERSONAL_ID,
+            'phone' => '0501234567',
             'department_id' => $department->value,
         ]);
 

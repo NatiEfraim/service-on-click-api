@@ -81,7 +81,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame('0502222222', $viceApprover['phone']);
         $this->assertSame(1, $viceApprover['unit_id']);
         $this->assertTrue(ctype_digit($viceApprover['created_at']) && ctype_digit($viceApprover['updated_at']), 'unix seconds, as strings');
-        $this->assertNull($this->row($payload, '223456789')['phone']);
+        $this->assertSame('0503333333', $this->row($payload, '223456789')['phone']);
     }
 
     public function test_a_role_given_in_the_web_reaches_the_users_file_with_a_newer_updated_at(): void
@@ -302,7 +302,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertTrue($this->sent(self::VICE_APPROVER));
     }
 
-    public function test_marking_does_not_touch_updated_at_and_a_person_without_one_is_marked_too(): void
+    public function test_marking_does_not_touch_updated_at_and_a_person_without_one_keeps_waiting(): void
     {
         User::where('personal_number', self::SUPER_ADMIN)->toBase()->update(['updated_at' => '2020-01-01 00:00:00']);
         User::where('personal_number', self::PLAIN_USER)->toBase()->update(['updated_at' => null]);
@@ -311,12 +311,22 @@ class DigitalHatchSendTest extends HatchTestCase
         app(UsersExportService::class)->run($waiting);
 
         $this->assertContains('2020-01-01 00:00:00', $waiting);
-        $this->assertContains(null, $waiting);
 
-        $this->assertSame(3, User::markRolesExported($waiting));
+        // updated_at is one of the fields the users file carries: a person without one is left out and keeps waiting,
+        // instead of going out with the "0" the export used to write.
+        $plainUserId = (int) User::where('personal_number', self::PLAIN_USER)->value('id');
+        $this->assertArrayNotHasKey($plainUserId, $waiting);
+        $this->assertCount(2, $waiting, 'the super admin and the vice approver');
+
+        $this->assertSame(2, User::markRolesExported($waiting));
         $this->assertSame('2020-01-01 00:00:00', User::where('personal_number', self::SUPER_ADMIN)->toBase()->value('updated_at'));
-        $this->assertNull(User::where('personal_number', self::PLAIN_USER)->toBase()->value('updated_at'));
+        $this->assertFalse($this->sent(self::PLAIN_USER), 'left out of the file, so still waiting');
         $this->assertSame(0, User::markRolesExported($waiting), 'a person is marked once');
+
+        // The marking itself still knows a person whose updated_at is null, and does not write one.
+        $this->assertSame(1, User::markRolesExported([$plainUserId => null]));
+        $this->assertNull(User::where('personal_number', self::PLAIN_USER)->toBase()->value('updated_at'));
+        $this->assertTrue($this->sent(self::PLAIN_USER));
     }
 
     public function test_the_users_command_sends_and_exits_cleanly(): void

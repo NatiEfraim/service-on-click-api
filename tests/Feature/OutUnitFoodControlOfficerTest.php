@@ -52,7 +52,8 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
     /** The control officer of the out-unit food type (role 7), in a department when one is given. */
     private function controlOfficer(?DepartmentEnum $department = null): string
     {
-        $officer = User::factory()->create(['personal_number' => self::OFFICER, 'unit_id' => 1, 'personal_id' => '300000221', 'department_id' => $department?->value]);
+        // With a phone: the users file carries one, and UsersExportService leaves out a person who has none.
+        $officer = User::factory()->create(['personal_number' => self::OFFICER, 'unit_id' => 1, 'personal_id' => '300000221', 'phone' => '0501234567', 'department_id' => $department?->value]);
         $officer->assignRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value);
         $officer->givePermissionTo('out_unit_food_control_officer_10');
 

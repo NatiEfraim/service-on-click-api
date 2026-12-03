@@ -123,13 +123,12 @@ class BookingStatusSnapshotService
         $rows = [];
         $waiting = [];
 
-        $webOnlyTypeIds = BookingTypeEnum::webOnlyIds();
-
-        // mobile app does not know them.
+        // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out. Allowing exactly the
+        // nine (rather than excluding the web-only ones) means a web-only type added later can never slip in.
         Booking::query()
             ->whereNotNull('serial_number')
             ->where('is_status_exported', false)
-            ->when($webOnlyTypeIds !== [], fn ($q) => $q->whereNotIn('booking_type_id', $webOnlyTypeIds))
+            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->when($bookingTypeId !== null, fn ($q) => $q->where('booking_type_id', $bookingTypeId))
             ->when($statusId !== null, fn ($q) => $q->where('status_id', $statusId))
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
