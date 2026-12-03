@@ -52,9 +52,11 @@ class DatabaseStructureTest extends ManagementTestCase
 
         $expected[8][] = 'transportation_control_officer_';
         $expected[10][] = 'out_unit_food_control_officer_';
-        // The clearance grant has a route of its own: its requester, its owner and its coordinator - nothing of the approver chain, no plain user.
-        $expected[14] = ['department_security_officer_', 'infosec_officer_', 'interview_coordinator_'];
-        $expected[15] = $expected[16] = ['user_', 'infosec_officer_'];
+        // The clearance grant has a route of its own: its requester, its owner, its coordinator and the commander of
+        // ביטחון מידע - nothing of the approver chain, no plain user.
+        $expected[14] = ['department_security_officer_', 'infosec_officer_', 'interview_coordinator_', 'admin_infosec_'];
+        // 2026-12-03: every ביטחון מידע type also answers to its commander, as the תקשוב types do to theirs.
+        $expected[15] = $expected[16] = ['user_', 'infosec_officer_', 'admin_infosec_'];
 
         // The ICT service desk route: the plain user submits, the representative (vice approver) works the queue, the commander owns it.
         foreach (self::ICT_TYPE_IDS as $id) {
@@ -83,6 +85,7 @@ class DatabaseStructureTest extends ManagementTestCase
             RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value => 'transportation_control_officer',
             RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value => 'out_unit_food_control_officer',
             RoleEnum::INFOSEC_OFFICER->value => 'infosec_officer',
+            RoleEnum::ADMIN_INFOSEC->value => 'admin_infosec',
             RoleEnum::DEPARTMENT_SECURITY_OFFICER->value => 'department_security_officer',
             RoleEnum::INTERVIEW_COORDINATOR->value => 'interview_coordinator',
             RoleEnum::ICT_HANDLER->value => 'ict_handler',
@@ -93,6 +96,7 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertSame(101, RoleEnum::INFOSEC_OFFICER->value, 'the ביטחון מידע role block starts at 101');
         $this->assertSame(151, RoleEnum::ICT_HANDLER->value, 'the תקשוב role block starts at 151');
         $this->assertSame(152, RoleEnum::ADMIN_ICT->value, 'the ICT desk commander lives in the תקשוב block');
+        $this->assertSame(102, RoleEnum::ADMIN_INFOSEC->value, 'the ביטחון מידע commander lives in the ביטחון מידע block');
         $this->assertSame(['passport'], DB::table('roles')->distinct()->pluck('guard_name')->all());
     }
 
@@ -121,7 +125,7 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertNotContains('admin_14', $permissions, 'nothing of the approver chain on a route type');
         $this->assertNotContains('ict_handler_20', $permissions, 'the old single-handler role of the ICT types is gone');
         $this->assertNotContains('infosec_officer_20', $permissions, 'the officer gates only the two types that need them');
-        $this->assertSame(67, $count);
+        $this->assertSame(70, $count);
         $this->assertCount($count, $permissions);
     }
 
@@ -173,13 +177,13 @@ class DatabaseStructureTest extends ManagementTestCase
             DB::table('booking_type_has_roles')->where('booking_type_id', 5)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all()
         );
         $this->assertSame(
-            [RoleEnum::INFOSEC_OFFICER->value, RoleEnum::DEPARTMENT_SECURITY_OFFICER->value, RoleEnum::INTERVIEW_COORDINATOR->value],
+            [RoleEnum::INFOSEC_OFFICER->value, RoleEnum::ADMIN_INFOSEC->value, RoleEnum::DEPARTMENT_SECURITY_OFFICER->value, RoleEnum::INTERVIEW_COORDINATOR->value],
             DB::table('booking_type_has_roles')->where('booking_type_id', 14)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all()
         );
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 8)->count(), 'the other types keep their roles');
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 10)->count(), 'out-unit food has the control officer since the flow switch');
         $this->assertSame(4, DB::table('booking_type_has_roles')->where('booking_type_id', 11)->count(), 'in-unit food is back on the standard roles');
-        $this->assertSame(67, DB::table('booking_type_has_roles')->count());
+        $this->assertSame(70, DB::table('booking_type_has_roles')->count());
     }
 
     public function test_each_booking_type_can_reach_its_own_statuses(): void

@@ -311,21 +311,32 @@ class DomainCommandersTest extends ManagementTestCase
     {
         $me = fn (string $actor): array => $this->as($actor)->getJson(self::BASE . '/me')->assertOk()->json('data');
 
+        // is_admin keeps its old, narrow meaning - מפקד מחנה - so the screens that already read it do not change
+        // under them. Which commander a person is comes from is_ict_admin / is_infosec_admin, and what they lead
+        // from commanded_booking_types.
         $infosec = $me(self::INFOSEC_COMMANDER);
-        $this->assertTrue($infosec['is_admin']);
+        $this->assertFalse($infosec['is_admin']);
         $this->assertTrue($infosec['is_infosec_admin']);
         $this->assertFalse($infosec['is_ict_admin']);
         $this->assertSame([14, 15, 16], collect($infosec['commanded_booking_types'])->sort()->values()->all());
 
         $ict = $me(self::ICT_COMMANDER);
+        $this->assertFalse($ict['is_admin']);
         $this->assertTrue($ict['is_ict_admin']);
         $this->assertFalse($ict['is_infosec_admin']);
         $this->assertSame([20, 21, 22, 23, 24, 25, 26], collect($ict['commanded_booking_types'])->sort()->values()->all());
 
         $camp = $me(self::ADMIN);
+        $this->assertTrue($camp['is_admin']);
         $this->assertFalse($camp['is_ict_admin']);
         $this->assertFalse($camp['is_infosec_admin']);
-        $this->assertTrue($camp['is_admin']);
+
+        // But each of the three still gets the commander's screens, scoped to what they lead.
+        foreach ([$infosec, $ict, $camp] as $commander) {
+            $this->assertTrue($commander['capabilities']['users.manage']);
+            $this->assertTrue($commander['capabilities']['reports.view']);
+            $this->assertNotSame([], $commander['commanded_booking_types']);
+        }
     }
 
     //----------------------------- The role-holder lists carry the unit ------------------------------------//

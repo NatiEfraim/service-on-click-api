@@ -23,7 +23,7 @@ class DomainActivityService
 
     public function recordView(AccessScope $scope, array $typeIds): void
     {
-        if ($scope->isSuperAdmin() || $scope->isAdmin()) {
+        if ($scope->isSuperAdmin() || $scope->isCommander()) {
             return;
         }
 
@@ -51,7 +51,7 @@ class DomainActivityService
 
     public function lastActivity(AccessScope $scope, int $typeId): ?array
     {
-        if ($scope->isSuperAdmin() || ! $scope->isAdmin()) {
+        if ($scope->isSuperAdmin() || ! $scope->isCommander()) {
             return null;
         }
 

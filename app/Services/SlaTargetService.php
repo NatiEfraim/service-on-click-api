@@ -36,7 +36,7 @@ class SlaTargetService
 
     public function set(AccessScope $scope, int $bookingTypeId, ?float $hours, float $warnRatio = 0.8): array
     {
-        if (!$scope->can('targets.manage') || (!$scope->isSuperAdmin() && !in_array($bookingTypeId, $scope->adminOfBookingTypeIds(), true))) {
+        if (!$scope->can('targets.manage') || (!$scope->isSuperAdmin() && !in_array($bookingTypeId, $scope->commandedBookingTypeIds(), true))) {
             $this->audit->denied('config.sla_target.set', 'sla_target', $bookingTypeId, 'no_permission', $scope->user, ['booking_type_id' => $bookingTypeId]);
 
             throw new DomainError('הגדרת יעד טיפול שמורה למנהל מערכת ולמפקד המחנה של התחום', 403);

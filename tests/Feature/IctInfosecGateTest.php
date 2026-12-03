@@ -216,9 +216,12 @@ class IctInfosecGateTest extends ManagementTestCase
         $this->assertSame('infosec_approval', $detail['stage']);
         $this->assertSame([1, 4], array_column($detail['actions'], 'status_id'), 'approve, or refuse');
 
-        // The desk sees it waiting but has nothing to press until the officer answers.
-        $this->assertSame([], $this->as(self::COMMANDER)->getJson($url)->assertOk()->json('data.actions'));
+        // נציג מוקד sees it waiting and has nothing to press until the officer answers.
         $this->assertSame([], $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->json('data.actions'));
+
+        // 2026-12-03: מפקד תקשוב is not kept waiting on their own type - a commander stands in every role of the
+        // route of a type they command, the gate included (see Workflow::holdsRouteRole).
+        $this->assertSame([1, 4], array_column($this->as(self::COMMANDER)->getJson($url)->assertOk()->json('data.actions'), 'status_id'));
 
         $this->as(self::INFOSEC_OFFICER)->postJson($url . '/status', ['status_id' => 1, 'version' => $booking->version])->assertOk();
 

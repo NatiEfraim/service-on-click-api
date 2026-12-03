@@ -22,7 +22,7 @@ class DashboardService
 
     public function home(AccessScope $scope): array
     {
-        if (!$scope->isSuperAdmin() && !$scope->isAdmin()) {
+        if (!$scope->isSuperAdmin() && !$scope->isCommander()) {
             throw new DomainError('המסך הראשי עם כל התחומים זמין למנהל מערכת ולמפקד מחנה', 403);
         }
 
