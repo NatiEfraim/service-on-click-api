@@ -173,9 +173,11 @@ class IctFormFieldSeeder extends Seeder
             'string' => 'פורמט אינו תקין',
             'max:100' => 'ניתן להזין עד 100 תווים',
         ], position: 70, optionsSource: 'unit_departments', dependsOn: ['field' => 'unit'], autofillKey: 'department');
-        // מותיקן, נעול - the branch and section Vatican's object names.
-        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80, autofillKey: 'branch');
-        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90, autofillKey: 'section');
+        // 2026-12-03: מותיקן but OPEN - a branch/section is often spelled with digits ("ענף 3", "מדור 12") and the
+        // registry's own spelling is not always the one the requester needs. Only letters-and-digits free text is
+        // asked of it (no regex beyond string/max), so 0-9 pass.
+        $this->text($id, 'branch', 'ענף', 'יש להזין ענף', position: 80, autofillKey: 'branch', autofillLocked: false);
+        $this->text($id, 'section', 'מדור', 'יש להזין מדור', position: 90, autofillKey: 'section', autofillLocked: false);
         $this->text($id, 'role', 'תפקיד', 'יש להזין תפקיד', position: 100);
         $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 110);
         $this->create($id, 'security_declaration', 'קראתי את הנחיות ביטחון המידע ואני מאשר/ת', FieldTypeEnum::CHECKBOX, true, [
@@ -232,14 +234,14 @@ class IctFormFieldSeeder extends Seeder
         $this->text($bookingTypeId, 'computer_name', 'שם מחשב', 'יש להזין שם מחשב', position: $position);
     }
 
-    /** A required free-text field with the usual messages. */
-    private function text(int $bookingTypeId, string $fieldName, string $displayName, string $requiredMessage, int $max = 255, int $position = 0, ?string $autofillKey = null): void
+    /** A required free-text field with the usual messages: letters, digits and punctuation up to $max characters. */
+    private function text(int $bookingTypeId, string $fieldName, string $displayName, string $requiredMessage, int $max = 255, int $position = 0, ?string $autofillKey = null, bool $autofillLocked = true): void
     {
         $this->create($bookingTypeId, $fieldName, $displayName, FieldTypeEnum::TEXT, true, [
             'required' => $requiredMessage,
             'string' => 'פורמט אינו תקין',
             "max:{$max}" => "ניתן להזין עד {$max} תווים",
-        ], position: $position, autofillKey: $autofillKey);
+        ], position: $position, autofillKey: $autofillKey, autofillLocked: $autofillLocked);
     }
 
     private function create(

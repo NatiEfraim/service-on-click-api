@@ -24,7 +24,9 @@ class UserWithPermissionIconResource extends JsonResource
             'full_name' => $this->full_name,
             'personal_number' => $this->personal_number,
             'phone' => $this->phone,
-            // resource queries nothing itself (as UserResource does).
+            // Names come from relations the caller eager-loads; the resource queries nothing itself (as UserResource does).
+            'unit_id' => $this->unit_id === null ? null : (int) $this->unit_id,
+            'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
             'department_id' => $this->department_id === null ? null : (int) $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,
             'permissions' => $this->buildPermissions(),

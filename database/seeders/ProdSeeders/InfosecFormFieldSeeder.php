@@ -77,7 +77,9 @@ class InfosecFormFieldSeeder extends Seeder
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
         // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
-        $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch');
+        // 2026-12-03: מותיקן but OPEN - a branch is often spelled with digits ("ענף 3") and the registry's spelling is
+        // not always the one the requester needs. Free text with no regex beyond string/max, so 0-9 pass.
+        $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch', autofillLocked: false);
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
         // 2026-12-02: Vatican's population (חובה/קבע/אזרח/מילואים/יועץ/פטור - mirrored by name in InfosecOptionFieldSeeder)
         // prefills and locks the choice; a person it holds none for - or a value the list does not offer - leaves the choice to the requester.

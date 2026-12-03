@@ -64,7 +64,7 @@ final class ClearanceGrantRoute implements TypeRoute
 
     public function roles(): array
     {
-        return [RoleEnum::INFOSEC_OFFICER, RoleEnum::INTERVIEW_COORDINATOR];
+        return [RoleEnum::INFOSEC_OFFICER, RoleEnum::INTERVIEW_COORDINATOR, RoleEnum::ADMIN_INFOSEC];
     }
 
     public function ownerRole(): RoleEnum

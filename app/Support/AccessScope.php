@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Models\Booking;
@@ -45,42 +46,76 @@ final class AccessScope
         return $this->user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
+    /** מפקד מחנה only - what the `is_admin` flag of /me has always meant, and what the screens still read it as. */
     public function isAdmin(): bool
     {
         return $this->adminOfBookingTypeIds() !== [];
     }
 
+    /** Any of the three system commanders: the rule every "may this person lead the type" question reads. */
+    public function isCommander(): bool
+    {
+        return $this->commandedBookingTypeIds() !== [];
+    }
+
     public function managedBookingTypeIds(): array
     {
         return $this->managed ??= array_values(array_unique([
-            ...$this->bookingTypeIdsOf(['admin_', 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_']),
+            ...$this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_']),
             ...$this->officerBookingTypeIds(),
             ...$this->routeBookingTypeIds(),
         ]));
     }
 
+    /** The ביטחון מידע types without a route of their own (15, 16): the officer's queue, and their commander's. */
     public function officerBookingTypeIds(): array
     {
         return array_values(array_filter(
-            $this->bookingTypeIdsOf(['infosec_officer_']),
+            $this->bookingTypeIdsOf([PermissionEnum::INFOSEC_OFFICER->value, PermissionEnum::ADMIN_INFOSEC->value]),
             fn (int $bookingTypeId): bool => !$this->isRouteType($bookingTypeId),
         ));
     }
 
-    /** @return array<int, int> */
+    /**
+     * The types the user commands - as מפקד מחנה, מפקד תקשוב or מפקד ביטחון מידע. Each commander holds over their own
+     * system what the super admin holds over all three, so every "does this person lead the type" question reads this.
+     *
+     * @return array<int, int>
+     */
+    public function commandedBookingTypeIds(): array
+    {
+        return $this->bookingTypeIdsOf(PermissionEnum::commanderPrefixes());
+    }
+
+    /**
+     * The types the user commands as מפקד מחנה alone. Kept apart from commandedBookingTypeIds() because the `is_admin`
+     * flag of /me means exactly this to the screens, and a תקשוב commander must not start answering for the camp.
+     *
+     * @return array<int, int>
+     */
     public function adminOfBookingTypeIds(): array
     {
-        return $this->bookingTypeIdsOf(['admin_']);
+        return $this->bookingTypeIdsOf([PermissionEnum::ADMIN->value]);
     }
 
     public function ictAdminOfBookingTypeIds(): array
     {
-        return $this->bookingTypeIdsOf(['admin_ict_']);
+        return $this->bookingTypeIdsOf([PermissionEnum::ADMIN_ICT->value]);
     }
 
     public function isIctAdmin(): bool
     {
         return $this->ictAdminOfBookingTypeIds() !== [];
+    }
+
+    public function infosecAdminOfBookingTypeIds(): array
+    {
+        return $this->bookingTypeIdsOf([PermissionEnum::ADMIN_INFOSEC->value]);
+    }
+
+    public function isInfosecAdmin(): bool
+    {
+        return $this->infosecAdminOfBookingTypeIds() !== [];
     }
 
     /** @return array<int, int> */
@@ -127,8 +162,8 @@ final class AccessScope
             return [];
         }
 
-        $asOfficer = array_intersect($this->bookingTypeIdsOf(['infosec_officer_']), BookingTypeEnum::infosecGatedIds());
-        $asDesk = $this->bookingTypeIdsOf(['admin_', 'admin_ict_', 'vice_approver_']);
+        $asOfficer = array_intersect($this->bookingTypeIdsOf([PermissionEnum::INFOSEC_OFFICER->value]), BookingTypeEnum::infosecGatedIds());
+        $asDesk = $this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), PermissionEnum::VICE_APPROVER->value]);
 
         return array_values(array_diff($asOfficer, $asDesk));
     }
@@ -141,7 +176,7 @@ final class AccessScope
     public function isHandlerOnly(): bool
     {
         return !$this->isSuperAdmin()
-            && !$this->isAdmin()
+            && !$this->isCommander()
             && $this->approverOfBookingTypeIds() === []
             && $this->officerBookingTypeIds() === []
             && $this->routeOwnerBookingTypeIds() === []
@@ -157,11 +192,11 @@ final class AccessScope
         if ($this->isRouteType($bookingTypeId)) {
             return in_array($bookingTypeId, $this->routeBookingTypeIds(), true)
                 && !in_array($bookingTypeId, $this->routeOwnerBookingTypeIds(), true)
-                && !in_array($bookingTypeId, $this->adminOfBookingTypeIds(), true);
+                && !in_array($bookingTypeId, $this->commandedBookingTypeIds(), true);
         }
 
         return in_array($bookingTypeId, $this->managedBookingTypeIds(), true)
-            && !in_array($bookingTypeId, $this->adminOfBookingTypeIds(), true)
+            && !in_array($bookingTypeId, $this->commandedBookingTypeIds(), true)
             && !in_array($bookingTypeId, $this->approverOfBookingTypeIds(), true)
             && !in_array($bookingTypeId, $this->officerBookingTypeIds(), true);
     }
@@ -173,7 +208,7 @@ final class AccessScope
         }
 
         $ids = array_values(array_unique([
-            ...($this->isAdmin() ? $this->adminOfBookingTypeIds() : []),
+            ...$this->commandedBookingTypeIds(),
             ...$this->bookingTypeIdsOf(['approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_']),
             ...$this->routeOwnerBookingTypeIds(),
             ...$this->officerBookingTypeIds(),
@@ -213,9 +248,11 @@ final class AccessScope
     public function can(string $capability): bool
     {
         return match ($capability) {
+            // Cross-system powers: the whole audit trail, the mobile sync and the global config stay with the super admin alone.
             'audit.view', 'sync.view', 'sync.operate', 'sla.manage', 'config.global' => $this->isSuperAdmin(),
-            'users.manage', 'reports.view', 'targets.manage' => $this->isSuperAdmin() || $this->isAdmin() || $this->isIctAdmin(),
-            'dashboard.view' => $this->isSuperAdmin() || $this->isAdmin() || $this->dashboardBookingTypeIds() !== [],
+            // Every commander, each inside the types they command (the services scope the rows).
+            'users.manage', 'reports.view', 'targets.manage' => $this->isSuperAdmin() || $this->isCommander(),
+            'dashboard.view' => $this->isSuperAdmin() || $this->isCommander() || $this->dashboardBookingTypeIds() !== [],
             default => false,
         };
     }

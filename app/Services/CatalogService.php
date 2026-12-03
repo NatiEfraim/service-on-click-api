@@ -40,8 +40,12 @@ class CatalogService
             'permissions' => $scope->permissions,
             'capabilities' => collect(self::CAPABILITIES)->mapWithKeys(fn (string $capability): array => [$capability => $scope->can($capability)])->all(),
             'is_super_admin' => $scope->isSuperAdmin(),
+            // is_admin keeps its old meaning - מפקד מחנה. The other two name the commander of each web-only system,
+            // and commanded_booking_types is what this person leads, whichever of the three they are.
             'is_admin' => $scope->isAdmin(),
             'is_ict_admin' => $scope->isIctAdmin(),
+            'is_infosec_admin' => $scope->isInfosecAdmin(),
+            'commanded_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->commandedBookingTypeIds(),
             'is_handler_only' => $scope->isHandlerOnly(),
             'managed_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->managedBookingTypeIds(),
             'dashboard_booking_types' => $scope->dashboardBookingTypeIds(),

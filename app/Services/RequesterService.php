@@ -248,7 +248,9 @@ class RequesterService
         foreach ($permissionNames as $permissionName) {
             $parsed = PermissionEnum::parsePermissionName($permissionName);
 
-            if ($parsed !== null && in_array($parsed['permission'], [PermissionEnum::INFOSEC_OFFICER, PermissionEnum::ADMIN_ICT], true)) {
+            // The ביטחון מידע / תקשוב people open the requests of the types they stand over; the camp commander keeps
+            // the plain requester rule of their own types (the camp forms already name their requester role).
+            if ($parsed !== null && in_array($parsed['permission'], [PermissionEnum::INFOSEC_OFFICER, PermissionEnum::ADMIN_ICT, PermissionEnum::ADMIN_INFOSEC], true)) {
                 $handledTypeIds[] = $parsed['booking_type_id'];
             }
         }

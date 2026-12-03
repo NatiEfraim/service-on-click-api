@@ -34,8 +34,10 @@ class RoleAndPermissionSeeder extends Seeder
         // The clearance grant route (type 14): its requester and its interview coordinator.
         RoleEnum::DEPARTMENT_SECURITY_OFFICER,
         RoleEnum::INTERVIEW_COORDINATOR,
-        // The ICT service desk commander (types 20-25 only, through the ICT route).
+        // The ICT service desk commander (the תקשוב types, through the ICT route).
         RoleEnum::ADMIN_ICT,
+        // The ביטחון מידע commander (types 14-16): what מפקד תקשוב is to תקשוב.
+        RoleEnum::ADMIN_INFOSEC,
     ];
 
     public function run(): void

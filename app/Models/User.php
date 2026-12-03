@@ -97,14 +97,25 @@ class User extends Authenticatable
         return $role ? RoleEnum::fromSpatieRole($role) : null;
     }
 
+    /**
+     * Roles this user may neither see nor change on somebody else. Nobody reaches a super admin through the API; the
+     * three system commanders are invisible to each other, since only the super admin appoints a commander; and the
+     * ביטחון מידע officer answers to the ביטחון מידע commander alone, who needs to appoint and remove them.
+     */
     public function unmanageableRoleNames(): array
     {
         $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
 
-        if (!$this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
-            $names[] = RoleEnum::ADMIN->toSpatieRoleName();
+        if ($this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return $names;
+        }
+
+        foreach (RoleEnum::commanderRoles() as $commander) {
+            $names[] = $commander->toSpatieRoleName();
+        }
+
+        if (!$this->hasRole(RoleEnum::ADMIN_INFOSEC->toSpatieRoleName())) {
             $names[] = RoleEnum::INFOSEC_OFFICER->toSpatieRoleName();
-            $names[] = RoleEnum::ADMIN_ICT->toSpatieRoleName();
         }
 
         return $names;
