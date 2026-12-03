@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Workflow\InfosecGate;
 use App\Domain\Workflow\Workflow;
 use App\Enums\ActionTypeEnum;
 use App\Enums\BookingTypeEnum;
@@ -117,7 +118,10 @@ class RequesterService
             'after' => ['found' => $result['found'], 'available' => $result['available'], 'source' => $result['source']],
         ], $user);
 
-        return ['found' => $result['found'], 'available' => $result['available'], 'person' => $result['person']];
+        // The classification never reaches the browser: it is the server's own input to InfosecGate, not a form value.
+        $person = $result['person'] === null ? null : array_diff_key($result['person'], ['clearance_level' => true]);
+
+        return ['found' => $result['found'], 'available' => $result['available'], 'person' => $person];
     }
 
     public function hasPersonLookup(int $bookingTypeId, ?int $unitId): bool
@@ -139,7 +143,6 @@ class RequesterService
         $unitId = (int) $user->unit_id;
 
         return DB::transaction(function () use ($request, $bookingTypeId, $user, $unitId): Booking {
-            $initialStatus = app(Workflow::class)->initialStatus($bookingTypeId);
             $webOnly = BookingTypeEnum::isWebOnlyId($bookingTypeId);
 
             $fields = FormField::where('booking_type_id', $bookingTypeId)
@@ -147,7 +150,11 @@ class RequesterService
                 ->get()
                 ->keyBy('id');
 
-            [$values, $lookup] = $this->applyPersonLookup($fields, $request->input('values', []));
+            [$values, $lookup, $person] = $this->applyPersonLookup($fields, $request->input('values', []));
+
+            // The gate reads the looked-up person, never the browser: it must run after the lookup and before the status.
+            $gate = $this->infosecGate($bookingTypeId, $fields, $values, $person);
+            $initialStatus = app(Workflow::class)->initialStatus($bookingTypeId, $gate['required']);
 
             $booking = Booking::create([
                 'unit_id' => $unitId,
@@ -158,6 +165,7 @@ class RequesterService
                 'status_changed_at' => now(),
                 'is_exported' => false,
                 'is_status_exported' => $webOnly,
+                'needs_infosec_approval' => $gate['required'],
             ]);
 
             $this->storeValues($booking, $values, $fields, $request->input('option_values', []));
@@ -183,7 +191,7 @@ class RequesterService
                 'booking_serial' => $booking->serial_number,
                 'unit_id' => $unitId,
                 'booking_type_id' => $bookingTypeId,
-                'after' => ['status_id' => $initialStatus->value, 'lookup' => $lookup],
+                'after' => ['status_id' => $initialStatus->value, 'lookup' => $lookup, 'infosec_gate' => $gate['reason']],
                 'source' => 'web',
             ], $user);
 
@@ -343,24 +351,25 @@ class RequesterService
         };
     }
 
+    /** @return array{0: array<int|string, mixed>, 1: ?string, 2: ?array<string, mixed>} values, what the lookup did, and the person it found */
     private function applyPersonLookup($fields, array $values): array
     {
         $lookupField = $fields->first(fn (FormField $field): bool => $field->lookup_source === 'person' && (bool) $field->is_active);
 
         if ($lookupField === null) {
-            return [$values, null];
+            return [$values, null, null];
         }
 
         $personalNumber = trim((string) ($values[$lookupField->id] ?? $values[(string) $lookupField->id] ?? ''));
 
         if ($personalNumber === '') {
-            return [$values, null];
+            return [$values, null, null];
         }
 
         $result = $this->personLookup->byPersonalNumber($personalNumber);
 
         if (!$result['found']) {
-            return [$values, $result['available'] ? 'not_found' : 'unavailable'];
+            return [$values, $result['available'] ? 'not_found' : 'unavailable', null];
         }
 
         foreach ($fields as $field) {
@@ -395,7 +404,42 @@ class RequesterService
             $values[$field->id] = $looked;
         }
 
-        return [$values, 'found'];
+        return [$values, 'found', $result['person']];
+    }
+
+    /**
+     * Does this new request wait for ביטחון מידע? Decided here, on the server, from the person the registry returned.
+     *
+     * @return array{required: bool, reason: string}
+     */
+    private function infosecGate(int $bookingTypeId, $fields, array $values, ?array $person): array
+    {
+        // The rule itself lives in InfosecGate; this only spares the lookups on a type that never meets the gate.
+        if (!in_array($bookingTypeId, BookingTypeEnum::infosecGatedIds(), true)) {
+            return InfosecGate::decide(null, null, null);
+        }
+
+        $type = BookingTypeEnum::fromBookingTypeName((string) BookingType::query()->whereKey($bookingTypeId)->value('name'));
+
+        return InfosecGate::decide($type, $person, $this->chosenOptionName($fields, $values, 'network'));
+    }
+
+    /** The NAME of the option chosen in a select, by field name; null when the form has no such field or nothing was picked. */
+    private function chosenOptionName($fields, array $values, string $fieldName): ?string
+    {
+        $field = $fields->first(fn (FormField $candidate): bool => $candidate->field_name === $fieldName);
+
+        if ($field === null) {
+            return null;
+        }
+
+        $optionId = $values[$field->id] ?? $values[(string) $field->id] ?? null;
+
+        if ($optionId === null || $optionId === '') {
+            return null;
+        }
+
+        return OptionField::query()->whereKey((int) $optionId)->where('form_field_id', $field->id)->value('name');
     }
 
     private function storeValues(Booking $booking, array $values, $fields, array $typed = []): void

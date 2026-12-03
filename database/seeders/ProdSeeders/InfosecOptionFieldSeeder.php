@@ -46,11 +46,14 @@ class InfosecOptionFieldSeeder extends Seeder
         }
 
         // The codes rank the levels (ClearanceLevel) for the registry check.
-        $this->seedOptions($bookingTypeId, ClearanceGrantFields::REQUESTED_LEVEL, [
+        $levels = [
             'שמור' => ClearanceLevel::RESTRICTED,
             'סודי' => ClearanceLevel::SECRET,
             'סודי ביותר' => ClearanceLevel::TOP_SECRET,
-        ]);
+            'סודי ביותר קהילייה' => ClearanceLevel::TOP_SECRET_COMMUNITY,
+        ];
+        $this->seedOptions($bookingTypeId, ClearanceGrantFields::REQUESTED_LEVEL, $levels);
+        $this->retireOtherOptions($bookingTypeId, ClearanceGrantFields::REQUESTED_LEVEL, array_keys($levels));
 
         // סוג שירות mirrors Vatican's population list (GET /api/populations) EXACTLY BY NAME: a person-lookup returns
         // service_type = the population's name, and the frontend locks the select onto the option whose name equals it.
@@ -67,11 +70,14 @@ class InfosecOptionFieldSeeder extends Seeder
         $this->seedOptions($bookingTypeId, 'service_type', $serviceTypes);
         // Drop the old placeholder (אע"צ) and anything no longer in Vatican's list: archived if a request already used it, else deleted.
         $this->retireOtherOptions($bookingTypeId, 'service_type', array_keys($serviceTypes));
-        $this->seedOptions($bookingTypeId, 'preferred_interview_location', [
-            'צפון' => 'north',
-            'מרכז' => 'center',
-            'דרום' => 'south',
-        ]);
+        // 2026-12-03: the two places interviews are actually held; צפון/מרכז/דרום leave the form the same way - archived
+        // when a request already chose one, deleted otherwise.
+        $interviewLocations = [
+            'עיר הבה"דים' => 'bahadim_city',
+            'גדעונים' => 'gideonim',
+        ];
+        $this->seedOptions($bookingTypeId, 'preferred_interview_location', $interviewLocations);
+        $this->retireOtherOptions($bookingTypeId, 'preferred_interview_location', array_keys($interviewLocations));
     }
 
     private function seedRemovableMediaOptions(): void

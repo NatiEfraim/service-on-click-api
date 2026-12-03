@@ -35,6 +35,7 @@ enum StatusBookingEnum: int
     case AWAITING_CLEARANCE = 104;
     case CLEARANCE_GRANTED = 105;
     case IN_SERVICE_DESK = 151;
+    case AWAITING_INFOSEC_APPROVAL = 152;
 
     /** Resolves the enum from `statuses.name`. */
     public static function fromStatusName(string $name): ?self
@@ -65,6 +66,7 @@ enum StatusBookingEnum: int
             'awaiting_clearance' => self::AWAITING_CLEARANCE,
             'clearance_granted' => self::CLEARANCE_GRANTED,
             'in_service_desk' => self::IN_SERVICE_DESK,
+            'awaiting_infosec_approval' => self::AWAITING_INFOSEC_APPROVAL,
             default => null,
         };
     }
@@ -97,6 +99,7 @@ enum StatusBookingEnum: int
             self::AWAITING_CLEARANCE => 'awaiting_clearance',
             self::CLEARANCE_GRANTED => 'clearance_granted',
             self::IN_SERVICE_DESK => 'in_service_desk',
+            self::AWAITING_INFOSEC_APPROVAL => 'awaiting_infosec_approval',
         };
     }
 
@@ -134,6 +137,7 @@ enum StatusBookingEnum: int
             self::AWAITING_CLEARANCE => 23,
             self::CLEARANCE_GRANTED => 24,
             self::IN_SERVICE_DESK => 25,
+            self::AWAITING_INFOSEC_APPROVAL => 26,
         };
     }
 
@@ -205,7 +209,7 @@ enum StatusBookingEnum: int
             self::WAITING_FOR_EXTERNAL_PARTY => ActionTypeEnum::MOVE_TO_WAITING_EXTERNAL_PARTY,
             self::INTERVIEW_ASSIGNMENT => ActionTypeEnum::RETURN_STAGE,
             self::INTERVIEW_SCHEDULED, self::INTERVIEWED, self::AWAITING_CLEARANCE, self::CLEARANCE_GRANTED => ActionTypeEnum::ADVANCE_STAGE,
-            self::IN_SERVICE_DESK => ActionTypeEnum::ADVANCE_STAGE,
+            self::IN_SERVICE_DESK, self::AWAITING_INFOSEC_APPROVAL => ActionTypeEnum::ADVANCE_STAGE,
         };
     }
 
@@ -296,6 +300,7 @@ enum StatusBookingEnum: int
             self::AWAITING_CLEARANCE => 'ממתין לקבלת הכשר',
             self::CLEARANCE_GRANTED => 'קיבל הכשר ביטחוני',
             self::IN_SERVICE_DESK => 'בטיפול המוקד',
+            self::AWAITING_INFOSEC_APPROVAL => 'ממתין לאישור ביטחון מידע',
         };
     }
 
@@ -309,6 +314,7 @@ enum StatusBookingEnum: int
             self::AWAITING_CLEARANCE => 'ממתין לקבלת הכשר ביטחוני',
             self::CLEARANCE_GRANTED => 'הסיווג הביטחוני נקלט והבקשה נסגרה',
             self::IN_SERVICE_DESK => 'הקריאה בטיפול צוות המוקד',
+            self::AWAITING_INFOSEC_APPROVAL => 'הקריאה ממתינה לאישור ביטחון מידע',
             self::RECEIVED => 'התקבלה בהצלחה',
             self::PROCESSING,
             self::VICE_APPROVER_APPROVED,
@@ -369,6 +375,7 @@ enum StatusBookingEnum: int
             self::AWAITING_CLEARANCE => 'הבקשה ממתינה לקבלת הכשר ביטחוני',
             self::CLEARANCE_GRANTED => 'הסיווג נקלט והבקשה נסגרה',
             self::IN_SERVICE_DESK => 'נציג מוקד מטפל בקריאה',
+            self::AWAITING_INFOSEC_APPROVAL => 'הקריאה ממתינה להחלטת קצין ביטחון מידע',
             self::PROCESSING,
             self::VICE_APPROVER_APPROVED => 'הבקשה ממתינה לאישור סופי',
             self::VICE_APPROVER_REJECTED => 'בקשה ממתינה לביטול סופי',

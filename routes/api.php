@@ -43,6 +43,8 @@ Route::controller(RequesterController::class)
             // A personal-data oracle: its own, tighter limit.
             Route::get('/person-lookup', 'personLookup')->middleware('throttle:20,1');
             Route::get('/infosec-guidelines', 'infosecGuidelines');
+            // The blank form of a type, for the requester to fill in by hand and scan back as an attachment.
+            Route::get('/form-template/{bookingTypeId}', 'formTemplate')->whereNumber('bookingTypeId');
             Route::get('/counters', 'counters');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');
@@ -154,6 +156,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
         Route::put('/update-option/{formFieldId}', 'updateOption');
         Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
         Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
+        Route::post('/form-template/{bookingTypeId}', 'uploadFormTemplate')->whereNumber('bookingTypeId');
         Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
         Route::delete('/remove-option/{formFieldId}', 'removeOption');
     });
@@ -175,6 +178,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::put('/update-option/{formFieldId}', 'updateOption');
             Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
             Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
+            Route::post('/form-template/{bookingTypeId}', 'uploadFormTemplate')->whereNumber('bookingTypeId');
             Route::put('/update-statement/{unitId}/{bookingTypeId}', 'updateStatement');
             Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
             Route::delete('/remove-option/{formFieldId}', 'removeOption');

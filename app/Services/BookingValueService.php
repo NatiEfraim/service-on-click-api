@@ -266,7 +266,7 @@ class BookingValueService
             throw new DomainError('הקריאה עודכנה בינתיים. יש לרענן ולבדוק את המצב העדכני.', 409);
         }
 
-        if (!$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
+        if (!$scope->canSee($booking)) {
             throw new DomainError('הקריאה לא ניתנת לביצוע.', 404);
         }
 

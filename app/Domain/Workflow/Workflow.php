@@ -52,12 +52,20 @@ final class Workflow
         return array_values(array_unique($ids));
     }
 
-    /** The status a new booking of the type is created in. */
-    public function initialStatus(int $bookingTypeId): Status
+    /** The status a new booking of the type is created in; a gated ICT request starts one step earlier. */
+    public function initialStatus(int $bookingTypeId, bool $needsInfosecApproval = false): Status
     {
         $route = $this->routeFor($bookingTypeId);
 
-        return $route === null ? Status::RECEIVED : Status::from($route->initialStatus());
+        if ($route === null) {
+            return Status::RECEIVED;
+        }
+
+        if ($needsInfosecApproval && $route instanceof Routes\IctServiceDeskRoute && $route->hasInfosecGate()) {
+            return Status::from($route->gatedInitialStatus());
+        }
+
+        return Status::from($route->initialStatus());
     }
 
     public function transitionFor(int $bookingTypeId, Status $from, Status $to): ?Transition

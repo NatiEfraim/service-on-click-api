@@ -13,11 +13,13 @@ final class RouteRegistry
             BookingTypeEnum::CLEARANCE_GRANT_BOOKING->name => new ClearanceGrantRoute(),
         ];
 
-        // One route object serves the six ICT types (20-25).
+        // Two route objects serve the ICT types: the plain service desk, and the one that may start at ביטחון מידע.
         $ict = new IctServiceDeskRoute();
+        $gated = new IctServiceDeskRoute(infosecGate: true);
+        $gatedCases = BookingTypeEnum::infosecGatedCases();
 
         foreach (IctServiceDeskRoute::bookingTypes() as $type) {
-            $definitions[$type->name] = $ict;
+            $definitions[$type->name] = in_array($type, $gatedCases, true) ? $gated : $ict;
         }
 
         return $definitions;

@@ -19,6 +19,7 @@ use App\Models\OptionField;
 use App\Models\SystemReference;
 use App\Models\User;
 use App\Support\AccessScope;
+use App\Support\AttachmentGuidance;
 use App\Traits\CancelsBookingsOnRestrictionDates;
 use Carbon\Carbon;
 
@@ -102,6 +103,9 @@ class SettingsService
                 'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
             'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),
+            // The blank form the requester downloads, fills by hand and scans back. A type with no note asks for none.
+            'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
+            'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
             'sections' => FormSectionEnum::rows(),
             'options' => OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())

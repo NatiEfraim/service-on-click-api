@@ -62,7 +62,17 @@ class RoleAccessTest extends ManagementTestCase
             BookingTypeEnum::USER_RENAME_BOOKING,
             BookingTypeEnum::USER_OPEN_BOOKING,
             BookingTypeEnum::USER_MOVE_BOOKING,
+            BookingTypeEnum::NETWORK_FOLDERS_BOOKING,
         ]);
+    }
+
+    /** The ICT types whose requests may wait for ביטחון מידע before the desk. @return array<int, int> */
+    private function gatedIctTypeIds(): array
+    {
+        $ids = BookingTypeEnum::infosecGatedIds();
+        sort($ids);
+
+        return $ids;
     }
 
     private function clearanceTypeId(): int
@@ -269,8 +279,11 @@ class RoleAccessTest extends ManagementTestCase
         $this->booking($this->ictTypeIds()[0]);
 
         $infosec = $this->me(self::INFOSEC_OFFICER);
-        $this->assertSame(array_merge([$this->clearanceTypeId()], $this->infosecTypeIds()), $infosec['managed_booking_types']);
-        $this->assertSame($infosec['managed_booking_types'], $infosec['dashboard_booking_types']);
+        $ownTypes = array_merge([$this->clearanceTypeId()], $this->infosecTypeIds());
+        // 2026-12-03: they also stand at the gate of the ICT types that need their approval, so those are theirs to work...
+        $this->assertSame(array_merge($ownTypes, $this->gatedIctTypeIds()), $infosec['managed_booking_types']);
+        // ... but a gate is not a domain: the dashboard stays their own three types.
+        $this->assertSame($ownTypes, $infosec['dashboard_booking_types']);
         $this->assertTrue($infosec['capabilities']['dashboard.view']);
         $this->assertFalse($infosec['is_handler_only']);
 

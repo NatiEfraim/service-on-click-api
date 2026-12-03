@@ -36,6 +36,7 @@ class IctFormFieldSeeder extends Seeder
             $this->seedUserRenameFields();
             $this->seedUserOpenFields();
             $this->seedUserMoveFields();
+            $this->seedNetworkFoldersFields();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -136,7 +137,7 @@ class IctFormFieldSeeder extends Seeder
         $this->create($id, 'personal_number', 'מ.א', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר אישי',
             'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
-        ], position: 10, lookupSource: 'person');
+        ], position: 10, lookupSource: 'person', hint: 'אע"צ - יש להוסיף את הקידומת 9 לפני המספר האישי');
         // מותיקן, נעול (locked once the person is found). Text, not a number: an ID number may start with 0.
         $this->create($id, 'personal_id', 'ת.ז', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר תעודת זהות',
@@ -147,6 +148,11 @@ class IctFormFieldSeeder extends Seeder
         // מותיקן, נעול - the rank object's name as Vatican serves it; for a person Vatican holds no rank for, the
         // lookup returns null and the screen asks the person to type it (דרגה לא התקבלה מהוותיקן - יש להזין ידנית).
         $this->text($id, 'rank', 'דרגה', 'יש להזין דרגה', position: 50, autofillKey: 'rank');
+        // 2026-12-03: Vatican's population, mirrored by name (IctOptionFieldSeeder). It is what decides whether the
+        // request waits for ביטחון מידע before the desk queue - see App\Domain\Workflow\InfosecGate.
+        $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, [
+            'required' => 'יש לבחור סוג שירות',
+        ], position: 55, autofillKey: 'service_type');
         // מותיקן, ניתן לעריכה
         $this->create($id, 'phone', 'טלפון נייד', FieldTypeEnum::TEL, true, [
             'required' => 'יש להזין מספר טלפון',
@@ -190,6 +196,31 @@ class IctFormFieldSeeder extends Seeder
         $this->create($id, 'permissions_removal_ack', 'אני מאשר/ת - בעת העברת היחידה יוסרו לי ההרשאות הקיימות', FieldTypeEnum::CHECKBOX, true, [
             'accepted' => 'יש לאשר את הסרת ההרשאות',
         ], position: 30);
+    }
+
+    // ---------------------------------------------------------------------------
+    // תיקיות רשת
+    // ---------------------------------------------------------------------------
+
+    /**
+     * 2026-12-03: every request here waits for ביטחון מידע before the desk queue (BookingTypeEnum::infosecGatedCases).
+     * The field list is the one the requirements sheet implies; the product owner is still to confirm it.
+     */
+    private function seedNetworkFoldersFields(): void
+    {
+        $id = BookingTypeEnum::NETWORK_FOLDERS_BOOKING->getBookingTypeId();
+        if (!$id) {
+            return;
+        }
+
+        $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 10);
+        $this->text($id, 'folder_path', 'נתיב התיקייה', 'יש להזין את נתיב התיקייה', max: 500, position: 20);
+        $this->create($id, 'access_type', 'סוג ההרשאה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג הרשאה'], position: 30);
+        $this->create($id, 'justification', 'הצדקה לבקשה', FieldTypeEnum::TEXT_AREA, true, [
+            'required' => 'יש לפרט את ההצדקה לבקשה',
+            'string' => 'פורמט אינו תקין',
+            'max:1000' => 'ניתן להזין עד 1000 תווים',
+        ], position: 40);
     }
 
     // ---------------------------------------------------------------------------

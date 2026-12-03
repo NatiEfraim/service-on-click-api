@@ -46,8 +46,10 @@ class StatusSeeder extends Seeder
             'interviewed' => 'תוחקר',
             'awaiting_clearance' => 'ממתין לקבלת הכשר',
             'clearance_granted' => 'קיבל הכשר ביטחוני',
-            // ICT service desk route (types 20-25), web only: see App\Domain\Workflow\Routes\IctServiceDeskRoute
+            // ICT service desk route (types 20-26), web only: see App\Domain\Workflow\Routes\IctServiceDeskRoute
             'in_service_desk' => 'בטיפול המוקד',
+            // The gated shape of that route (פתיחת משתמש, תיקיות רשת): the step before the desk queue
+            'awaiting_infosec_approval' => 'ממתין לאישור ביטחון מידע',
         ];
 
         foreach ($statusTypes as $statusType => $statusTypeDisplayName) {

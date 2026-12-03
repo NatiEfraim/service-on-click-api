@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Domain\Workflow\Workflow;
+use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Models\Booking;
@@ -112,6 +113,24 @@ final class AccessScope
         }
 
         return $ids;
+    }
+
+    /**
+     * ICT types the user reaches ONLY as the ביטחון מידע gate. There they see just the requests that actually needed
+     * the approval - not the ones the gate let through to the desk on their own.
+     *
+     * @return array<int, int>
+     */
+    public function infosecGateOnlyBookingTypeIds(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return [];
+        }
+
+        $asOfficer = array_intersect($this->bookingTypeIdsOf(['infosec_officer_']), BookingTypeEnum::infosecGatedIds());
+        $asDesk = $this->bookingTypeIdsOf(['admin_', 'admin_ict_', 'vice_approver_']);
+
+        return array_values(array_diff($asOfficer, $asDesk));
     }
 
     public function isRouteType(int $bookingTypeId): bool
@@ -241,6 +260,12 @@ final class AccessScope
             });
         }
 
+        if (($gateOnly = $this->infosecGateOnlyBookingTypeIds()) !== []) {
+            $query->where(fn (Builder $where) => $where
+                ->whereNotIn('booking_type_id', $gateOnly)
+                ->orWhere('needs_infosec_approval', true));
+        }
+
         return $query;
     }
 
@@ -250,9 +275,26 @@ final class AccessScope
             || ($unitId !== null && $unitId === $this->user->unit_id && in_array($bookingTypeId, $this->managedBookingTypeIds(), true));
     }
 
-    public function canSeeBooking(?int $unitId, int $bookingTypeId, ?int $statusId = null, ?int $departmentId = null): bool
+    /** canSeeBooking() for a loaded booking: the one place that knows which of its columns the check reads. */
+    public function canSee(Booking $booking): bool
+    {
+        return $this->canSeeBooking(
+            $booking->unit_id,
+            (int) $booking->booking_type_id,
+            $booking->positionStatus()->value,
+            $booking->department_id === null ? null : (int) $booking->department_id,
+            (bool) $booking->needs_infosec_approval,
+        );
+    }
+
+    public function canSeeBooking(?int $unitId, int $bookingTypeId, ?int $statusId = null, ?int $departmentId = null, ?bool $needsInfosecApproval = null): bool
     {
         if (!$this->managesBooking($unitId, $bookingTypeId)) {
+            return false;
+        }
+
+        // Reached only as the ביטחון מידע gate: a request the gate waved through is none of the officer's business.
+        if ($needsInfosecApproval !== true && in_array($bookingTypeId, $this->infosecGateOnlyBookingTypeIds(), true)) {
             return false;
         }
 

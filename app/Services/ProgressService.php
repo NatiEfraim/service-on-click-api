@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Workflow\TypeRoute;
 use App\Domain\Workflow\Workflow;
 use App\Enums\StatusBookingEnum;
 use App\Models\ApplicationLog;
@@ -27,7 +28,7 @@ class ProgressService
             return null;
         }
 
-        $steps = $route->steps();
+        $steps = $this->stepsOf($booking, $route);
         $labels = Status::query()->whereIn('id', [...$steps, StatusBookingEnum::REJECTED->value])->pluck('display_name', 'id');
         $at = $this->latestEntryPerStatus($booking);
         $currentStatusId = (int) $booking->status_id;
@@ -89,6 +90,26 @@ class ProgressService
         }
 
         return $rows;
+    }
+
+    /**
+     * The steps this booking actually walks. A תקשוב request the gate waved straight through never visited ביטחון
+     * מידע, so its bar must not show that step at all - let alone as one it passed.
+     *
+     * @return array<int, int>
+     */
+    private function stepsOf(Booking $booking, TypeRoute $route): array
+    {
+        $steps = $route->steps();
+
+        if ((bool) $booking->needs_infosec_approval) {
+            return $steps;
+        }
+
+        return array_values(array_filter(
+            $steps,
+            fn (int $statusId): bool => $statusId !== StatusBookingEnum::AWAITING_INFOSEC_APPROVAL->value,
+        ));
     }
 
     private function latestEntryPerStatus(Booking $booking): array

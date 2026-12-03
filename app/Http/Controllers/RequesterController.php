@@ -4,11 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Enums\BookingTypeEnum;
 use App\Http\Requests\StoreBookingRequest;
+use App\Services\BookingSuperAdminManagementService;
 use App\Services\PersonLookupService;
 use App\Services\RequesterService;
+use App\Support\AttachmentGuidance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 class RequesterController extends Controller
@@ -36,14 +40,41 @@ class RequesterController extends Controller
         return response()->json([
             'data' => $fields,
             'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
+            'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
+            'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
         ], Response::HTTP_OK);
+    }
+
+    /** GET /requester/form-template/{bookingTypeId} - the blank form the requester fills in by hand and scans back. */
+    public function formTemplate(int $bookingTypeId): Response
+    {
+        if (!in_array($bookingTypeId, $this->requesterService->availableBookingTypeIds(Auth::user()), true)) {
+            return response()->json(['message' => 'אין הרשאה לסוג בקשה זה'], Response::HTTP_FORBIDDEN);
+        }
+
+        $key = AttachmentGuidance::templateKey($bookingTypeId);
+
+        try {
+            $disk = Storage::disk(config('filesystems.storage_service'));
+
+            if ($disk->exists($key)) {
+                return response($disk->get($key), Response::HTTP_OK, [
+                    'Content-Type' => 'application/pdf',
+                    'Content-Disposition' => 'inline; filename="form-template.pdf"',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Form template: storage unreachable: ' . $e->getMessage());
+        }
+
+        return response()->json(['message' => 'הטופס להורדה אינו זמין כעת'], Response::HTTP_SERVICE_UNAVAILABLE);
     }
 
     public function infosecGuidelines(): Response
     {
         try {
-            $disk = \Illuminate\Support\Facades\Storage::disk(config('filesystems.storage_service'));
-            $key = \App\Services\BookingSuperAdminManagementService::INFOSEC_GUIDELINES_KEY;
+            $disk = Storage::disk(config('filesystems.storage_service'));
+            $key = BookingSuperAdminManagementService::INFOSEC_GUIDELINES_KEY;
 
             if ($disk->exists($key)) {
                 return response($disk->get($key), Response::HTTP_OK, [
@@ -52,7 +83,7 @@ class RequesterController extends Controller
                 ]);
             }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Infosec guidelines: storage unreachable, serving the fallback: ' . $e->getMessage());
+            Log::warning('Infosec guidelines: storage unreachable, serving the fallback: ' . $e->getMessage());
         }
 
         $path = (string) (config('services.ict.infosec_guidelines_file') ?: resource_path('docs/infosec-guidelines-placeholder.pdf'));

@@ -70,7 +70,7 @@ class ClearanceGrantFormTest extends ManagementTestCase
             'commander_name' => 'דני דין',
             'commander_phone' => '0529876543',
             'requested_level' => $this->optionId('requested_level', 'secret'),
-            'preferred_interview_location' => $this->optionId('preferred_interview_location', 'center'),
+            'preferred_interview_location' => $this->optionId('preferred_interview_location', 'bahadim_city'),
             'candidate_role' => 'קצין מבצעים',
             'role_characteristics' => 'חשיפה למידע מסווג',
             'notes' => 'אין הערות',
@@ -122,7 +122,13 @@ class ClearanceGrantFormTest extends ManagementTestCase
         $this->assertFalse($byName['branch']['is_required']);
         $this->assertIsArray($byName['personal_id']['validations'], 'validations is an object, not a JSON string');
         $this->assertSame('תעודת זהות חייבת להכיל 9 ספרות בדיוק', $byName['personal_id']['validations']['regex:/^\d{9}$/']);
-        $this->assertSame(['restricted', 'secret', 'top_secret'], array_column($byName['requested_level']['options'], 'code'));
+        $this->assertSame('רמת סיווג נדרשת', $byName['requested_level']['field_display_name']);
+        $this->assertSame(['restricted', 'secret', 'top_secret', 'top_secret_community'], array_column($byName['requested_level']['options'], 'code'));
+        $this->assertSame(['שמור', 'סודי', 'סודי ביותר', 'סודי ביותר קהילייה'], array_column($byName['requested_level']['options'], 'name'));
+        // The interview is held in one of two places; צפון/מרכז/דרום left the form.
+        $this->assertSame(['עיר הבה"דים', 'גדעונים'], array_column($byName['preferred_interview_location']['options'], 'name'));
+        // אע"צ carry a 9 before their personal number - the form says so under the lookup field.
+        $this->assertSame('אע"צ - יש להוסיף את הקידומת 9 לפני המספר האישי', $byName['personal_number']['hint']);
         // 2026-12-02: סוג שירות mirrors Vatican's population list (GET /api/populations) EXACTLY by name, so a person-lookup
         // (service_type = the population name) matches an option by name and locks the select.
         $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], array_column($byName['service_type']['options'], 'name'));
@@ -165,6 +171,37 @@ class ClearanceGrantFormTest extends ManagementTestCase
         // The active list now mirrors Vatican's populations exactly, by name - so a lookup matches and locks.
         $active = OptionField::query()->where('form_field_id', $fieldId)->where('is_active', true)->whereNull('option_field_id')->orderBy('id')->pluck('name')->all();
         $this->assertSame(['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'], $active);
+    }
+
+    /** The attachments area: the scanning instructions, and the blank form - offered only once somebody uploaded one. */
+    public function test_the_form_carries_the_attachment_note_and_the_blank_form_to_download(): void
+    {
+        Storage::fake('minio');
+
+        $form = fn (): array => $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/form/' . self::TYPE)->assertOk()->json();
+
+        $before = $form();
+        $this->assertTrue($before['allows_attachments']);
+        $this->assertSame([
+            'יש לסרוק את שלושת העמודים כקובץ PDF מאוחד.',
+            'המועמד נדרש למלא ולחתום בכתב ידו בלבד.',
+            'יש למלא את הפרטים גם בראש העמודים.',
+            'לא לחתום באימות החתימה.',
+        ], $before['attachments_note']);
+        $this->assertNull($before['attachments_template_url'], 'nothing to download until a file is uploaded');
+        $this->as(self::SECURITY_OFFICER)->get('/api/requester/form-template/' . self::TYPE)->assertStatus(503);
+
+        // The infosec officer owns type 14, so they may replace its blank form; an approver may not.
+        $pdf = \Illuminate\Http\UploadedFile::fake()->create('interview.pdf', 20, 'application/pdf');
+        $this->as(self::APPROVER)->post('/api/bookings-admin-management/form-template/' . self::TYPE, ['file' => $pdf])->assertForbidden();
+        $this->as(self::INFOSEC_OFFICER)->post('/api/bookings-admin-management/form-template/' . self::TYPE, ['file' => $pdf])->assertOk();
+
+        $this->assertSame('/api/requester/form-template/' . self::TYPE, $form()['attachments_template_url']);
+        $this->as(self::SECURITY_OFFICER)->get('/api/requester/form-template/' . self::TYPE)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->as(self::PLAIN_USER)->get('/api/requester/form-template/' . self::TYPE)->assertForbidden();
+
+        // A type with no note of its own says so plainly.
+        $this->assertSame([], $this->as(self::PLAIN_USER)->getJson('/api/requester/form/15')->assertOk()->json('attachments_note'));
     }
 
     public function test_only_the_security_officer_and_the_super_admin_submit_the_clearance_grant(): void
@@ -433,7 +470,7 @@ class ClearanceGrantFormTest extends ManagementTestCase
         // Renaming without sending a code keeps it; the requester form and the settings carry it.
         $this->as(self::SUPER_ADMIN)->putJson($url, ['option_id' => $optionId, 'option_name' => 'שמור ביותר מאוד', 'has_category' => 0])->assertOk();
         $this->assertSame('ultra_secret', OptionField::query()->whereKey($optionId)->value('code'));
-        $this->assertSame(['restricted', 'secret', 'top_secret', 'ultra_secret'], array_column(collect($this->as(self::SECURITY_OFFICER)->getJson('/api/requester/form/' . self::TYPE)->json('data'))->firstWhere('field_name', 'requested_level')['options'], 'code'));
+        $this->assertSame(['restricted', 'secret', 'top_secret', 'top_secret_community', 'ultra_secret'], array_column(collect($this->as(self::SECURITY_OFFICER)->getJson('/api/requester/form/' . self::TYPE)->json('data'))->firstWhere('field_name', 'requested_level')['options'], 'code'));
         $this->assertContains('ultra_secret', array_column($this->as(self::SUPER_ADMIN)->getJson('/api/bookings-approver-management/settings/1/' . self::TYPE)->assertOk()->json('data.options'), 'code'));
     }
 }

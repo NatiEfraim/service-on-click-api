@@ -295,6 +295,15 @@ class BookingTypeSeeder extends Seeder
                         'position' => BookingTypePositionEnum::USER_MOVE_BOOKING->value,
                         'has_group' => true,
                     ],
+                    3 => [
+                        'id' => 26,
+                        'name' => 'network_folders',
+                        'display_name' => 'תיקיות רשת',
+                        'description' => 'בקשת הרשאה לתיקיית רשת',
+                        'icon' => BookingTypeIconEnum::NETWORK_FOLDERS_BOOKING->value,
+                        'position' => BookingTypePositionEnum::NETWORK_FOLDERS_BOOKING->value,
+                        'has_group' => true,
+                    ],
                 ],
             ],
         ];

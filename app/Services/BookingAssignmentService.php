@@ -74,7 +74,7 @@ class BookingAssignmentService
     {
         $booking = Booking::query()->where('serial_number', $serial)->first();
 
-        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, $booking->positionStatus()->value, $booking->department_id === null ? null : (int) $booking->department_id)) {
+        if ($booking === null || !$scope->canSee($booking)) {
             throw new DomainError('הקריאה לא ניתנת לביצוע.', 404);
         }
 
