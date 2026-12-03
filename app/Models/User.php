@@ -53,6 +53,15 @@ class User extends Authenticatable
                 $user->uuid = (string) Str::uuid();
             }
         });
+
+        // A field the users file carries changed: the person goes out again in the next users file. Role and permission
+        // changes already call markRolesChanged(); markRolesExported() writes with toBase(), which fires no event, so
+        // marking a person as sent does not reset them here.
+        static::updating(function (User $user) {
+            if ($user->isDirty(['personal_id', 'phone', 'unit_id', 'department_id']) && !$user->isDirty('is_exported_role')) {
+                $user->is_exported_role = false;
+            }
+        });
     }
 
     public function booking()

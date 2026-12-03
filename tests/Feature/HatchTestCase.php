@@ -40,10 +40,12 @@ abstract class HatchTestCase extends ImportJsonTestCase
             'services.digital-hatch.black_to_red_ftp_attachments_path' => '/' . self::ATTACHMENTS,
         ]);
 
-        // The mobile app knows the people by their ID number.
+        // The mobile app knows the people by their ID number, and takes a person only with a mobile phone number
+        // (UsersExportService leaves out and logs a person who has none).
         User::where('personal_number', self::SUPER_ADMIN)->update(['personal_id' => '000000001', 'phone' => '0501111111']);
         User::where('personal_number', self::VICE_APPROVER)->update(['personal_id' => '123456789', 'phone' => '0502222222']);
-        User::where('personal_number', self::PLAIN_USER)->update(['personal_id' => '223456789']);
+        User::where('personal_number', self::PLAIN_USER)->update(['personal_id' => '223456789', 'phone' => '0503333333']);
+        User::where('personal_number', self::NO_ROLE)->update(['phone' => '0504444444']);
     }
 
     protected function tearDown(): void
