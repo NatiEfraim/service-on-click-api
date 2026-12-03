@@ -54,10 +54,11 @@ class BookingTypeHasRoleSeeder extends Seeder
         }
     }
 
-    /** Infosec types: USER submits, INFOSEC_OFFICER handles. No generic ADMIN/APPROVER/VICE_APPROVER. @var array<int> */
+    /** Infosec types: USER submits, INFOSEC_OFFICER handles, ADMIN_INFOSEC commands. No generic ADMIN/APPROVER/VICE_APPROVER. @var array<int> */
     private array $infosecRoleIds = [
         RoleEnum::USER->value,
         RoleEnum::INFOSEC_OFFICER->value,
+        RoleEnum::ADMIN_INFOSEC->value,
     ];
 
     /** Infosec booking type ids (resolved once and cached). @var array<int>|null */

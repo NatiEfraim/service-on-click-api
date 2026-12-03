@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
+use App\Services\BookingSuperAdminManagementService;
 use App\Support\PermissionRules;
 use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
@@ -45,8 +46,15 @@ class AssignAdminRoleRequest extends FormRequest
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
             'role_assignments.*.booking_type_id' => 'required|integer|exists:booking_types,id',
-            'role_assignments.*.is_admin' => 'required_without:role_assignments.*.is_admin_ict|boolean',
-            'role_assignments.*.is_admin_ict' => 'required_without:role_assignments.*.is_admin|boolean',
+            // At least one commander flag per row; each flag that IS sent must be a boolean.
+            'role_assignments.*' => ['array', function (string $attribute, $value, \Closure $fail): void {
+                if (is_array($value) && array_intersect_key($value, BookingSuperAdminManagementService::commanderFlags()) === []) {
+                    $fail('אחד או יותר מהנתונים שנשלחו אינו תקין.');
+                }
+            }],
+            ...collect(BookingSuperAdminManagementService::commanderFlags())
+                ->mapWithKeys(fn (RoleEnum $commander, string $flagKey): array => ["role_assignments.*.{$flagKey}" => 'boolean'])
+                ->all(),
         ];
     }
 
@@ -73,17 +81,17 @@ class AssignAdminRoleRequest extends FormRequest
             'role_assignments.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.*.booking_type_id.required' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.*.booking_type_id.exists' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin.required_without' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin.boolean' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin_ict.required_without' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin_ict.boolean' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'role_assignments.*.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            ...collect(BookingSuperAdminManagementService::commanderFlags())
+                ->mapWithKeys(fn (RoleEnum $commander, string $flagKey): array => ["role_assignments.*.{$flagKey}.boolean" => 'אחד או יותר מהנתונים שנשלחו אינו תקין.'])
+                ->all(),
         ];
     }
 
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            $flags = ['is_admin' => RoleEnum::ADMIN, 'is_admin_ict' => RoleEnum::ADMIN_ICT];
+            $flags = BookingSuperAdminManagementService::commanderFlags();
 
             foreach ((array) $this->input('role_assignments', []) as $index => $assignment) {
                 if (!is_array($assignment)) {

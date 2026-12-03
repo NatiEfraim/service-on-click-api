@@ -23,64 +23,64 @@ Schedule::command(AdvanceWorkflowCommand::class)
 
 
 
-Schedule::command(ExportUsersJsonFtpCommand::class)
-    ->everyFifteenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ExportUsersJsonFtpCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
-Schedule::command(ExportBookingStatusJsonFtpCommand::class)
-    ->everyThirtyMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ExportBookingStatusJsonFtpCommand::class)
+//     ->everyThirtyMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
-Schedule::command(ExportSysRefJsonFtpCommand::class)
-    ->everyFifteenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ExportSysRefJsonFtpCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
 
 // r2b: the users file to the bucket - every 10 minutes.
-Schedule::command(ExportUsersJsonBucketCommand::class)
-    ->everyTenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(10);
+// Schedule::command(ExportUsersJsonBucketCommand::class)
+//     ->everyTenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(10);
 
-Schedule::command(ExportBookingStatusJsonBucketCommand::class)
-    ->everyTenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(10);
+// Schedule::command(ExportBookingStatusJsonBucketCommand::class)
+//     ->everyTenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(10);
 
 // keeps an unchanged file from being written twice).
-Schedule::command(ExportSysRefJsonBucketCommand::class)
-    ->everyThirtyMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ExportSysRefJsonBucketCommand::class)
+//     ->everyThirtyMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
 // arrives before its booking simply waits for its next run.
 
-Schedule::command(ImportBookingJsonFtpCommand::class)
-    ->everyFifteenMinutes()
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ImportBookingJsonFtpCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
-Schedule::command(ImportFileFtpCommand::class)
-    ->cron('*/20 * * * *')
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ImportFileFtpCommand::class)
+//     ->cron('*/20 * * * *')
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
-Schedule::command(ImportApplicationLogJsonFtpCommand::class)
-    ->cron('*/20 * * * *')
-    ->timezone(config('app.timezone'))
-    ->onOneServer()
-    ->withoutOverlapping(15);
+// Schedule::command(ImportApplicationLogJsonFtpCommand::class)
+//     ->cron('*/20 * * * *')
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
 
 Schedule::command(ImportBookingJsonBucketCommand::class)

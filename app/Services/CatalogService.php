@@ -40,8 +40,11 @@ class CatalogService
             'permissions' => $scope->permissions,
             'capabilities' => collect(self::CAPABILITIES)->mapWithKeys(fn (string $capability): array => [$capability => $scope->can($capability)])->all(),
             'is_super_admin' => $scope->isSuperAdmin(),
+            // is_admin = commands at least one booking type, as any of the three commanders; the two below say which.
             'is_admin' => $scope->isAdmin(),
             'is_ict_admin' => $scope->isIctAdmin(),
+            'is_infosec_admin' => $scope->isInfosecAdmin(),
+            'commanded_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->adminOfBookingTypeIds(),
             'is_handler_only' => $scope->isHandlerOnly(),
             'managed_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->managedBookingTypeIds(),
             'dashboard_booking_types' => $scope->dashboardBookingTypeIds(),

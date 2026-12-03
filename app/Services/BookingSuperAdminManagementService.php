@@ -58,6 +58,23 @@ class BookingSuperAdminManagementService
     }
 
 
+    /**
+     * The commander flags of the super admin's screen, keyed by the payload flag they arrive under. One source of
+     * truth: the request class validates against it and assignAdminRole writes from it.
+     *
+     * @return array<string, RoleEnum>
+     */
+    public static function commanderFlags(): array
+    {
+        $flags = [];
+
+        foreach (RoleEnum::commanderRoles() as $commander) {
+            $flags['is_' . $commander->toSpatieRoleName()] = $commander;
+        }
+
+        return $flags;
+    }
+
     public function assignAdminRole(array $validated = []): mixed
     {
         try {
@@ -75,7 +92,7 @@ class BookingSuperAdminManagementService
 
             $permissionsBefore = $this->permissionNamesOf($user);
 
-            $commanderFlags = ['is_admin' => RoleEnum::ADMIN, 'is_admin_ict' => RoleEnum::ADMIN_ICT];
+            $commanderFlags = self::commanderFlags();
 
             foreach ($validated['role_assignments'] as $assignment) {
                 $bookingTypeId = (int) $assignment['booking_type_id'];
@@ -103,8 +120,10 @@ class BookingSuperAdminManagementService
                 }
             }
 
-            $this->cleanupRolePermissions(user: $user, rolePrefix: PermissionEnum::ADMIN->trimSuffix());
-            $this->cleanupRolePermissions(user: $user, rolePrefix: PermissionEnum::ADMIN_ICT->trimSuffix());
+            foreach ($commanderFlags as $roleEnum) {
+                $this->cleanupRolePermissions(user: $user, rolePrefix: $roleEnum->toPermissionEnum()->trimSuffix());
+            }
+
             $this->auditPermissionChange($user, $permissionsBefore, $validated['reason'] ?? null);
             DB::commit();
             return $this->getAdminsWithPermission(identifier: $user->personal_number);
@@ -122,9 +141,11 @@ class BookingSuperAdminManagementService
     {
         try {
 
-            $query = User::role([RoleEnum::ADMIN->value, RoleEnum::ADMIN_ICT->value])
+            $query = User::role(array_map(fn (RoleEnum $commander): int => $commander->value, RoleEnum::commanderRoles()))
                 ->manageableBy(Auth::user())
-                ->select('uuid', 'full_name', 'personal_number');
+                // unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
+                ->with(['unit:id,internal_name,name', 'department:id,name'])
+                ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id');
 
             if (!is_null($identifier)) {
                 $identifier = str_replace(' ', '', $identifier);
@@ -145,6 +166,10 @@ class BookingSuperAdminManagementService
                     'uuid' => $admin->uuid,
                     'full_name' => $admin->full_name,
                     'personal_number' => $admin->personal_number,
+                    'unit_id' => $admin->unit_id === null ? null : (int) $admin->unit_id,
+                    'unit_name' => $admin->relationLoaded('unit') ? $admin->unit?->displayName() : null,
+                    'department_id' => $admin->department_id === null ? null : (int) $admin->department_id,
+                    'department_name' => $admin->relationLoaded('department') ? $admin->department?->name : null,
                 ];
             });
             return $admins->toArray();
@@ -176,44 +201,42 @@ class BookingSuperAdminManagementService
 
             $userPermissions = $user->getAllPermissions()->pluck('name');
 
-            $typesWithAdmin = BookingTypeHasRole::query()
-                ->where('role_id', RoleEnum::ADMIN->value)
-                ->pluck('booking_type_id')
-                ->map(fn($id) => (int) $id)
-                ->all();
+            $commanderFlags = self::commanderFlags();
 
-            $typesWithIctAdmin = BookingTypeHasRole::query()
-                ->where('role_id', RoleEnum::ADMIN_ICT->value)
+            // Which types each commander role is linked to at all; a type its system does not own answers null.
+            $typesByCommander = collect($commanderFlags)->map(fn (RoleEnum $commander): array => BookingTypeHasRole::query()
+                ->where('role_id', $commander->value)
                 ->pluck('booking_type_id')
-                ->map(fn($id) => (int) $id)
-                ->all();
+                ->map(fn ($id): int => (int) $id)
+                ->all())->all();
 
-            $result = $bookingTypes->map(function ($bookingType) use ($userPermissions, $typesWithAdmin, $typesWithIctAdmin): array {
+            $result = $bookingTypes->map(function ($bookingType) use ($userPermissions, $commanderFlags, $typesByCommander): array {
                 $bookingTypeId = (int) $bookingType['id'];
-                $hasAdmin = in_array($bookingTypeId, $typesWithAdmin, true);
+
+                $flags = [];
+
+                foreach ($commanderFlags as $flagKey => $commander) {
+                    // null = the role does not exist for this type → the frontend shows —
+                    $flags[$flagKey] = in_array($bookingTypeId, $typesByCommander[$flagKey], true)
+                        ? $userPermissions->contains($commander->toPermissionEnum()->value . $bookingTypeId)
+                        : null;
+                }
 
                 return [
                     'booking_type_id' => $bookingTypeId,
                     'name' => $bookingType['name'],
                     'display_name' => 'ניהול ' . $bookingType['display_name'],
                     'icon' => $bookingType['icon'] ?? null,
-                    // null = role does not exist for this type → frontend shows —
-                    'is_admin' => $hasAdmin
-                        ? $userPermissions->contains(PermissionEnum::ADMIN->value . $bookingTypeId)
-                        : null,
-                    'is_admin_ict' => in_array($bookingTypeId, $typesWithIctAdmin, true)
-                        ? $userPermissions->contains(PermissionEnum::ADMIN_ICT->value . $bookingTypeId)
-                        : null,
+                    ...$flags,
                 ];
             });
 
             $canEditUnit = Auth::user()?->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName()) ?? false;
 
             return [
-                'role_options' => [
-                    'admin' => RoleEnum::ADMIN->value,
-                    'admin_ict' => RoleEnum::ADMIN_ICT->value,
-                ],
+                'role_options' => collect(RoleEnum::commanderRoles())
+                    ->mapWithKeys(fn (RoleEnum $commander): array => [$commander->toSpatieRoleName() => $commander->value])
+                    ->all(),
                 'user' => [
                     'uuid' => $user->uuid,
                     'full_name' => $user->full_name,
@@ -1387,7 +1410,7 @@ class BookingSuperAdminManagementService
         try {
 
             $users = User::whereHas('roles', function ($query) {
-                $query->whereIn('id', [RoleEnum::ADMIN->value, RoleEnum::ADMIN_ICT->value]);
+                $query->whereIn('id', array_map(fn (RoleEnum $commander): int => $commander->value, RoleEnum::commanderRoles()));
             })
                 ->when($identifier, function ($query, $identifier) {
                     $query->where(function ($q) use ($identifier) {
@@ -1397,9 +1420,13 @@ class BookingSuperAdminManagementService
                 })
                 ->with([
                     'roles',
+                    'unit:id,internal_name,name',
+                    'department:id,name',
                     'permissions' => function ($query) {
                         $query->where(function ($q) {
-                            $q->where('name', 'like', PermissionEnum::ADMIN->value . '%');
+                            foreach (PermissionEnum::commanderPrefixes() as $commanderPrefix) {
+                                $q->orWhere('name', 'like', $commanderPrefix . '%');
+                            }
                         });
                     }
                 ])->paginate(PaginationEnum::PER_PAGE->value);
@@ -1508,9 +1535,8 @@ class BookingSuperAdminManagementService
     {
         return $user !== null && (
             $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())
-            || $user->hasRole(RoleEnum::ADMIN->toSpatieRoleName())
-            || $user->hasRole(RoleEnum::ADMIN_ICT->toSpatieRoleName())
             || $user->hasRole(RoleEnum::INFOSEC_OFFICER->toSpatieRoleName())
+            || $user->hasAnyRole(array_map(fn (RoleEnum $commander): string => $commander->toSpatieRoleName(), RoleEnum::commanderRoles()))
         );
     }
 

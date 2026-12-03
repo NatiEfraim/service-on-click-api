@@ -55,10 +55,10 @@ class BookingSuperAdminManagementController extends Controller
         }
 
         $names = $user->validPermissionNames();
+        // The commander of the type's system, or the ביטחון מידע officer who owns its form.
         $administers = $bookingTypeId !== null && (
-            in_array(PermissionEnum::ADMIN->keyForId($bookingTypeId), $names, true)
-            || in_array(PermissionEnum::ADMIN_ICT->keyForId($bookingTypeId), $names, true)
-            || in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
+            in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
+            || array_intersect(array_map(fn (string $prefix): string => $prefix . $bookingTypeId, PermissionEnum::commanderPrefixes()), $names) !== []
         );
 
         if ($unitId === null || !$administers || (int) $user->unit_id !== $unitId) {

@@ -15,6 +15,7 @@ enum RoleEnum: int
 
 
     case INFOSEC_OFFICER = 101;
+    case ADMIN_INFOSEC = 102;
     case DEPARTMENT_SECURITY_OFFICER = 103;
     case INTERVIEW_COORDINATOR = 104;
 
@@ -37,7 +38,34 @@ enum RoleEnum: int
             self::DEPARTMENT_SECURITY_OFFICER => 'קב"ט מחלקתי',
             self::INTERVIEW_COORDINATOR => 'מתאם תחקיר',
             self::ADMIN_ICT => 'מפקד תקשוב',
+            self::ADMIN_INFOSEC => 'מפקד ביטחון מידע',
         };
+    }
+
+    /**
+     * The commander of a system: over the booking types of their own domain they hold what the super admin holds over
+     * all of them - every step of every route, the settings, and the roles beneath them.
+     *
+     * @return array<int, self>
+     */
+    public static function commanderRoles(): array
+    {
+        return [self::ADMIN, self::ADMIN_ICT, self::ADMIN_INFOSEC];
+    }
+
+    public function commandedDomain(): ?SystemDomainEnum
+    {
+        return match ($this) {
+            self::ADMIN => SystemDomainEnum::CAMP_COMMAND,
+            self::ADMIN_ICT => SystemDomainEnum::ICT,
+            self::ADMIN_INFOSEC => SystemDomainEnum::INFOSEC,
+            default => null,
+        };
+    }
+
+    public function isCommander(): bool
+    {
+        return in_array($this, self::commanderRoles(), true);
     }
 
     /** Maps a Spatie role name ("admin") to the enum. */
@@ -56,6 +84,7 @@ enum RoleEnum: int
             'department_security_officer' => self::DEPARTMENT_SECURITY_OFFICER,
             'interview_coordinator' => self::INTERVIEW_COORDINATOR,
             'admin_ict' => self::ADMIN_ICT,
+            'admin_infosec' => self::ADMIN_INFOSEC,
             default => null,
         };
     }
@@ -76,6 +105,7 @@ enum RoleEnum: int
             self::DEPARTMENT_SECURITY_OFFICER => PermissionEnum::DEPARTMENT_SECURITY_OFFICER,
             self::INTERVIEW_COORDINATOR => PermissionEnum::INTERVIEW_COORDINATOR,
             self::ADMIN_ICT => PermissionEnum::ADMIN_ICT,
+            self::ADMIN_INFOSEC => PermissionEnum::ADMIN_INFOSEC,
         };
     }
 
@@ -136,6 +166,7 @@ enum RoleEnum: int
             self::DEPARTMENT_SECURITY_OFFICER => 'department_security_officer',
             self::INTERVIEW_COORDINATOR => 'interview_coordinator',
             self::ADMIN_ICT => 'admin_ict',
+            self::ADMIN_INFOSEC => 'admin_infosec',
         };
     }
 

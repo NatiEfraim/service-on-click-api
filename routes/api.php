@@ -28,14 +28,14 @@ Route::controller(AuthController::class)->group(function () {
 
 Route::controller(BookingController::class)
     ->prefix('bookings')
-    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|department_security_officer|interview_coordinator'])
+    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
     ->group(function () {
         Route::get('/my-bookings', 'myBookings');
         Route::get('/{bookingUuid}', 'show')->whereUuid('bookingUuid');
     });
 
 Route::controller(RequesterController::class)
-    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|department_security_officer|interview_coordinator'])
+    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
     ->group(function () {
         Route::prefix('requester')->group(function () {
             Route::get('/catalog', 'catalog');
@@ -66,7 +66,7 @@ Route::controller(BookingApproverManagementController::class)
     });
 
 
-Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|infosec_officer|ict_handler|admin_ict|interview_coordinator'])
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|infosec_officer|ict_handler|admin_ict|admin_infosec|interview_coordinator'])
     ->prefix('bookings-approver-management')
     ->group(function () {
         Route::controller(ManagementBookingController::class)->group(function () {
@@ -105,7 +105,9 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
         Route::get('/handlers', [BookingAdminManagementController::class, 'getHandlers']);
     });
 
-Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict'])
+// The three system commanders and the super admin: users, roles, reports and targets - each scoped by the services
+// to the booking types the signed-in commander owns.
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|admin_infosec'])
     ->group(function () {
         Route::controller(UserController::class)
             ->prefix('users')
@@ -143,7 +145,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
         });
     });
 
-Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|infosec_officer'])
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|admin_infosec|infosec_officer'])
     ->prefix('bookings-admin-management')
     ->controller(BookingSuperAdminManagementController::class)
     ->group(function () {

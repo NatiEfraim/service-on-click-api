@@ -89,8 +89,12 @@ final class Workflow
     {
         $names = is_array($permissionNames) ? $permissionNames : iterator_to_array($permissionNames, false);
 
-        if (in_array(PermissionEnum::ADMIN->value . $bookingTypeId, $names, true)) {
-            return true;
+        // The commander of the system the type belongs to (מפקד מחנה / מפקד תקשוב / מפקד ביטחון מידע) stands in every
+        // role of its route: no step of a type under their command needs anybody else.
+        foreach (PermissionEnum::commanderPrefixes() as $commanderPrefix) {
+            if (in_array($commanderPrefix . $bookingTypeId, $names, true)) {
+                return true;
+            }
         }
 
         foreach ($roles as $role) {
@@ -124,7 +128,8 @@ final class Workflow
             'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER) || $has(PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
-            'isOfficer' => $has(PermissionEnum::INFOSEC_OFFICER),
+            // The ביטחון מידע commander answers a request of their system wherever its officer answers it.
+            'isOfficer' => $has(PermissionEnum::INFOSEC_OFFICER) || $has(PermissionEnum::ADMIN_INFOSEC),
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
     }

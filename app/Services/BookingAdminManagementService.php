@@ -47,6 +47,8 @@ class BookingAdminManagementService
             $users = $this->approversQuery($identifier)
                 ->with([
                     'roles',
+                    // internal_name AND name: Unit::displayName() reads both.
+                    'unit:id,internal_name,name',
                     'department:id,name',
                     'permissions' => function ($query) use ($permissionPrefixes) {
                         $query->where(function ($q) use ($permissionPrefixes) {
@@ -110,12 +112,7 @@ class BookingAdminManagementService
 
             $bookingTypeIds = $this->isSuperAdmin()
                 ? BookingTypeHasRole::query()->distinct()->pluck('booking_type_id')
-                : collect(Auth::user()->validPermissionNames())
-                    ->map(fn (string $name) => PermissionEnum::parsePermissionName($name))
-                    ->filter(fn ($parsed) => $parsed !== null && in_array($parsed['permission'], [PermissionEnum::ADMIN, PermissionEnum::ADMIN_ICT], true))
-                    ->map(fn ($parsed): int => $parsed['booking_type_id'])
-                    ->unique()
-                    ->values();
+                : collect($this->commandedBookingTypeIds());
 
 
             $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'department:id,name'])
@@ -294,11 +291,7 @@ class BookingAdminManagementService
         $target = $this->grantTargetOf($validated);
 
         if (!$this->isSuperAdmin()) {
-            $administered = collect($admin->validPermissionNames())
-                ->map(fn (string $name) => PermissionEnum::parsePermissionName($name))
-                ->filter(fn ($parsed) => $parsed !== null && in_array($parsed['permission'], [PermissionEnum::ADMIN, PermissionEnum::ADMIN_ICT], true))
-                ->map(fn ($parsed): int => $parsed['booking_type_id'])
-                ->all();
+            $administered = $this->commandedBookingTypeIds();
 
             $outsideTypes = collect($validated['role_assignments'] ?? [])
                 ->contains(fn (array $assignment): bool => !in_array((int) $assignment['booking_type_id'], $administered, true));
@@ -398,6 +391,23 @@ class BookingAdminManagementService
     private function isSuperAdmin(): bool
     {
         return Auth::user()->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
+    }
+
+    /**
+     * The booking types the signed-in commander owns - as מפקד מחנה, מפקד תקשוב or מפקד ביטחון מידע. Both the roles
+     * screen and the grant check read it: a commander hands out roles inside their own system and nowhere else.
+     *
+     * @return array<int, int>
+     */
+    private function commandedBookingTypeIds(): array
+    {
+        return collect(Auth::user()->validPermissionNames())
+            ->map(fn (string $name) => PermissionEnum::parsePermissionName($name))
+            ->filter(fn ($parsed) => $parsed !== null && in_array($parsed['permission'], PermissionEnum::commanderCases(), true))
+            ->map(fn ($parsed): int => $parsed['booking_type_id'])
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function resolveApproverUser(array $validated): ?User
