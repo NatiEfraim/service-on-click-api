@@ -24,6 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
             VerifyCookie::class,
         ]);
 
+        // After the token is read, so the view can be checked against the real permissions of whoever is logged in.
+        $middleware->api(append: [
+            \App\Http\Middleware\ApplyViewAs::class,
+        ]);
+
         $middleware->alias([
             'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
             'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,

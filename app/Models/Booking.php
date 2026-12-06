@@ -52,7 +52,8 @@ class Booking extends Model
 
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        $scope = new AccessScope($user);
+        // Through the one place, so a list answers for the role being looked through and not the real one.
+        $scope = AccessScope::forRequest($user);
 
         if ($scope->isSuperAdmin()) {
             return $query;
