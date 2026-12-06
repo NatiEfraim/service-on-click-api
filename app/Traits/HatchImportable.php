@@ -8,6 +8,7 @@ use App\Models\DigitalHatchFetchedFile;
 use App\Services\AttachmentService;
 use App\Services\HatchZipExpander;
 use App\Services\StorageService;
+use App\Support\HatchArchive;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -57,6 +58,9 @@ trait HatchImportable
                 }
 
                 static::markProcessed($fileName, $stream->value, $source['kind']);
+
+                // The record of what crossed, kept apart from import-json where it waits to be imported.
+                HatchArchive::keep(HatchArchive::IMPORT, HatchArchive::JSON, $fileName, $content);
 
                 try {
                     $storage->putJsonToBucket($fileName, $stream->bucketDirectory(), $content);
@@ -136,6 +140,9 @@ trait HatchImportable
                 }
 
                 static::markProcessed($fileName, DigitalHatchFetchedFile::STREAM_ATTACHMENTS, $source['kind']);
+
+                // The bytes as they arrived, under their own name - before any conversion the bucket copy may get.
+                HatchArchive::keep(HatchArchive::IMPORT, HatchArchive::FILES, $fileName, $content);
 
                 try {
                     if (!$disk->put($this->attachmentStoragePathFor($saveFileName), $saveContent)) {

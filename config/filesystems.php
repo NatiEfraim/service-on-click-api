@@ -112,6 +112,16 @@ return [
             'ftp_sub' => (string) env('EXPORT_FTP_JSON_SUBFOLDER', 'ftp'),
         ],
 
+        // A copy of everything that crosses the FTP, kept apart from the working folders:
+        // digital-hatch/export/{json,files} for what went out, digital-hatch/import/{json,files} for what came in.
+        'digital_hatch' => [
+            'base' => (string) env('DIGITAL_HATCH_BUCKET_FOLDER', 'digital-hatch'),
+            'export' => (string) env('DIGITAL_HATCH_BUCKET_EXPORT_FOLDER', 'export'),
+            'import' => (string) env('DIGITAL_HATCH_BUCKET_IMPORT_FOLDER', 'import'),
+            'json' => (string) env('DIGITAL_HATCH_BUCKET_JSON_FOLDER', 'json'),
+            'files' => (string) env('DIGITAL_HATCH_BUCKET_FILES_FOLDER', 'files'),
+        ],
+
         'export_report' => (string) env('EXPORT_REPORT_FOLDER_NAME', 'export-report'),
     ],
 

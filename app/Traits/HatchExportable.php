@@ -3,6 +3,7 @@
 namespace App\Traits;
 
 use App\Models\DigitalHatchSentFile;
+use App\Support\HatchArchive;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -28,6 +29,9 @@ trait HatchExportable
         }
 
         DigitalHatchSentFile::record($fileName, $sha256, $destination);
+
+        // What actually went out, kept where everything that crosses the hatch is kept.
+        HatchArchive::keep(HatchArchive::EXPORT, HatchArchive::JSON, $fileName, $fileContent);
 
         return true;
     }
