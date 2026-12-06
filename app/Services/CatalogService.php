@@ -13,6 +13,7 @@ use App\Models\Department;
 use App\Models\Status;
 use App\Models\Unit;
 use App\Support\AccessScope;
+use App\Support\ViewAs;
 
 class CatalogService
 {
@@ -51,6 +52,18 @@ class CatalogService
             'dashboard_booking_types' => $scope->dashboardBookingTypeIds(),
             'route_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeBookingTypeIds(),
             'route_owner_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeOwnerBookingTypeIds(),
+
+            // Always from the real permissions, so the banner can offer another role without first coming back,
+            // and so the way out is on the screen even when the borrowed role reaches no screen at all.
+            'view_as_options' => ViewAs::optionsFor($scope->realScope()),
+            ...($scope->viewAs === null ? [] : ['view_as' => [
+                ...$scope->viewAs->toArray(),
+                'real_user' => [
+                    'full_name' => $user->full_name,
+                    'is_super_admin' => $scope->realScope()->isSuperAdmin(),
+                    'roles' => $user->getRoleNames()->values()->all(),
+                ],
+            ]]),
         ];
     }
 

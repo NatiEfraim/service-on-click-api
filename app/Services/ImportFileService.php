@@ -20,14 +20,20 @@ class ImportFileService
     ) {
     }
 
-    public function importFromBucket(): void
+    /**
+     * What came out of the zips this run opened, so a caller that has to answer to somebody - the manual upload -
+     * can name each file. Empty when there were no zips, or when another run holds the folder.
+     *
+     * @return array<int, array{name: string, from_zip: string, ok: bool, reason: ?string}>
+     */
+    public function importFromBucket(): array
     {
         $lock = Cache::lock('import-files', 600);
 
         if (!$lock->get()) {
             Log::info('Import of the files skipped: another run is reading the folder.');
 
-            return;
+            return [];
         }
 
         $counts = ['in_bucket' => 0, 'linked' => 0, 'moved' => 0, 'unclaimed' => 0, 'failed' => 0];
@@ -37,7 +43,7 @@ class ImportFileService
 
             // The attachments of a booking arrive as one zip; its files are laid out here first, so the rest of this
             // run finds them exactly as it finds the ones that came loose.
-            $this->zipExpander->expandInbox();
+            $fromZips = $this->zipExpander->expandInbox()['entries'];
 
             $received = $this->receivedFiles($inbox);
 
@@ -62,6 +68,8 @@ class ImportFileService
         if ($counts['failed'] > 0) {
             throw new \RuntimeException("{$counts['failed']} received files could not be saved, see the log.");
         }
+
+        return $fromZips;
     }
 
     private function take(array $files, Collection $rows, string $inbox, array &$counts): void

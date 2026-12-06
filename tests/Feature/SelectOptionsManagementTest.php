@@ -173,6 +173,47 @@ class SelectOptionsManagementTest extends ManagementTestCase
         ])->assertForbidden();
     }
 
+    /**
+     * The commander of a system, not only its officer: on the admin door they add and remove the choices of their
+     * own forms exactly as the super admin does, and are turned away from every other system's.
+     */
+    public function test_the_two_system_commanders_manage_the_choices_of_their_own_forms(): void
+    {
+        $this->createPerson('1000040', RoleEnum::ADMIN_INFOSEC);
+        $this->createPerson('1000041', RoleEnum::ADMIN_ICT);
+
+        $level = $this->fieldOf(BookingTypeEnum::CLEARANCE_GRANT_BOOKING, 'requested_level');
+        $software = $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name');
+
+        // Each adds a choice to a select of their own domain.
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id, 'option_name' => 'סודי ביותר קהילייה', 'code' => 'community',
+        ])->assertOk();
+
+        $this->as('1000041')->putJson(self::ADMIN_BASE . "/update-option/{$software->id}", [
+            'form_field_id' => $software->id, 'option_name' => 'עורך גרפי',
+        ])->assertOk();
+
+        $added = OptionField::query()->where('form_field_id', $level->id)->where('name', 'סודי ביותר קהילייה')->firstOrFail();
+
+        // And removes it again.
+        $this->as('1000040')->deleteJson(self::ADMIN_BASE . "/remove-option/{$level->id}", ['option_id' => $added->id])->assertOk();
+
+        // Neither reaches into the other's system, nor into the camp's.
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$software->id}", [
+            'form_field_id' => $software->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+
+        $this->as('1000041')->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+
+        $food = $this->fieldOf(BookingTypeEnum::IN_UNIT_FOOD_BOOKING, 'refreshments_in_unit_food_booking');
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$food->id}", [
+            'form_field_id' => $food->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+    }
+
     public function test_the_hebrew_label_is_renamable_but_never_the_mobile_contracts(): void
     {
         $this->createPerson('1000032', RoleEnum::ADMIN_ICT);

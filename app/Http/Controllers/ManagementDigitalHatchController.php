@@ -8,8 +8,10 @@ use App\Jobs\ExportUsersJsonBucketJob;
 use App\Jobs\SendHatchBookingStatusJob;
 use App\Jobs\SendHatchSystemReferencesJob;
 use App\Jobs\SendHatchUsersJob;
+use App\Http\Requests\UploadHatchFilesRequest;
 use App\Services\BookingStatusExportService;
 use App\Services\BookingStatusSnapshotService;
+use App\Services\HatchUploadService;
 use App\Services\SystemReferencesExportService;
 use App\Services\UsersExportService;
 use App\Traits\ImportsApplicationLogJson;
@@ -142,6 +144,21 @@ class ManagementDigitalHatchController extends Controller
             : $this->importFileFromFtp($force, $sync));
     }
 
+
+    /** Files handed over from the browser: laid in the bucket folder the hatch reads, then imported from there. */
+    public function upload(UploadHatchFilesRequest $request, HatchUploadService $uploads): JsonResponse
+    {
+        $kind = (string) $request->input('kind');
+
+        try {
+            return response()->json(['data' => $uploads->receive($kind, array_values((array) $request->file('files', [])))], Response::HTTP_OK);
+        } catch (\Exception $e) {
+            return response()->json(
+                ['data' => ['ok' => false, 'error' => $e->getMessage(), 'channel' => 'upload', 'kind' => $kind]],
+                Response::HTTP_INTERNAL_SERVER_ERROR,
+            );
+        }
+    }
 
     private function importOutcome(string $channel, callable $import): JsonResponse
     {
