@@ -34,13 +34,15 @@ class HatchZipExpander
 
     /**
      * Opens every zip waiting in the attachments inbox. The files it lays out are taken by the run that follows.
+     * "entries" names each file that came out of a zip and what became of it, for a caller that has to answer to
+     * somebody - the manual upload tells the person which of their files were taken and which were turned away.
      *
-     * @return array{zips: int, attachments: int, json: int, skipped: int, failed: int}
+     * @return array{zips: int, attachments: int, json: int, skipped: int, failed: int, entries: array<int, array{name: string, from_zip: string, ok: bool, reason: ?string}>}
      */
     public function expandInbox(): array
     {
         $inbox = (string) config('filesystems.folder_name.import_files');
-        $counts = ['zips' => 0, 'attachments' => 0, 'json' => 0, 'skipped' => 0, 'failed' => 0];
+        $counts = ['zips' => 0, 'attachments' => 0, 'json' => 0, 'skipped' => 0, 'failed' => 0, 'entries' => []];
         $waiting = $this->zipsWaiting($inbox);
 
         if ($waiting === []) {
@@ -176,15 +178,13 @@ class HatchZipExpander
         $target = $this->targetFor($name);
 
         if ($target === null) {
-            $counts['skipped']++;
-            Log::warning("HatchZipExpander: {$zipName}: {$name} is not a file this hatch carries, skipped.");
+            $this->turnedAway($counts, $zipName, $name, 'סוג קובץ לא נתמך');
 
             return;
         }
 
         if ((int) $stat['size'] > self::MAX_ENTRY_BYTES) {
-            $counts['skipped']++;
-            Log::warning("HatchZipExpander: {$zipName}: {$name} is bigger than the " . (int) (self::MAX_ENTRY_BYTES / 1024 / 1024) . 'MB allowed, skipped.');
+            $this->turnedAway($counts, $zipName, $name, 'הקובץ גדול מ-' . (int) (self::MAX_ENTRY_BYTES / 1024 / 1024) . 'MB');
 
             return;
         }
@@ -195,23 +195,20 @@ class HatchZipExpander
 
         // Checked again against what actually came out, not only against what the zip claimed.
         if ($content === false || $content === '' || strlen($content) > self::MAX_ENTRY_BYTES) {
-            $counts['skipped']++;
-            Log::warning("HatchZipExpander: {$zipName}: {$name} could not be read out of the zip, skipped.");
+            $this->turnedAway($counts, $zipName, $name, 'לא ניתן לקרוא את הקובץ מתוך ה-ZIP');
 
             return;
         }
 
         if (!$this->contentFits($name, $content, $target['kind'])) {
-            $counts['skipped']++;
-            Log::warning("HatchZipExpander: {$zipName}: the bytes of {$name} are not a {$target['kind']} file, skipped.");
+            $this->turnedAway($counts, $zipName, $name, 'תוכן הקובץ אינו תואם לסיומת שלו');
 
             return;
         }
 
         // A name already waiting is never written over: the one that is there may be another booking's.
         if ($this->storage->bucketFileContents($name, $target['directory']) !== null) {
-            $counts['skipped']++;
-            Log::warning("HatchZipExpander: {$zipName}: a file named {$name} is already waiting to be imported, skipped.");
+            $this->turnedAway($counts, $zipName, $name, 'קובץ בשם זה כבר ממתין לייבוא');
 
             return;
         }
@@ -219,6 +216,16 @@ class HatchZipExpander
         $this->storage->putBucketFile($name, $target['directory'], $content);
 
         $counts[$target['kind']]++;
+        $counts['entries'][] = ['name' => $name, 'from_zip' => $zipName, 'ok' => true, 'reason' => null];
+    }
+
+    /** One entry of a zip that was not laid out, with the reason the person who sent it should read. */
+    private function turnedAway(array &$counts, string $zipName, string $name, string $reason): void
+    {
+        $counts['skipped']++;
+        $counts['entries'][] = ['name' => $name, 'from_zip' => $zipName, 'ok' => false, 'reason' => $reason];
+
+        Log::warning("HatchZipExpander: {$zipName}: {$name} was not laid out - {$reason}");
     }
 
     /**
