@@ -27,7 +27,7 @@ class UpdateSystemReferenceRequest extends FormRequest
             return true;
         }
 
-        if ((new AccessScope($user))->canManageSettings((int) $user->unit_id, $bookingTypeId)) {
+        if (AccessScope::forRequest($user)->canManageSettings((int) $user->unit_id, $bookingTypeId)) {
             return true;
         }
 
