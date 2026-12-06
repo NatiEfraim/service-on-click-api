@@ -100,6 +100,8 @@ class SettingsService
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
                 'is_custom' => $field->isCustom(),
                 'can_rename' => !$field->isMobileOwned(),
+                // The same line as renaming: a field the mobile app owns keeps the shape both sides agreed on.
+                'can_edit_required' => !$field->isMobileOwned(),
                 'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
             'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),

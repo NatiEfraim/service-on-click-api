@@ -1457,7 +1457,14 @@ class BookingSuperAdminManagementService
             : null;
     }
 
-    public function updateFieldLabel(int $formFieldId, string $displayName): array|HttpStatusCodeEnum
+    /**
+     * The two things about a field the commander of a form decides: what the person filling it in reads, and
+     * whether they have to fill it. Either may be sent on its own; sending both changes both in one go.
+     *
+     * The label travels to the mobile app for a type it shares. "Required" does not: it is the rule the web form
+     * is held to (StoreBookingRequest), and the app keeps its own.
+     */
+    public function updateFieldLabel(int $formFieldId, string $displayName, ?bool $isRequired = null): array|HttpStatusCodeEnum
     {
         try {
             $field = FormField::query()->find($formFieldId);
@@ -1477,38 +1484,60 @@ class BookingSuperAdminManagementService
             }
 
             $before = (string) $field->field_display_name;
+            $beforeRequired = (bool) $field->is_required;
+            $renamed = $displayName !== $before;
+            $requiredChanged = $isRequired !== null && $isRequired !== $beforeRequired;
 
-            if ($displayName === $before) {
-                return ['form_field_id' => (int) $field->id, 'field_display_name' => $displayName];
+            if (!$renamed && !$requiredChanged) {
+                return $this->fieldAnswer($field);
             }
 
-            $error = FormFieldRules::validateLabel($displayName, $this->labelSiblings($field), (int) $field->id);
+            if ($renamed) {
+                $error = FormFieldRules::validateLabel($displayName, $this->labelSiblings($field), (int) $field->id);
 
-            if ($error !== null) {
-                throw new DomainError($error, 422);
+                if ($error !== null) {
+                    throw new DomainError($error, 422);
+                }
             }
 
-            $field->update(['field_display_name' => $displayName]);
-
-            app(AuditService::class)->record([
-                'action' => 'config.field.rename',
-                'entity_type' => 'form_field',
-                'entity_id' => (string) $field->id,
-                'unit_id' => $field->unit_id,
-                'booking_type_id' => $field->booking_type_id,
-                'before' => ['field_display_name' => $before],
-                'after' => ['field_display_name' => $displayName],
-            ], Auth::user());
-
-            // The mobile app knows the field by its name and must hear the new label.
-            $this->queueConfigChange('form_field', 'update', [
-                'unit_id' => (int) $field->unit_id,
-                'booking_type_id' => (int) $field->booking_type_id,
-                'field_key' => $field->field_name,
-                'data' => ['field_display_name' => $displayName],
+            $field->update([
+                ...($renamed ? ['field_display_name' => $displayName] : []),
+                ...($requiredChanged ? ['is_required' => $isRequired] : []),
             ]);
 
-            return ['form_field_id' => (int) $field->id, 'field_display_name' => $displayName];
+            if ($renamed) {
+                app(AuditService::class)->record([
+                    'action' => 'config.field.rename',
+                    'entity_type' => 'form_field',
+                    'entity_id' => (string) $field->id,
+                    'unit_id' => $field->unit_id,
+                    'booking_type_id' => $field->booking_type_id,
+                    'before' => ['field_display_name' => $before],
+                    'after' => ['field_display_name' => $displayName],
+                ], Auth::user());
+
+                // The mobile app knows the field by its name and must hear the new label.
+                $this->queueConfigChange('form_field', 'update', [
+                    'unit_id' => (int) $field->unit_id,
+                    'booking_type_id' => (int) $field->booking_type_id,
+                    'field_key' => $field->field_name,
+                    'data' => ['field_display_name' => $displayName],
+                ]);
+            }
+
+            if ($requiredChanged) {
+                app(AuditService::class)->record([
+                    'action' => 'config.field.required',
+                    'entity_type' => 'form_field',
+                    'entity_id' => (string) $field->id,
+                    'unit_id' => $field->unit_id,
+                    'booking_type_id' => $field->booking_type_id,
+                    'before' => ['is_required' => $beforeRequired],
+                    'after' => ['is_required' => $isRequired],
+                ], Auth::user());
+            }
+
+            return $this->fieldAnswer($field->refresh());
         } catch (DomainError $e) {
             throw $e;
         } catch (\Exception $e) {
@@ -1516,6 +1545,16 @@ class BookingSuperAdminManagementService
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
+    }
+
+    /** What the screen needs back after either change. @return array{form_field_id: int, field_display_name: string, is_required: bool} */
+    private function fieldAnswer(FormField $field): array
+    {
+        return [
+            'form_field_id' => (int) $field->id,
+            'field_display_name' => (string) $field->field_display_name,
+            'is_required' => (bool) $field->is_required,
+        ];
     }
 
     /**

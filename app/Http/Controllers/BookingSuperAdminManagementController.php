@@ -73,6 +73,7 @@ class BookingSuperAdminManagementController extends Controller
         $result = $this->bookingSuperAdminManagementService->updateFieldLabel(
             formFieldId: $formFieldId,
             displayName: (string) $request->input('field_display_name'),
+            isRequired: $request->requiredFlag(),
         );
 
         if ($result === HttpStatusCodeEnum::FORBIDDEN) {
