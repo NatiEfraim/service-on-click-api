@@ -6,6 +6,7 @@ use App\Enums\DigitalHatchFileEnum;
 use App\Enums\DigitalHatchFormatEnum;
 use App\Models\DigitalHatchFetchedFile;
 use App\Services\AttachmentService;
+use App\Services\HatchZipExpander;
 use App\Services\StorageService;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Log;
@@ -87,8 +88,11 @@ trait HatchImportable
         try {
             $names = array_values(array_filter(
                 $this->hatchFileNames($source['disk'], $source['folder']),
+                // A zip too: the attachments of a booking come packed in one, and HatchZipExpander opens it once it
+                // has landed in the bucket inbox, together with the files that came loose.
                 fn (string $fileName): bool => $this->isAttachmentName($fileName)
-                    || $this->isAttachmentBaseName($fileName),
+                    || $this->isAttachmentBaseName($fileName)
+                    || $this->isHatchZipName($fileName),
             ));
         } catch (\Throwable $e) {
             return $this->hatchFailed("listing {$source['label']}", $e);
@@ -115,7 +119,9 @@ trait HatchImportable
 
                 $saveFileName = $fileName;
                 $saveContent = $content;
-                if (AttachmentService::servedExtension($fileName) === null) {
+
+                // A zip travels to the bucket as it is - it is opened there, not here.
+                if (!$this->isHatchZipName($fileName) && AttachmentService::servedExtension($fileName) === null) {
                     $detected = $this->detectOrConvert($content);
 
                     if ($detected === null) {
@@ -204,6 +210,12 @@ trait HatchImportable
         return str_starts_with($fileName, DigitalHatchFileEnum::attachmentFileNamePrefix())
             && AttachmentService::isValidName($fileName)
             && AttachmentService::servedExtension($fileName) !== null;
+    }
+
+    /** One answer for both channels: HatchZipExpander decides what counts as a zip. */
+    private function isHatchZipName(string $fileName): bool
+    {
+        return app(HatchZipExpander::class)->isZipName($fileName);
     }
 
     private function isAttachmentBaseName(string $fileName): bool

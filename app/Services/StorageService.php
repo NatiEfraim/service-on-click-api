@@ -153,6 +153,12 @@ class StorageService
 
     public function putJsonToBucket(string $fileName, string $remoteDirectory, string $contents): string
     {
+        return $this->putBucketFile($fileName, $remoteDirectory, $contents);
+    }
+
+    /** Bytes of any kind - an image or a pdf taken out of a zip, not only json. */
+    public function putBucketFile(string $fileName, string $remoteDirectory, string $contents): string
+    {
         $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
 
         if (!Storage::disk(config('filesystems.storage_service'))->put($fileKey, $contents)) {
@@ -160,6 +166,47 @@ class StorageService
         }
 
         return $fileKey;
+    }
+
+    /** Streams a bucket file to a local path, so a big one never has to sit in memory. False when it is not there. */
+    public function copyBucketFileToLocal(string $fileName, string $remoteDirectory, string $localPath): bool
+    {
+        $disk = Storage::disk(config('filesystems.storage_service'));
+        $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
+
+        if (!$disk->exists($fileKey)) {
+            return false;
+        }
+
+        $source = $disk->readStream($fileKey);
+
+        if (!is_resource($source)) {
+            throw new \RuntimeException("Could not read {$fileKey} from the bucket");
+        }
+
+        $target = fopen($localPath, 'wb');
+
+        if ($target === false) {
+            fclose($source);
+
+            throw new \RuntimeException("Could not write {$localPath}");
+        }
+
+        try {
+            if (stream_copy_to_stream($source, $target) === false) {
+                throw new \RuntimeException("Could not copy {$fileKey} to {$localPath}");
+            }
+        } finally {
+            if (is_resource($source)) {
+                fclose($source);
+            }
+
+            if (is_resource($target)) {
+                fclose($target);
+            }
+        }
+
+        return true;
     }
 
     public function putLocalFileToBucket(string $localPath, string $fileName, string $remoteDirectory): string

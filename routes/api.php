@@ -233,5 +233,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
                 Route::match(['get', 'post'], '/import-booking-json', 'importBookingJson');
                 Route::match(['get', 'post'], '/import-application-log-json', 'importApplicationLogJson');
                 Route::match(['get', 'post'], '/import-files', 'importFiles');
+                // Files chosen in the browser instead of fetched from the hatch.
+                Route::post('/upload', 'upload');
             });
     });

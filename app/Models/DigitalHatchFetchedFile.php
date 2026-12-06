@@ -14,6 +14,8 @@ class DigitalHatchFetchedFile extends Model
     public const SOURCE_FTP = 'ftp';
     public const SOURCE_LOCAL = 'local';
     public const SOURCE_BUCKET = 'bucket';
+    /** Handed over from the browser by the super admin, rather than fetched from the hatch. */
+    public const SOURCE_UPLOAD = 'upload';
 
     protected $fillable = [
         'uuid',
