@@ -16,6 +16,7 @@ class ImportFileService
     public function __construct(
         private readonly StorageService $storageService,
         private readonly AttachmentService $attachmentService,
+        private readonly HatchZipExpander $zipExpander,
     ) {
     }
 
@@ -33,6 +34,11 @@ class ImportFileService
 
         try {
             $inbox = (string) config('filesystems.folder_name.import_files');
+
+            // The attachments of a booking arrive as one zip; its files are laid out here first, so the rest of this
+            // run finds them exactly as it finds the ones that came loose.
+            $this->zipExpander->expandInbox();
+
             $received = $this->receivedFiles($inbox);
 
             $counts['in_bucket'] = array_sum(array_map('count', $received));

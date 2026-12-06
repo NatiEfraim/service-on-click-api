@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BookingTypeEnum;
+use App\Enums\SystemReferenceEnum;
 use App\Models\BarberBooking;
 use App\Models\Booking;
 use App\Services\ImportBookingService;
@@ -169,5 +171,52 @@ class BarberValueEditTest extends ImportJsonTestCase
 
         $this->correct(6001, [self::DATE_FIELD => $friday])
             ->assertUnprocessable()->assertJsonPath('message', 'התאריך שנבחר אינו יום פעילות של המספרה');
+    }
+
+    /**
+     * A day the barber does work, and a free hour on it, but too soon: the advance notice the type asks for holds for
+     * a correction made here as well, and not only for a booking made in the app.
+     */
+    public function test_a_day_the_barber_works_but_sooner_than_the_advance_notice_allows_is_refused(): void
+    {
+        // A fixed Sunday morning, so "the day after tomorrow" is a working day and the hours are an exact count.
+        $this->travelTo(Carbon::parse('2027-03-07 10:00:00'));
+
+        $schedule = $this->schedule();
+        $hours = (int) (SystemReferenceEnum::getSystemReferenceValue(
+            bookingTypeId: BookingTypeEnum::BARBER_BOOKING->getBookingTypeId(),
+            systemReferenceId: SystemReferenceEnum::BARBER_ADVANCE_TIME->getSystemReferenceId(),
+        )['bookings_limit_time'] ?? 0);
+
+        $this->importBarberBookings([[6001, $this->serviceDay(3), $schedule['start']]]);
+
+        // Tomorrow is a working day of the barber's, and the hour is free - it is simply too close.
+        $tomorrow = $this->serviceDay(1);
+        $this->assertContains($tomorrow, $this->barberServiceDatesOf(), 'tomorrow is a working day');
+        $this->assertTrue(
+            Carbon::parse("{$tomorrow} {$schedule['start']}", config('app.export_report.timezone') ?: 'Asia/Jerusalem')
+                ->lessThan(now()->addHours($hours)),
+            'and it falls inside the advance notice',
+        );
+
+        $this->correct(6001, [self::DATE_FIELD => $tomorrow])
+            ->assertUnprocessable()->assertJsonPath('message', "יש להזמין תור לפחות {$hours} שעות מראש");
+
+        $this->assertSame($this->serviceDay(3), Carbon::parse($this->slotOf(6001)->date)->toDateString(), 'the slot stayed');
+    }
+
+    /** The days the barber works, as the application lists them. @return array<int, string> */
+    private function barberServiceDatesOf(): array
+    {
+        $reader = new class {
+            use ResolvesBarberSchedule;
+
+            public function dates(): array
+            {
+                return $this->barberServiceDates();
+            }
+        };
+
+        return $reader->dates();
     }
 }
