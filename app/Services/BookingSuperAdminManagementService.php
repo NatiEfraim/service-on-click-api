@@ -695,9 +695,13 @@ class BookingSuperAdminManagementService
                     ...($codeProvided ? ['code' => $code] : []),
                 ]);
             } else {
+                // A code names a root choice for the export contract, and only a root: not one of the 65 child
+                // choices in the system carries one. So the demand is made of a new root alone - asking it of a
+                // child made the nested choices of the ביטחון מידע form (1009, 1012, 1013, the only fields whose
+                // roots are all coded) impossible to add at all.
                 $coded = OptionField::query()->where('form_field_id', $formFieldId)->where('is_active', true)->whereNull('option_field_id');
 
-                if ($code === null && $coded->exists() && !$coded->clone()->whereNull('code')->exists()) {
+                if ($code === null && $parentOptionId === null && $coded->exists() && !$coded->clone()->whereNull('code')->exists()) {
                     DB::rollBack();
 
                     throw new DomainError('יש להגדיר קוד לאפשרות בשדה זה', 422);
