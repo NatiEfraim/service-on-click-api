@@ -16,11 +16,6 @@ Schedule::command(AdvanceWorkflowCommand::class)
     ->onOneServer()
     ->withoutOverlapping(10);
 
-<<<<<<<<< Temporary merge branch 1
-=========
-
->>>>>>>>> Temporary merge branch 2
-
 // r2b: the users file (people with their roles) goes to the FTP - every 15 minutes.
 Schedule::command(ExportUsersJsonFtpCommand::class)
     ->everyFifteenMinutes()
