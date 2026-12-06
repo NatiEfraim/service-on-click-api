@@ -31,13 +31,11 @@ class ManagementBookingController extends Controller
     ) {
     }
 
-    /** The bookings the user may see, with stage, age, target and the actions open to them. */
     public function index(Request $request): JsonResponse
     {
         return response()->json($this->bookingQueryService->list($this->accessScope(), $request->query()), Response::HTTP_OK);
     }
 
-    /** One booking in full: values, comments, timeline, editable fields, sync state. The key is the booking's uuid or its serial. */
     public function show(string $key): JsonResponse
     {
         $serial = $this->serialOf($key);
@@ -50,7 +48,6 @@ class ManagementBookingController extends Controller
         return response()->json(['data' => $booking], Response::HTTP_OK);
     }
 
-    /** One file or image of the booking (kind: file | image); images and PDFs open inline, the rest download. */
     public function attachment(string $key, string $kind, int $id): StreamedResponse
     {
         $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
@@ -58,7 +55,6 @@ class ManagementBookingController extends Controller
         return $this->attachmentService->open($this->accessScope(), $serial, $kind, $id);
     }
 
-    /** Move the booking to status_id (send the version you saw; Idempotency-Key header optional; route types may send the handler values the move fills). */
     public function changeStatus(string $key, ChangeBookingStatusRequest $request): JsonResponse
     {
         $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
@@ -76,7 +72,6 @@ class ManagementBookingController extends Controller
         return response()->json(['data' => $result, 'message' => $result['message']], Response::HTTP_OK);
     }
 
-    /** Correct editable date/time values (form_field_id => value); on a route type, the handler section. */
     public function updateValues(string $key, UpdateBookingValuesRequest $request): JsonResponse
     {
         $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
@@ -92,7 +87,6 @@ class ManagementBookingController extends Controller
         return response()->json(['data' => $result, 'message' => $result['message']], Response::HTTP_OK);
     }
 
-    /** Route types: assign the handler (handler_uuid), clear the assignment (null), or take the request for yourself. */
     public function setHandler(string $key, SetBookingHandlerRequest $request): JsonResponse
     {
         $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
@@ -115,11 +109,6 @@ class ManagementBookingController extends Controller
         return response()->json(['data' => $this->bookingAssignmentService->candidates($this->accessScope(), $serial)], Response::HTTP_OK);
     }
 
-    /**
-     * The serial the route key names: the number itself (the serial routes), or the serial of the uuid (the uuid routes).
-     * Everything downstream - scope checks, workflow rules, audit by serial - stays exactly as it was. Null = no such uuid,
-     * answered with the same vague 404 every miss gets, so a uuid reveals nothing a serial would not.
-     */
     private function serialOf(string $key): ?int
     {
         if (ctype_digit($key)) {
@@ -131,7 +120,6 @@ class ManagementBookingController extends Controller
         return $serial === null ? null : (int) $serial;
     }
 
-    /** This system never opens bookings: refused and audited (they are opened in the mobile app). */
     public function createBlocked(Request $request): JsonResponse
     {
         $this->auditService->denied('booking.create', 'booking', null, 'web_system_cannot_create_bookings', $request->user());

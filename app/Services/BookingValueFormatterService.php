@@ -26,7 +26,6 @@ class BookingValueFormatterService
     ) {
     }
 
-    /** Formats a booking's values and uploads for display, merging nested form field trees. @return ?array */
     public function format(Booking $booking)
     {
 
@@ -92,7 +91,6 @@ class BookingValueFormatterService
 
     }
 
-    /** Appends one entry per upload field holding files/images; untagged uploads go to the root upload fields. */
     private function appendUploadFormFieldValues(Booking $booking, array $formattedValues): array
     {
         $files = $booking->files;
@@ -150,7 +148,6 @@ class BookingValueFormatterService
                 'type' => 'file',
                 'name' => $file->file_name,
                 'display_name' => $file->display_name,
-                // A file named in the json whose bytes have not arrived has no url yet (resolve() also tries the extension).
                 'url' => ($path = $this->attachmentService->resolve($file)) ? $this->storageService->generateFileTemporaryUrl($path) : null,
                 'size' => $file->size ?? null,
             ]))
@@ -171,7 +168,6 @@ class BookingValueFormatterService
             ->all();
     }
 
-    /** Same field restrictions as the create form; null unless systemReferences is eager-loaded. */
     private function resolveFieldRestrictions(FormField $formField): ?array
     {
         if (!$formField->relationLoaded('systemReferences')) {
@@ -181,7 +177,6 @@ class BookingValueFormatterService
         return (new FormFieldResource($formField))->resolveFieldRestrictions();
     }
 
-    /** Whether the current user may correct this field's value at the booking's status. */
     private function isEditable(Booking $booking, mixed $formField): bool
     {
         $user = Auth::user();
@@ -199,8 +194,6 @@ class BookingValueFormatterService
             return false;
         }
 
-        // Same rule as on submit (Workflow::canEditValues): whoever's turn it is, until the final approval - for a booking on hold, the turn of
-        // the stage it is parked at. Uses the user's own permission names: hasPermissionTo() throws for a permission that does not exist.
         return app(Workflow::class)->canEditValues(
             $booking->positionStatus(),
             $user->workflowPermissionNames(),
@@ -261,7 +254,6 @@ class BookingValueFormatterService
         return null;
     }
 
-    /** Merges option_fields, value and child form_fields recursively. */
     private function mergeFormFieldNode(array $existing, array $incoming): array
     {
         if (isset($incoming['option_fields'])) {
@@ -316,7 +308,6 @@ class BookingValueFormatterService
         return null;
     }
 
-    /** Formats option-based values; depth comes from option_field_id, not the booking type. */
     private function formatOptionBookingValues(
         Booking $booking,
         mixed $bookingValues,
@@ -373,7 +364,6 @@ class BookingValueFormatterService
         );
     }
 
-    /** Adds an option path to the list, joining it with the same option when already there. */
     private function mergeOptionFieldNodes(array $nodes, array $incoming): array
     {
         foreach ($nodes as $index => $node) {
@@ -415,7 +405,6 @@ class BookingValueFormatterService
         return $existing;
     }
 
-    /** option_fields holds one option node or a list; always returns a list. */
     private function normalizeOptionFieldNodes(mixed $optionFields): array
     {
         if (!is_array($optionFields) || empty($optionFields)) {
@@ -427,7 +416,6 @@ class BookingValueFormatterService
             : [$optionFields];
     }
 
-    /** One choice under a single-value field type is an object at each level, else a list. */
     private function collapseOptionFieldTree(array $nodes): array
     {
         foreach ($nodes as $index => $node) {
@@ -455,7 +443,6 @@ class BookingValueFormatterService
         return array_values($nodes);
     }
 
-    /** A category node carries nested options; a plain node carries a value. */
     private function isCategoryFieldTypeId(?int $fieldTypeId): bool
     {
         return in_array($fieldTypeId, [
@@ -474,7 +461,6 @@ class BookingValueFormatterService
         ], true);
     }
 
-    /** An option opens another level when flagged or typed as a category. */
     private function isCategoryOptionField(?OptionField $optionField): bool
     {
         return $optionField
@@ -489,7 +475,6 @@ class BookingValueFormatterService
         return $formField
             && $this->isCategoryFieldTypeId((int) $formField->field_type_id);
     }
-    /** Returns the form field tree when needed, else the regular flat payload. */
     private function resolveBookingValuePayload(
         Booking $booking,
         FormField $formField,
@@ -531,7 +516,6 @@ class BookingValueFormatterService
     }
 
 
-    /** A nested field renders as a tree whenever it hangs under a category field, or is one itself. */
     private function shouldShowFormFieldTree(Booking $booking, FormField $formField): bool
     {
         if (is_null($formField->form_field_id)) {
@@ -567,7 +551,6 @@ class BookingValueFormatterService
     }
 
 
-    /** Builds the nested path recursively; the leaf gets the value or option_fields. */
     private function buildNestedFormFieldPath(
         Booking $booking,
         array $path,
@@ -624,7 +607,6 @@ class BookingValueFormatterService
         ]);
     }
 
-    /** Ancestor chain of a selected option, from its root category down to itself. */
     private function buildOptionFieldPath(?OptionField $optionField, mixed $value = null): ?array
     {
         if (!$optionField) {
@@ -634,7 +616,6 @@ class BookingValueFormatterService
         $node = $this->formatOptionFieldNode($optionField);
 
         if (!is_null($value) && !$this->isCategoryOptionField($optionField)) {
-            // A free-text option holds what the user typed, shown by its field type like a plain input.
             $typedValue = $optionField->is_input
                 ? FieldTypeEnum::normalize(fieldTypeValue: (int) $optionField->field_type_id, value: $value)
                 : $value;
@@ -699,7 +680,6 @@ class BookingValueFormatterService
             : $value;
     }
 
-    /** Field type [id, name]; room time multi-selects are reported as TIME. */
     private function retreiveFieldTypeObject(Booking $booking, mixed $formField): ?array
     {
         $formFieldIdByBookingType = match ((int) $booking->booking_type_id) {

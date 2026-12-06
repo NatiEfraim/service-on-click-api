@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Shape only: who may assign whom, and in which statuses, belongs to BookingAssignmentService. */
 class SetBookingHandlerRequest extends FormRequest
 {
     public function authorize(): bool
@@ -16,7 +15,6 @@ class SetBookingHandlerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // The uuid of the person who takes the request, or null to clear the assignment.
             'handler_uuid' => ['present', 'nullable', 'uuid'],
             'version' => ['required', 'integer', 'min:1'],
         ];

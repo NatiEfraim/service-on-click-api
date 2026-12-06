@@ -2,10 +2,6 @@
 
 namespace App\Domain\Workflow\Routes;
 
-/**
- * The field_names of the clearance grant form (type 14) the workflow addresses. They are the seeder's names
- * (InfosecFormFieldSeeder); FormFieldEnum is the mobile app's and does not know them.
- */
 final class ClearanceGrantFields
 {
     // Requester section (פרטים נוספים).
@@ -21,7 +17,6 @@ final class ClearanceGrantFields
     public const INTERVIEW_DATE = 'interview_date';
     public const INTERVIEW_TIME = 'interview_time';
 
-    /** @return array<int, string> the three fields the scheduling step fills and a move back clears */
     public static function interviewFields(): array
     {
         return [self::INTERVIEW_LOCATION, self::INTERVIEW_DATE, self::INTERVIEW_TIME];

@@ -7,19 +7,8 @@ use App\Enums\PermissionEnum;
 use App\Models\User;
 use Spatie\Permission\Models\Permission;
 
-/**
- * Grants the minimum user_{typeId} permission for every ICT (תקשוב) booking type.
- * ICT types are web-only and unit-independent: any person who can log in via ADFS may open them,
- * regardless of which unit they belong to.
- * Used by UserService::findForAdfsLogin so the grant runs once, transparently, on first login.
- */
 trait GrantsIctRequesterPermissions
 {
-    /**
-     * Ensures the user holds user_{typeId} for all ICT booking types.
-     * Permissions that already exist on the user are left alone; nothing is removed.
-     * No markRolesChanged() call is needed: ICT types are web-only and never reach the mobile app.
-     */
     protected function ensureIctRequesterPermissions(User $user): void
     {
         $typeIds = array_values(array_filter(array_map(

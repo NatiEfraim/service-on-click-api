@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Shape only: whether the move is allowed, the comment rules and the handler values belong to BookingWorkflowService. */
 class ChangeBookingStatusRequest extends FormRequest
 {
     public function authorize(): bool
@@ -23,11 +22,9 @@ class ChangeBookingStatusRequest extends FormRequest
     {
         return [
             'status_id' => ['required', 'integer'],
-            // A change is refused when the booking moved on since the user saw this version.
             'version' => ['required', 'integer', 'min:1'],
             'comment' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:80'],
-            // Route types: the handler fields the move fills (form_field_id => value), e.g. the interview place, date and time.
             'values' => ['nullable', 'array', 'max:20'],
             'values.*' => ['nullable', 'string', 'max:1000'],
         ];

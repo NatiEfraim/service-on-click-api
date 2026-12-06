@@ -20,19 +20,16 @@ class ManagementInsightController extends Controller
     ) {
     }
 
-    /** The user, roles, permissions, capabilities and the booking types they manage. */
     public function me(): JsonResponse
     {
         return response()->json(['data' => $this->catalogService->me($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Statuses, stages, roles, booking types, units, departments and action types for the dropdowns. */
     public function catalog(): JsonResponse
     {
         return response()->json(['data' => $this->catalogService->catalog($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** What waits for the user (awaiting_me.count) and the open bookings per type (by_type) and per type and stage (by_type_stage). */
     public function overview(): JsonResponse
     {
         return response()->json(['data' => $this->metricsService->overview($this->accessScope())], Response::HTTP_OK);
@@ -44,7 +41,6 @@ class ManagementInsightController extends Controller
         return response()->json(['data' => $this->metricsService->bottlenecks($this->accessScope(), $request->only(['days', 'types', 'unit']))], Response::HTTP_OK);
     }
 
-    /** The dashboard of booking types (?types=1,2 &days=30); approver, admin, super admin. */
     public function domainDashboard(Request $request): JsonResponse
     {
         $types = array_filter(explode(',', (string) $request->query('types')));
@@ -52,7 +48,6 @@ class ManagementInsightController extends Controller
         return response()->json(['data' => $this->dashboardService->domain($this->accessScope(), $types, (int) $request->query('days', 30))], Response::HTTP_OK);
     }
 
-    /** A tile per booking type with what is open by stage; admin and super admin. */
     public function home(): JsonResponse
     {
         return response()->json(['data' => $this->dashboardService->home($this->accessScope())], Response::HTTP_OK);

@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Filters for the application-sync bookings list; all optional. */
 class ApplicationSyncBookingRequest extends FormRequest
 {
     public function authorize(): bool

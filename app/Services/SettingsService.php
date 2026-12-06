@@ -2,9 +2,9 @@
 
 namespace App\Services;
 
-use App\Domain\Config\FormFieldRules;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\StatusBookingEnum;
@@ -14,16 +14,15 @@ use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
-use App\Models\FieldType;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SystemReference;
 use App\Models\User;
 use App\Support\AccessScope;
+use App\Support\AttachmentGuidance;
 use App\Traits\CancelsBookingsOnRestrictionDates;
 use Carbon\Carbon;
 
-/** Settings screen data for one booking type/unit: references, fields, options, statement, managers, blocking dates. Read-only; changes go through approver/super admin endpoints. */
 class SettingsService
 {
     use CancelsBookingsOnRestrictionDates;
@@ -32,7 +31,15 @@ class SettingsService
     {
     }
 
-    /** @return array<string, mixed> system_references, form_fields (with used_by), options, statement, managers, open_count, can_edit_global */
+    /** Mirrors BookingSuperAdminManagementService::refuseManagedField, so the screen offers only what the server accepts. */
+    private function canManageOptions(FormField $field): bool
+    {
+        return !$field->isMobileOwned()
+            && !$field->isHandlerField()
+            && $field->options_source === null
+            && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
+    }
+
     public function view(AccessScope $scope, int $unitId, int $bookingTypeId): array
     {
         if (!$scope->canManageSettings($unitId, $bookingTypeId)) {
@@ -41,7 +48,6 @@ class SettingsService
             throw new DomainError('אין לך הרשאה לצפות בהגדרות תחום זה', 403);
         }
 
-        // Archived fields are out of the form; their values stay in the bookings.
         $fields = FormField::query()
             ->where('unit_id', $unitId)
             ->where('booking_type_id', $bookingTypeId)
@@ -55,9 +61,6 @@ class SettingsService
             ->selectRaw('form_field_id, COUNT(DISTINCT booking_id) AS bookings')
             ->groupBy('form_field_id')
             ->pluck('bookings', 'form_field_id');
-
-        $parentIds = $fields->pluck('form_field_id')->filter()->unique()->flip();
-        $standAlone = $fields->whereNull('form_field_id')->count();
 
         return [
             'system_references' => SystemReference::query()
@@ -85,7 +88,6 @@ class SettingsService
                 'is_required' => $field->is_required,
                 'editable' => $field->editable,
                 'position' => (int) $field->position,
-                // Route forms: the section (requester / handler), the width and the person lookup.
                 'section' => $field->sectionEnum()->value,
                 'col_span' => (int) ($field->col_span ?? 1),
                 'lookup_source' => $field->lookup_source,
@@ -96,24 +98,14 @@ class SettingsService
                 'depends_on' => $field->depends_on,
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
-                // Custom fields only (not the mobile app's) can change type or be removed.
                 'is_custom' => $field->isCustom(),
-                'can_change_type' => $field->isCustom() && !isset($usedBy[$field->id]),
-                'can_remove' => $field->isCustom() && $field->form_field_id === null && !isset($parentIds[$field->id]) && $standAlone > 1,
+                'can_rename' => !$field->isMobileOwned(),
+                'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
-            // Types offered by the "add a field" form.
-            'field_types' => FieldType::query()
-                ->whereIn('id', FormFieldRules::CREATABLE_TYPES)
-                ->orderBy('id')
-                ->get(['id', 'name', 'display_name'])
-                ->map(fn (FieldType $type): array => [
-                    'id' => (int) $type->id,
-                    'name' => $type->name,
-                    'display_name' => $type->display_name,
-                    'has_options' => in_array((int) $type->id, FormFieldRules::OPTION_TYPES, true),
-                    'can_be_editable' => in_array((int) $type->id, FormFieldRules::EDITABLE_TYPES, true),
-                ])
-                ->all(),
+            'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),
+            // The blank form the requester downloads, fills by hand and scans back. A type with no note asks for none.
+            'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
+            'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
             'sections' => FormSectionEnum::rows(),
             'options' => OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())
@@ -146,11 +138,6 @@ class SettingsService
         ];
     }
 
-    /**
-     * How many bookings blocking these dates would cancel, shown before the list is saved; already blocked dates cancel nothing.
-     * @param array<int, string> $dates the full list of Y-m-d dates the reference would hold
-     * @return array{new_dates: array<int, string>, affected_count: int}
-     */
     public function restrictionImpact(AccessScope $scope, int $systemReferenceId, array $dates): array
     {
         $reference = SystemReference::query()->findOrFail($systemReferenceId);
@@ -178,7 +165,6 @@ class SettingsService
 
         $newDates = array_values(array_diff($dates, $existing));
 
-        // Blocked dates belong to the booking type, not a unit: a new date cancels EVERY unit's bookings on it, so the count is over all units.
         return [
             'new_dates' => $newDates,
             'affected_count' => Booking::query()
@@ -187,7 +173,6 @@ class SettingsService
         ];
     }
 
-    /** Unit members holding a managing permission on the type (or a role of the type's own route), with their roles on it. @return array<int, array<string, mixed>> */
     private function managers(int $unitId, int $bookingTypeId): array
     {
         $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];

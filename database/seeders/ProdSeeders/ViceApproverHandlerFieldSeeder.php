@@ -3,12 +3,14 @@
 namespace Database\Seeders\ProdSeeders;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\PayloadSectionEnum;
 use App\Enums\UnitEnum;
 use App\Models\FormField;
 use App\Models\OptionField;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The web rows of the mobile-owned "בחירת רמ"ד תו"ב" selects on the OUT-unit food (10) and transportation (8) forms,
@@ -20,17 +22,20 @@ use Illuminate\Database\Seeder;
  * in-unit (11) to out-unit food (10) with the new field_name, and a SIXTH group 'ליד' was appended per field - a
  * fresh mobile seed now lays the options as 351-356 under field 106 and 357-362 under field 107 (verified against
  * the live mobile DB).
+ * Departments round of 2026-11-26: every option stands for a department (option_fields.department_id, DepartmentEnum,
+ * the same ids on the mobile app) and carries the department's name ('ליד' -> 'לי"ד', 'אדרת' -> 'אדר"ת', renamed in
+ * place); the bookings of both types get the department of their chosen option (bookings.department_id).
  */
 class ViceApproverHandlerFieldSeeder extends Seeder
 {
-    /** The option names in mobile id order: 351-356 under field 106, 357-362 under field 107. */
-    private const OPTION_NAMES = [
-        'משקים ומטה',
-        'גבולות וחשיפה',
-        'תקיפה ואש',
-        'רובוטיקה ותמרון',
-        'אדרת',
-        'ליד',
+    /** The options' departments in mobile id order: 351-356 under field 106, 357-362 under field 107. */
+    private const OPTION_DEPARTMENTS = [
+        DepartmentEnum::ECONOMY_AND_HQ,
+        DepartmentEnum::BORDERS_AND_EXPOSURE,
+        DepartmentEnum::STRIKE_AND_FIRE,
+        DepartmentEnum::ROBOTICS_AND_MANEUVER,
+        DepartmentEnum::ADERET,
+        DepartmentEnum::LID,
     ];
 
     public function run(): void
@@ -49,9 +54,28 @@ class ViceApproverHandlerFieldSeeder extends Seeder
 
             $formField = $this->pinField($fieldId, $bookingTypeId, $definition['field_name'], $definition['position']);
 
-            foreach (self::OPTION_NAMES as $index => $name) {
-                $this->pinOption($definition['first_option_id'] + $index, $formField, $name);
+            foreach (self::OPTION_DEPARTMENTS as $index => $department) {
+                $this->pinOption($definition['first_option_id'] + $index, $formField, $department);
             }
+
+            $this->backfillBookingDepartments($formField);
+        }
+    }
+
+    /** Bookings of the field's type without a department get the department of the option chosen in this field. */
+    private function backfillBookingDepartments(FormField $formField): void
+    {
+        $rows = DB::table('booking_values')
+            ->join('option_fields', 'option_fields.id', '=', 'booking_values.option_field_id')
+            ->where('booking_values.form_field_id', $formField->id)
+            ->whereNotNull('option_fields.department_id')
+            ->get(['booking_values.booking_id', 'option_fields.department_id']);
+
+        foreach ($rows as $row) {
+            DB::table('bookings')
+                ->where('id', $row->booking_id)
+                ->whereNull('department_id')
+                ->update(['department_id' => $row->department_id]);
         }
     }
 
@@ -106,17 +130,23 @@ class ViceApproverHandlerFieldSeeder extends Seeder
         return $formField;
     }
 
-    /** Upserts one option at its pinned mobile id, active so the imported choice resolves and displays. */
-    private function pinOption(int $optionId, FormField $formField, string $name): void
+    /**
+     * Upserts one option at its pinned mobile id with its department, active so the imported choice resolves and displays.
+     * An existing row is matched by its department (its old name included: 'ליד' is LID), so a rename never trips the checks.
+     */
+    private function pinOption(int $optionId, FormField $formField, DepartmentEnum $department): void
     {
+        $standsFor = fn (OptionField $row): bool => (int) $row->department_id === $department->value
+            || DepartmentEnum::fromName($row->name) === $department;
+
         $option = OptionField::query()
             ->where('form_field_id', $formField->id)
-            ->where('name', $name)
-            ->first();
+            ->get()
+            ->first($standsFor);
 
         $occupant = OptionField::query()->find($optionId);
 
-        if ($occupant && ((int) $occupant->form_field_id !== (int) $formField->id || $occupant->name !== $name)) {
+        if ($occupant && ((int) $occupant->form_field_id !== (int) $formField->id || !$standsFor($occupant))) {
             throw new \RuntimeException(
                 "ViceApproverHandlerFieldSeeder: option id {$optionId} is taken by '{$occupant->name}' (field {$occupant->form_field_id}) - "
                 . 'move the web-only options out of the mobile-shared band first (docs/frontend-field-id-alignment-guide.md).'
@@ -125,20 +155,19 @@ class ViceApproverHandlerFieldSeeder extends Seeder
 
         if ($option && (int) $option->id !== $optionId) {
             throw new \RuntimeException(
-                "ViceApproverHandlerFieldSeeder: option '{$name}' of field {$formField->id} sits at id {$option->id} but the shared-id contract pins it to {$optionId} - "
+                "ViceApproverHandlerFieldSeeder: option '{$department->displayName()}' of field {$formField->id} sits at id {$option->id} but the shared-id contract pins it to {$optionId} - "
                 . 'renumber it first (docs/frontend-field-id-alignment-guide.md).'
             );
         }
 
         if (!$option) {
-            $option = new OptionField([
-                'form_field_id' => $formField->id,
-                'name' => $name,
-            ]);
+            $option = new OptionField(['form_field_id' => $formField->id]);
             $option->id = $optionId;
         }
 
         $option->fill([
+            'name' => $department->displayName(),
+            'department_id' => $department->value,
             'field_type_id' => FieldTypeEnum::TEXT->value,
             'has_category' => 0,
             'gender' => 0,

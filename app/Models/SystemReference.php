@@ -42,7 +42,6 @@ class SystemReference extends Model
     ];
 
 
-    /** @return array<string, mixed> Decoded value; the 'array' cast still yields a JSON string for double-encoded rows. */
     public function decodedValue(): array
     {
         $value = $this->value;
@@ -54,7 +53,6 @@ class SystemReference extends Model
         return is_array($value) ? $value : [];
     }
 
-    /** Sets is_exported=1 on records that went in the file; a newer updated_at (changed during the build) keeps them waiting. @param array<int, ?string> $versions record id => updated_at snapshot @return int marked */
     public static function markExported(array $versions): int
     {
         $marked = 0;

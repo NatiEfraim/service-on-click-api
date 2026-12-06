@@ -7,10 +7,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/**
- * Lightweight form-field resource for the requester portal.
- * Returns only the data the submission form needs; no system-reference restrictions.
- */
 class RequesterFormResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -21,21 +17,19 @@ class RequesterFormResource extends JsonResource
             'field_display_name' => $this->field_display_name,
             'is_required'        => (bool) $this->is_required,
             'position'           => (int) $this->position,
-            // Where the field sits (requester / handler), its width on a 4-column grid, and the person lookup it triggers / is filled from.
             'section'            => $this->sectionEnum()->value,
             'col_span'           => (int) ($this->col_span ?? 1),
             'lookup_source'      => $this->lookup_source,
             'autofill_key'       => $this->autofill_key,
-            // A help line, a link beside the label, whether an autofilled value stays editable, and the field this one depends on.
             'hint'               => $this->hint,
             'help_url'           => $this->help_url,
             'autofill_locked'    => (bool) ($this->autofill_locked ?? true),
             'depends_on'         => $this->depends_on,
+            'options_source'     => $this->options_source,
             'field_type'         => [
                 'id'   => $this->fieldType?->id,
                 'name' => $this->fieldType?->name,
             ],
-            // Always an object ("rule" => Hebrew message) or null, whatever shape the column holds.
             'validations'        => $this->normalizedValidations(),
             'options'            => $this->buildOptions(),
             'children'           => $this->buildChildren(),
@@ -44,6 +38,10 @@ class RequesterFormResource extends JsonResource
 
     private function buildOptions(): ?array
     {
+        if ($this->options_source !== null) {
+            return self::liveOptions((string) $this->options_source, (int) $this->booking_type_id);
+        }
+
         if (!$this->relationLoaded('optionField') || $this->optionField->isEmpty()) {
             return null;
         }
@@ -51,10 +49,62 @@ class RequesterFormResource extends JsonResource
         return self::optionTree($this->optionField);
     }
 
-    /**
-     * Whether choosing this option asks the requester to type a value: marked "type in a value" (is_input), or of a
-     * value type - anything but closed text or a list (FormFieldRules::defaultsFor's rule), e.g. a time, a number, a date.
-     */
+    public static function liveOptions(string $source, int $bookingTypeId): ?array
+    {
+        if ($source === 'units') {
+            return self::wiredUnits($bookingTypeId)
+                ->map(fn (\App\Models\Unit $unit): array => [
+                    'id'           => $unit->displayName(),
+                    'name'         => $unit->displayName(),
+                    'code'         => $unit->name,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
+        }
+
+        if ($source === 'unit_departments') {
+            $units = self::wiredUnits($bookingTypeId);
+            $unitNames = $units->mapWithKeys(fn (\App\Models\Unit $unit): array => [(int) $unit->id => $unit->displayName()]);
+
+            return self::wiredDepartmentsQuery($bookingTypeId, $unitNames->keys()->all())
+                ->orderBy('unit_id')->orderBy('name')->get()
+                ->map(fn (\App\Models\Department $department): array => [
+                    'id'           => $department->name,
+                    'name'         => $department->name,
+                    'code'         => $department->code_name,
+                    'unit_id'      => (int) $department->unit_id,
+                    'unit_name'    => $unitNames[(int) $department->unit_id] ?? null,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
+        }
+
+        return null;
+    }
+
+    public static function wiredUnits(int $bookingTypeId)
+    {
+        return \App\Models\Unit::query()
+            ->where('is_deleted', false)
+            ->whereIn('id', \App\Models\UnitHasBookingType::query()->where('booking_type_id', $bookingTypeId)->select('unit_id'))
+            ->orderBy('id')
+            ->get();
+    }
+
+    public static function wiredDepartmentsQuery(int $bookingTypeId, array $unitIds): \Illuminate\Database\Eloquent\Builder
+    {
+        return \App\Models\Department::query()
+            ->where('is_active', true)
+            ->whereIn('unit_id', $unitIds)
+            ->where(fn ($query) => $query
+                ->whereDoesntHave('departmentHasBookingTypes')
+                ->orWhereHas('departmentHasBookingTypes', fn ($wired) => $wired->where('booking_type_id', $bookingTypeId)));
+    }
+
     public static function asksForValue($option): bool
     {
         if ($option->is_input) {
@@ -67,13 +117,6 @@ class RequesterFormResource extends JsonResource
             && !in_array($typeId, \App\Domain\Config\FormFieldRules::OPTION_TYPES, true);
     }
 
-    /**
-     * The active choices of a field as a tree, from the field's flat list of options (already loaded, so no queries):
-     * each choice says whether the requester types a value with it (is_input, and the value's field_type), whether it
-     * is a list with sub-choices (has_category), carries its stable code when it has one, and its sub-choices as children.
-     *
-     * @return array<int, array<string, mixed>>
-     */
     public static function optionTree(Collection $options, ?int $parentId = null): array
     {
         return $options

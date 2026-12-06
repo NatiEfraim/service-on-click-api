@@ -16,12 +16,6 @@ use App\Models\OptionField;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The moves the system makes on its own on the route types: a request whose interview moment has passed goes on (Transition::AUTO_DUE), and -
- * when workflow.clearance.auto_close is on - a request waiting for its clearance is closed once the registry (ותיקן) shows the requested level
- * (Transition::AUTO_REGISTRY). Each move is its own transaction on a locked row, re-checked inside the lock, with no human actor: the timeline
- * row and the audit row say "system". Run by `php artisan workflow:advance`.
- */
 class WorkflowAutomationService
 {
     public function __construct(
@@ -32,7 +26,6 @@ class WorkflowAutomationService
     ) {
     }
 
-    /** Moves on every request whose stage_due_at has passed. @return array{moved: int, checked: int} */
     public function advanceDue(): array
     {
         $moved = 0;
@@ -65,7 +58,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /** Moves on every request whose type's automation (config workflow.ict.automation) reports success. @return array{moved: int, checked: int} */
     public function advanceAutomated(): array
     {
         $moved = 0;
@@ -107,11 +99,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /**
-     * Closes the requests waiting for their clearance whose candidate the registry shows at (or above) the requested level. A registry failure
-     * stops the round: nothing moves on a guess.
-     * @return array{moved: int, checked: int, skipped?: string}
-     */
     public function closeGranted(): array
     {
         if (!config('workflow.clearance.auto_close', false)) {
@@ -135,14 +122,14 @@ class WorkflowAutomationService
 
                 foreach ($bookings as $booking) {
                     $checked++;
-                    ['personal_id' => $personalId, 'requested_code' => $requestedCode] = $this->candidate($booking);
+                    ['personal_number' => $personalNumber, 'requested_code' => $requestedCode] = $this->candidate($booking);
 
-                    if ($personalId === null || $requestedCode === null) {
+                    if ($personalNumber === null || $requestedCode === null) {
                         continue;
                     }
 
                     try {
-                        $granted = $this->registry->levelCodeFor($personalId);
+                        $granted = $this->registry->levelCodeFor($personalNumber);
                     } catch (\Throwable $e) {
                         Log::warning('WorkflowAutomationService: the clearance registry could not be reached: ' . $e->getMessage());
 
@@ -163,13 +150,18 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /** The candidate's ID number and the code of the requested level, from the request's values. @return array{personal_id: ?string, requested_code: ?string} */
+    /**
+     * The candidate the registry is asked about. Keyed by the PERSONAL NUMBER (מ.א) - that is what the registry is
+     * indexed by, not the ID number.
+     *
+     * @return array{personal_number: ?string, requested_code: ?string}
+     */
     private function candidate(Booking $booking): array
     {
         $fields = FormField::query()
             ->where('booking_type_id', $booking->booking_type_id)
             ->where('unit_id', $booking->unit_id)
-            ->whereIn('field_name', [ClearanceGrantFields::PERSONAL_ID, ClearanceGrantFields::REQUESTED_LEVEL])
+            ->whereIn('field_name', [ClearanceGrantFields::PERSONAL_NUMBER, ClearanceGrantFields::REQUESTED_LEVEL])
             ->get()
             ->keyBy('field_name');
 
@@ -179,23 +171,22 @@ class WorkflowAutomationService
             ->get()
             ->keyBy('form_field_id');
 
-        $personalId = null;
+        $personalNumber = null;
         $requestedCode = null;
 
-        if (($field = $fields->get(ClearanceGrantFields::PERSONAL_ID)) !== null && ($row = $rows->get($field->id)) !== null) {
+        if (($field = $fields->get(ClearanceGrantFields::PERSONAL_NUMBER)) !== null && ($row = $rows->get($field->id)) !== null) {
             $value = $row->value;
             $value = is_array($value) && array_is_list($value) && count($value) === 1 ? $value[0] : $value;
-            $personalId = is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
+            $personalNumber = is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
         }
 
         if (($field = $fields->get(ClearanceGrantFields::REQUESTED_LEVEL)) !== null && ($row = $rows->get($field->id)) !== null && $row->option_field_id !== null) {
             $requestedCode = OptionField::query()->whereKey($row->option_field_id)->value('code');
         }
 
-        return ['personal_id' => $personalId, 'requested_code' => $requestedCode === null ? null : (string) $requestedCode];
+        return ['personal_number' => $personalNumber, 'requested_code' => $requestedCode === null ? null : (string) $requestedCode];
     }
 
-    /** One automatic move, in its own transaction on the locked row; false when the request moved on meanwhile or no longer qualifies. */
     private function move(int $bookingId, Transition $transition, callable $stillApplies, string $reason): bool
     {
         return (bool) DB::transaction(function () use ($bookingId, $transition, $stillApplies, $reason): bool {

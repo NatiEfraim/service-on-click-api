@@ -19,7 +19,6 @@ class AdvanceWorkflowCommand extends Command
             $due = $automation->advanceDue();
             $this->info("Due transitions: {$due['moved']} moved of {$due['checked']} checked.");
 
-            // The ICT service desk: nothing runs until config workflow.ict.automation names a type's automation class.
             $automated = $automation->advanceAutomated();
             $this->info("Automations: {$automated['moved']} moved of {$automated['checked']} checked.");
 
@@ -39,7 +38,6 @@ class AdvanceWorkflowCommand extends Command
         }
     }
 
-    /** The registry is asked at most every workflow.clearance.registry_every_minutes; the due transitions run every time. */
     private function registryIsDue(): bool
     {
         $minutes = max(1, (int) config('workflow.clearance.registry_every_minutes', 60));

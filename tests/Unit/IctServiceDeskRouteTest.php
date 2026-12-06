@@ -128,4 +128,44 @@ class IctServiceDeskRouteTest extends TestCase
             'self' => [RoleEnum::VICE_APPROVER],
         ], $this->route->assignment());
     }
+
+    //----------------------------- The gated shape (2026-12-03) ----------------//
+
+    public function test_the_gated_route_adds_one_step_before_the_queue_and_changes_nothing_after_it(): void
+    {
+        $gated = new IctServiceDeskRoute(infosecGate: true);
+
+        $this->assertSame('ict_infosec_gated', $gated->key());
+        $this->assertTrue($gated->hasInfosecGate());
+        $this->assertFalse($this->route->hasInfosecGate());
+        $this->assertSame([152, 1, 151, 5], $gated->steps());
+        $this->assertSame([152, 1, 151, 5, 7, 6, 4], $gated->statusIds());
+        $this->assertSame([5, 7, 6, 4], $gated->terminalStatuses());
+        $this->assertSame([RoleEnum::VICE_APPROVER, RoleEnum::ADMIN_ICT, RoleEnum::INFOSEC_OFFICER], $gated->roles());
+        $this->assertSame(BookingStageEnum::INFOSEC_APPROVAL, $gated->stageOf(S::AWAITING_INFOSEC_APPROVAL->value));
+
+        // A request still STARTS in the queue; the gated status is only where a gated submission is created.
+        $this->assertSame(S::RECEIVED->value, $gated->initialStatus());
+        $this->assertSame(S::AWAITING_INFOSEC_APPROVAL->value, $gated->gatedInitialStatus());
+
+        // The officer approves into the queue, or refuses with a comment - and nobody else is at that step.
+        $moves = $gated->transitionsFrom(S::AWAITING_INFOSEC_APPROVAL->value);
+        $this->assertSame([1, 4], array_map(fn (Transition $transition): int => $transition->to, $moves));
+
+        foreach ($moves as $move) {
+            $this->assertSame([RoleEnum::INFOSEC_OFFICER], $move->roles);
+        }
+
+        $this->assertFalse($moves[0]->commentRequired, 'an approval needs no comment');
+        $this->assertTrue($moves[1]->commentRequired, 'a refusal does');
+        $this->assertSame(Transition::DIRECTION_REJECT, $moves[1]->direction);
+
+        // Everything from the queue on is the plain route, move for move.
+        foreach ([S::RECEIVED, S::IN_SERVICE_DESK, S::COMPLETED, S::CANCELED_BY_APPROVER] as $status) {
+            $this->assertSame($this->manualTargets($status->value), array_values(array_map(
+                fn (Transition $transition): int => $transition->to,
+                array_filter($gated->transitionsFrom($status->value), fn (Transition $transition): bool => $transition->isManual()),
+            )), $status->name);
+        }
+    }
 }

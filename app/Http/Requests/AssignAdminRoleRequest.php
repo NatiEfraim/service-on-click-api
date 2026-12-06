@@ -4,15 +4,15 @@ namespace App\Http\Requests;
 
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
+use App\Services\BookingSuperAdminManagementService;
 use App\Support\PermissionRules;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class AssignAdminRoleRequest extends FormRequest
 {
-    private const PHONE_REGEX = '#^(?:0(?:5[0-9]{8}|2[0-9]{7}|3[0-9]{7}|4[0-9]{7}|8[0-9]{7}|9[0-9]{7}|7[2-9][0-9]{7}))$#';
-
     /** 7 to 8 digits, as returned by the ADFS login. */
     private const PERSONAL_NUMBER_REGEX = '/^\d{7,8}$/';
 
@@ -21,13 +21,20 @@ class AssignAdminRoleRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('phone')) {
+            $this->merge(['phone' => PhoneNumber::clean($this->input('phone'))]);
+        }
+    }
+
     public function rules(): array
     {
         return [
             'uuid' => 'required_without:personal_number|nullable|uuid|exists:users,uuid',
             'full_name' => 'required_without:uuid|nullable|string|max:255',
             'personal_number' => ['required_without:uuid', 'nullable', 'string', 'regex:' . self::PERSONAL_NUMBER_REGEX],
-            'phone' => ['nullable', 'string', 'regex:' . self::PHONE_REGEX],
+            'phone' => ['nullable', 'string', PhoneNumber::RULE],
             'unit_id' => [
                 'required_without:uuid',
                 'nullable',
@@ -39,9 +46,15 @@ class AssignAdminRoleRequest extends FormRequest
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
             'role_assignments.*.booking_type_id' => 'required|integer|exists:booking_types,id',
-            // A camp type answers is_admin; an ICT type answers is_admin_ict (the ICT service desk commander).
-            'role_assignments.*.is_admin' => 'required_without:role_assignments.*.is_admin_ict|boolean',
-            'role_assignments.*.is_admin_ict' => 'required_without:role_assignments.*.is_admin|boolean',
+            // At least one commander flag per row; each flag that IS sent must be a boolean.
+            'role_assignments.*' => ['array', function (string $attribute, $value, \Closure $fail): void {
+                if (is_array($value) && array_intersect_key($value, BookingSuperAdminManagementService::commanderFlags()) === []) {
+                    $fail('אחד או יותר מהנתונים שנשלחו אינו תקין.');
+                }
+            }],
+            ...collect(BookingSuperAdminManagementService::commanderFlags())
+                ->mapWithKeys(fn (RoleEnum $commander, string $flagKey): array => ["role_assignments.*.{$flagKey}" => 'boolean'])
+                ->all(),
         ];
     }
 
@@ -68,21 +81,17 @@ class AssignAdminRoleRequest extends FormRequest
             'role_assignments.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.*.booking_type_id.required' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'role_assignments.*.booking_type_id.exists' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin.required_without' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin.boolean' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin_ict.required_without' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'role_assignments.*.is_admin_ict.boolean' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'role_assignments.*.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            ...collect(BookingSuperAdminManagementService::commanderFlags())
+                ->mapWithKeys(fn (RoleEnum $commander, string $flagKey): array => ["role_assignments.*.{$flagKey}.boolean" => 'אחד או יותר מהנתונים שנשלחו אינו תקין.'])
+                ->all(),
         ];
     }
 
-    /**
-     * A commander role cannot be GRANTED on a type that does not have it: admin_{id} only on the camp types, admin_ict_{id} only on the
-     * ICT types. Refused like any other flag rule, so a stray permission can never be written here.
-     */
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            $flags = ['is_admin' => RoleEnum::ADMIN, 'is_admin_ict' => RoleEnum::ADMIN_ICT];
+            $flags = BookingSuperAdminManagementService::commanderFlags();
 
             foreach ((array) $this->input('role_assignments', []) as $index => $assignment) {
                 if (!is_array($assignment)) {

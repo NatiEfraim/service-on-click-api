@@ -53,6 +53,15 @@ class User extends Authenticatable
                 $user->uuid = (string) Str::uuid();
             }
         });
+
+        // A field the users file carries changed: the person goes out again in the next users file. Role and permission
+        // changes already call markRolesChanged(); markRolesExported() writes with toBase(), which fires no event, so
+        // marking a person as sent does not reset them here.
+        static::updating(function (User $user) {
+            if ($user->isDirty(['personal_id', 'phone', 'unit_id', 'department_id']) && !$user->isDirty('is_exported_role')) {
+                $user->is_exported_role = false;
+            }
+        });
     }
 
     public function booking()
@@ -75,7 +84,6 @@ class User extends Authenticatable
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /** Identifier used in the audit log and mobile files: personal number, else ID number. */
     public function actorId(): ?string
     {
         return $this->personal_number ?? $this->personal_id;
@@ -98,41 +106,45 @@ class User extends Authenticatable
         return $role ? RoleEnum::fromSpatieRole($role) : null;
     }
 
-    /** Role names that make a person unmanageable: super_admin for everyone; the three system commanders for non-super-admins too. @return array<int, string> */
+    /**
+     * Roles this user may neither see nor change on somebody else. Nobody reaches a super admin through the API; the
+     * three system commanders are invisible to each other, since only the super admin appoints a commander; and the
+     * ביטחון מידע officer answers to the ביטחון מידע commander alone, who needs to appoint and remove them.
+     */
     public function unmanageableRoleNames(): array
     {
         $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
 
-        // The commanders of the three systems (admin - מפקדת מחנה, infosec_officer - ביטחון מידע, admin_ict - תקשוב) are peers:
-        // none of them sees or changes another (themselves included). Only the super admin manages commanders.
-        if (!$this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
-            $names[] = RoleEnum::ADMIN->toSpatieRoleName();
+        if ($this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return $names;
+        }
+
+        foreach (RoleEnum::commanderRoles() as $commander) {
+            $names[] = $commander->toSpatieRoleName();
+        }
+
+        if (!$this->hasRole(RoleEnum::ADMIN_INFOSEC->toSpatieRoleName())) {
             $names[] = RoleEnum::INFOSEC_OFFICER->toSpatieRoleName();
-            $names[] = RoleEnum::ADMIN_ICT->toSpatieRoleName();
         }
 
         return $names;
     }
 
-    /** The people $actor may list and manage; the unit is limited by the caller. Keep in step with isManageableBy(). */
     public function scopeManageableBy(Builder $query, User $actor): Builder
     {
         return $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
     }
 
-    /** Whether $actor may see this person and change their roles and permissions. Keep in step with scopeManageableBy(). */
     public function isManageableBy(User $actor): bool
     {
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
-    /** Marks is_exported_role=0 and touches updated_at so the next users file picks up this person; call in every transaction that grants or takes a role. */
     public function markRolesChanged(): void
     {
         $this->forceFill(['is_exported_role' => false])->touch();
     }
 
-    /** Sets is_exported_role=1 on people whose roles went in the file; a newer updated_at (changed during the build) keeps them waiting. @param array<int, ?string> $versions user id => updated_at snapshot @return int marked */
     public static function markRolesExported(array $versions): int
     {
         $idsByVersion = [];
@@ -161,17 +173,54 @@ class User extends Authenticatable
         return $marked;
     }
 
-    /**
-     * The person's permission names that are real grants (PermissionRules): "{role}_{type}" only where the type has the role. What decides what
-     * a person may open, see or press is read from here - a stray permission of a pair the type does not have never counts.
-     * @return array<int, string>
-     */
     public function validPermissionNames(): array
     {
         return app(PermissionRules::class)->onlyValid($this->getAllPermissions()->pluck('name'));
     }
 
-    /** Permission names that drive Workflow checks; super admin holds none so it acts as admin for every type. Cached per instance. @return array<int, string> */
+    public function isDepartmentScopedControlOfficer(int $bookingTypeId): bool
+    {
+        $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
+
+        if ($controlOfficerRole === null || $this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return false;
+        }
+
+        $names = $this->validPermissionNames();
+
+        if (!in_array($controlOfficerRole->toPermissionEnum()->keyForId($bookingTypeId), $names, true)) {
+            return false;
+        }
+
+        foreach ([PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
+            if (in_array($higherPermission->keyForId($bookingTypeId), $names, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function permissionNamesForBooking(array $permissionNames, Booking $booking): array
+    {
+        if ($booking->isInDepartmentOf($this)) {
+            return $permissionNames;
+        }
+
+        $bookingTypeId = (int) $booking->booking_type_id;
+        $controlOfficerNames = array_filter(array_map(
+            fn (RoleEnum $role): ?string => $role->toPermissionEnum()->keyForId($bookingTypeId),
+            RoleEnum::controlOfficerRoles()
+        ));
+
+        return array_values(array_diff($permissionNames, $controlOfficerNames));
+    }
+
+    public function workflowPermissionNamesFor(Booking $booking): array
+    {
+        return $this->permissionNamesForBooking($this->workflowPermissionNames(), $booking);
+    }
+
     public function workflowPermissionNames(): array
     {
         if ($this->workflowPermissionNames !== null) {

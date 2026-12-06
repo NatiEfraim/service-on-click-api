@@ -2,7 +2,6 @@
 
 namespace App\Enums;
 
-/** When a booking type's statement is shown to the user (booking_type_has_statements.show_time). */
 enum StatementShowTimeEnum: int
 {
     case ON_FORM_OPEN = 0;

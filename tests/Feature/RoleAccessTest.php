@@ -62,7 +62,17 @@ class RoleAccessTest extends ManagementTestCase
             BookingTypeEnum::USER_RENAME_BOOKING,
             BookingTypeEnum::USER_OPEN_BOOKING,
             BookingTypeEnum::USER_MOVE_BOOKING,
+            BookingTypeEnum::NETWORK_FOLDERS_BOOKING,
         ]);
+    }
+
+    /** The ICT types whose requests may wait for ביטחון מידע before the desk. @return array<int, int> */
+    private function gatedIctTypeIds(): array
+    {
+        $ids = BookingTypeEnum::infosecGatedIds();
+        sort($ids);
+
+        return $ids;
     }
 
     private function clearanceTypeId(): int
@@ -269,8 +279,11 @@ class RoleAccessTest extends ManagementTestCase
         $this->booking($this->ictTypeIds()[0]);
 
         $infosec = $this->me(self::INFOSEC_OFFICER);
-        $this->assertSame(array_merge([$this->clearanceTypeId()], $this->infosecTypeIds()), $infosec['managed_booking_types']);
-        $this->assertSame($infosec['managed_booking_types'], $infosec['dashboard_booking_types']);
+        $ownTypes = array_merge([$this->clearanceTypeId()], $this->infosecTypeIds());
+        // 2026-12-03: they also stand at the gate of the ICT types that need their approval, so those are theirs to work...
+        $this->assertSame(array_merge($ownTypes, $this->gatedIctTypeIds()), $infosec['managed_booking_types']);
+        // ... but a gate is not a domain: the dashboard stays their own three types.
+        $this->assertSame($ownTypes, $infosec['dashboard_booking_types']);
         $this->assertTrue($infosec['capabilities']['dashboard.view']);
         $this->assertFalse($infosec['is_handler_only']);
 
@@ -296,7 +309,8 @@ class RoleAccessTest extends ManagementTestCase
         // VIEWING (2026-11-25, the frontend's request) - own unit only; the write endpoints stay admin-tier (middleware).
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/' . $this->infosecTypeIds()[0])->assertOk();
         $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/2/' . $this->infosecTypeIds()[0])->assertForbidden();
-        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings-super-admin-management/form-fields/1/' . $this->infosecTypeIds()[0], [])->assertForbidden();
+        // 2026-12-02: the form structure is frozen - the "add a field" endpoint is gone for every role.
+        $this->as(self::INFOSEC_OFFICER)->postJson('/api/bookings-super-admin-management/form-fields/1/' . $this->infosecTypeIds()[0], [])->assertNotFound();
         $this->as(self::INFOSEC_OFFICER)->putJson('/api/bookings-admin-management/targets', ['booking_type_id' => $this->infosecTypeIds()[0], 'target_hours' => 24])->assertForbidden();
         // A desk representative is a handler, not a commander: the ICT settings stay closed to them.
         $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/settings/1/' . $this->ictTypeIds()[0])->assertForbidden();
@@ -376,9 +390,9 @@ class RoleAccessTest extends ManagementTestCase
     public function test_the_infosec_officer_uses_the_person_lookup_of_the_clearance_grant_like_its_requester(): void
     {
         $clearance = $this->clearanceTypeId();
-        $lookup = fn (string $person) => $this->as($person)->getJson('/api/requester/person-lookup?booking_type_id=' . $clearance . '&personal_id=12345');
+        $lookup = fn (string $person) => $this->as($person)->getJson('/api/requester/person-lookup?booking_type_id=' . $clearance . '&personal_number=1234');
 
-        // Authorized (the ID number is too short, so the answer is the validation's 422, not the 403 of who asks).
+        // Authorized (the personal number is too short, so the answer is the validation's 422, not the 403 of who asks).
         $lookup(self::INFOSEC_OFFICER)->assertUnprocessable();
         $lookup(self::SECURITY_OFFICER)->assertUnprocessable();
 

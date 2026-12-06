@@ -452,10 +452,27 @@ class WorkflowTest extends TestCase
     {
         $this->assertNotNull(Workflow::validateComment(S::REJECTED, ''), 'a rejection needs a comment');
         $this->assertNull(Workflow::validateComment(S::APPROVED, ''), 'an approval does not');
-        $this->assertNotNull(Workflow::validateComment(S::REJECTED, 'abc'), 'Hebrew only');
         $this->assertNull(Workflow::validateComment(S::REJECTED, 'חסר מידע'));
         $this->assertNotNull(Workflow::validateComment(S::REJECTED, str_repeat('א', 101)), 'at most 100 characters');
         $this->assertNull(Workflow::validateComment(S::REJECTED, str_repeat('א', 100)));
+
+        // The whitelist: Hebrew, English, digits and a few signs are in it; everything else is not.
+        $this->assertNull(Workflow::validateComment(S::REJECTED, 'Rejected 12 times! Call @ 03-1234567 (room #4), 50$.'));
+        $this->assertNull(Workflow::validateComment(S::REJECTED, 'ו/או: "חסר מידע" - יש להשלים'));
+
+        foreach (['<script>', 'a & b', '100%', 'a*b', 'a|b', 'a\\b', 'a{b}', 'a[b]', 'a;b', 'a=b', 'a?b', 'a`b', 'a~b', 'a^b', 'שָׁלוֹם'] as $refused) {
+            $this->assertSame(Workflow::COMMENT_CHARACTERS_ERROR, Workflow::validateComment(S::REJECTED, $refused), $refused . ' is outside the whitelist');
+        }
+
+        // A line break is not refused: it becomes a space, so Enter in the comment box costs nobody their move.
+        $this->assertNull(Workflow::validateComment(S::REJECTED, "שורה\nשורה"));
+        $this->assertSame('שורה שורה', Workflow::normalizeComment("שורה\n  שורה "));
+
+        // What leaves in the r2b file: cleaned, never refused - one bad character must not cost a whole file.
+        $this->assertSame('bשלום/b 50', Workflow::sanitizeComment('<b>שלום</b> 50%'));
+        $this->assertNull(Workflow::sanitizeComment('*** ***'));
+        $this->assertNull(Workflow::sanitizeComment(null));
+        $this->assertSame(Workflow::COMMENT_MAX_LENGTH, mb_strlen((string) Workflow::sanitizeComment(str_repeat('א', 250))));
     }
 
     public function test_the_food_cancellation_deadline_skips_friday_and_saturday(): void
@@ -502,8 +519,9 @@ class WorkflowTest extends TestCase
         // The coordinator schedules and passes the interview on; the officer also moves back, refuses and closes; the super admin (admin_14) everything.
         $this->assertSame([102, 4], $this->targets(S::INTERVIEW_ASSIGNMENT, ['infosec_officer_14'], 14, $workflow));
         $this->assertSame([102], $this->targets(S::INTERVIEW_ASSIGNMENT, ['interview_coordinator_14'], 14, $workflow));
-        $this->assertSame([101, 4], $this->targets(S::INTERVIEW_SCHEDULED, ['infosec_officer_14'], 14, $workflow), 'the interview moment is the scheduler\'s, not a button');
-        $this->assertSame([], $this->targets(S::INTERVIEW_SCHEDULED, ['interview_coordinator_14'], 14, $workflow));
+        // The scheduler moves it on when the moment passes; since 2026-12-03 the officer may also say it already happened.
+        $this->assertSame([103, 101, 4], $this->targets(S::INTERVIEW_SCHEDULED, ['infosec_officer_14'], 14, $workflow));
+        $this->assertSame([103], $this->targets(S::INTERVIEW_SCHEDULED, ['interview_coordinator_14'], 14, $workflow), 'the coordinator may say the interview happened, nothing more');
         $this->assertSame([104, 101, 4], $this->targets(S::INTERVIEWED, ['infosec_officer_14'], 14, $workflow));
         $this->assertSame([104], $this->targets(S::INTERVIEWED, ['interview_coordinator_14'], 14, $workflow));
         $this->assertSame([105, 101, 4], $this->targets(S::AWAITING_CLEARANCE, ['infosec_officer_14'], 14, $workflow));
@@ -524,7 +542,12 @@ class WorkflowTest extends TestCase
         $this->assertSame(['interview_location', 'interview_date', 'interview_time'], $back->clearsFields);
         $this->assertNotNull(Workflow::validateComment(S::INTERVIEW_ASSIGNMENT, '', $back->commentRequired));
         $this->assertNull(Workflow::validateComment(S::INTERVIEW_SCHEDULED, '', $schedule->commentRequired));
-        $this->assertNull($workflow->transitionFor(14, S::INTERVIEW_SCHEDULED, S::INTERVIEWED), 'an automatic move is not a manual transition');
+        // 102 -> 103 is reached two ways: the scheduler's automatic move, and the manual "התחקיר בוצע". transitionFor
+        // looks for the MANUAL one, so it finds the button and not the clock.
+        $interviewed = $workflow->transitionFor(14, S::INTERVIEW_SCHEDULED, S::INTERVIEWED);
+        $this->assertSame('התחקיר בוצע', $interviewed->label);
+        $this->assertNull($interviewed->auto);
+        $this->assertFalse($interviewed->commentRequired);
 
         // The handler fields are written while the request waits for the assignment or the interview, by the route's roles.
         $this->assertTrue($workflow->canEditValues(S::INTERVIEW_ASSIGNMENT, ['interview_coordinator_14'], 14));

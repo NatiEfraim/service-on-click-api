@@ -2,6 +2,7 @@
 
 namespace Database\Seeders\ProdSeeders;
 
+use App\Enums\BookingTypeEnum;
 use App\Enums\SystemDomainEnum;
 use App\Models\FormField;
 use App\Models\OptionField;
@@ -131,16 +132,24 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /** A role inside a web system's block may only be linked to that system's booking types (shared 1-100 link anywhere). */
+    /**
+     * A role inside a web system's block may only be linked to that system's booking types (shared 1-100 link anywhere).
+     *
+     * One deliberate crossing: the ביטחון מידע officer stands at the gate of the תקשוב types that need an approval
+     * before the service desk. Role and type keep their own id blocks - only the LINK crosses, which renumbers nothing.
+     */
     private function assertRolePairsStayInTheirSystem(): void
     {
+        $gateTypeIds = BookingTypeEnum::infosecGatedIds();
+
         foreach ([SystemDomainEnum::INFOSEC, SystemDomainEnum::ICT] as $domain) {
             [$floor, $ceiling] = $domain->roleRange();
             $typeIds = $domain->bookingTypeIds();
+            $allowed = $domain === SystemDomainEnum::INFOSEC ? [...$typeIds, ...$gateTypeIds] : $typeIds;
 
             $strays = DB::table('booking_type_has_roles')
                 ->whereBetween('role_id', [$floor, $ceiling])
-                ->when($typeIds !== [], fn ($q) => $q->whereNotIn('booking_type_id', $typeIds))
+                ->when($allowed !== [], fn ($q) => $q->whereNotIn('booking_type_id', $allowed))
                 ->get(['role_id', 'booking_type_id']);
 
             foreach ($strays as $pair) {

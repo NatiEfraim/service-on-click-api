@@ -33,7 +33,6 @@ class ImportBookingJsonChunkJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.import_booking_json.timeout');
     }
 
-    /** A failing row is skipped, then the job fails as a whole and is retried (saved rows stay). @return array<string, int> */
     public function handle(): array
     {
         try {

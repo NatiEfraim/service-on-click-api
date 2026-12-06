@@ -34,9 +34,9 @@ return [
         'token' => env('VATICAN_TOKEN'),
     ],
 
-    // The infosec guidelines the user-open declaration links to (טופס פתיחת משתמש).
     'ict' => [
-        'infosec_guidelines_url' => env('ICT_INFOSEC_GUIDELINES_URL'),
+        'infosec_guidelines_url' => env('ICT_INFOSEC_GUIDELINES_URL', '/api/requester/infosec-guidelines'),
+        'infosec_guidelines_file' => env('ICT_INFOSEC_GUIDELINES_FILE'),
     ],
 
 

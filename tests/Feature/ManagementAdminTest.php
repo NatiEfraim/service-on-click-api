@@ -28,7 +28,8 @@ class ManagementAdminTest extends ManagementTestCase
     {
         $units = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->assertOk()->json('data');
         $this->assertSame(['H', 'N', 'M', 'R'], array_column($units, 'code'));
-        $this->assertSame('H', $units[0]['name'], 'a unit shows its letter until it is given a name');
+        $this->assertSame('חט"ל', $units[0]['name'], 'the seeded display name (2026-12-01)');
+        $this->assertSame('N', $units[1]['name'], 'a unit shows its letter until it is given a name');
 
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'name' => 'כנף צפון'])
             ->assertCreated()
@@ -63,16 +64,27 @@ class ManagementAdminTest extends ManagementTestCase
     {
         $this->as(self::ADMIN)->getJson(self::SUPER . '/org')->assertForbidden();
         $this->as(self::ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף'])->assertForbidden();
-        $this->as(self::APPROVER)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertForbidden();
+        $this->as(self::APPROVER)->putJson(self::SUPER . '/org/departments/1', ['name' => 'לוגיסטיקה'])->assertForbidden();
     }
 
     public function test_departments_are_added_renamed_and_switched_off_only_when_empty(): void
     {
-        $id = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])
-            ->assertCreated()->json('data.id');
+        // Creation is open again (2026-12-01, the product's word): an added department is internal, the mobile app
+        // still knows only the shared six. The new future-export fields ride along.
+        $id = $this->as(self::SUPER_ADMIN)
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'code_name' => 'LOG'])
+            ->assertCreated()
+            ->assertJsonPath('data.name_en', 'Logistics')
+            ->assertJsonPath('data.code_name', 'LOG')
+            ->json('data.id');
 
+        // The same name twice in one unit is refused.
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'חינוך'])->assertOk()->assertJsonPath('data.name', 'חינוך');
+        Department::create(['unit_id' => 1, 'name' => 'חינוך', 'is_active' => true]);
+
+        // A sibling's name is still refused on a rename; a free name is taken.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'חינוך'])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'הדרכה'])->assertOk()->assertJsonPath('data.name', 'הדרכה');
 
         // A person in it keeps it from being switched off.
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => $id])->assertOk();
@@ -81,9 +93,10 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => null])->assertOk();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
 
-        $org = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->json('data.0.departments');
-        $this->assertSame('חינוך', $org[0]['name']);
-        $this->assertSame(0, $org[0]['users']);
+        // Unit H also holds the six shared רמ"ד תו"ב departments (SharedDepartmentSeeder): find this one by its id.
+        $org = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->json('data.0.departments'))->firstWhere('id', $id);
+        $this->assertSame('הדרכה', $org['name']);
+        $this->assertSame(0, $org['users']);
     }
 
     //----------------------------- People and departments --------------------//
@@ -117,7 +130,7 @@ class ManagementAdminTest extends ManagementTestCase
 
         $this->as(self::ADMIN)->postJson('/api/users', [
             'personal_number' => '3000009', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'department_id' => $department->id,
-        ])->assertCreated()->assertJsonPath('data.department_name', 'לוגיסטיקה')->assertJsonPath('data.unit_name', 'H');
+        ])->assertCreated()->assertJsonPath('data.department_name', 'לוגיסטיקה')->assertJsonPath('data.unit_name', 'חט"ל');
 
         // A department of another unit is refused.
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
@@ -130,35 +143,46 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'user.create', 'entity_id' => '3000009']);
     }
 
-    //----------------------------- Editable fields ---------------------------//
-
-    public function test_the_super_admin_decides_which_date_and_time_fields_an_approver_may_correct(): void
+    /** Vatican fills the new-user dialog with 054-3524993 as often as 0543524993: both are saved as plain digits. */
+    public function test_a_new_user_takes_the_phone_in_the_spelling_vatican_returns_it(): void
     {
-        // Field 2 is the start date of a car booking; it is editable as seeded.
-        $field = FormField::findOrFail(2);
-        $this->assertTrue($field->editable);
+        $accepted = [
+            '3000020' => ['054-3524993', '0543524993'],
+            '3000021' => ['0543524993', '0543524993'],
+            '3000022' => ['03-7368839', '037368839'],
+            '3000023' => ['037368839', '037368839'],
+            '3000024' => ['+972-54-3524993', '0543524993'],
+        ];
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => $field->version])
-            ->assertOk()->assertJsonPath('data.editable', false)->assertJsonPath('data.version', $field->version + 1);
+        foreach ($accepted as $personalNumber => [$sent, $stored]) {
+            $this->as(self::ADMIN)->postJson('/api/users', [
+                'personal_number' => (string) $personalNumber, 'full_name' => 'משתמש חדש', 'phone' => $sent,
+            ])->assertCreated();
 
-        $this->assertFalse(FormField::findOrFail(2)->editable);
-        $this->assertDatabaseHas('audit_log', ['action' => 'config.form_field.editable']);
+            $this->assertSame($stored, User::where('personal_number', (string) $personalNumber)->value('phone'), "sent {$sent}");
+        }
 
-        // The version the screen saw is stale now.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => true, 'version' => $field->version])->assertStatus(409);
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => true, 'version' => $field->version + 1])->assertOk();
+        // A number that cannot be an Israeli one is still refused, with the field's message.
+        $this->as(self::ADMIN)->postJson('/api/users', [
+            'personal_number' => '3000025', 'full_name' => 'משתמש פסול', 'phone' => '(754) 825-1913',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['phone']);
     }
 
-    public function test_only_a_date_or_a_time_can_be_made_editable_and_only_by_the_super_admin(): void
+    //----------------------------- Editable fields ---------------------------//
+
+    /**
+     * 2026-12-02: the editable flag is seeded, never toggled through the API - the form structure is frozen
+     * (see FormStructureTest). What the flag still does for an approver is covered by the booking-value tests.
+     */
+    public function test_the_editable_flag_is_not_changed_through_the_api(): void
     {
-        // Field 1 of the car booking is a text field.
-        $text = FormField::query()->where('booking_type_id', 1)->whereNotIn('field_type_id', [3, 4])->firstOrFail();
+        $field = FormField::findOrFail(2);
+        $this->assertTrue($field->editable, 'the start date of a car booking is editable as seeded');
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/form-fields/{$text->id}/editable", ['editable' => true, 'version' => $text->version])
-            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => $field->version])
+            ->assertNotFound();
 
-        $this->as(self::ADMIN)->putJson(self::SUPER . '/form-fields/2/editable', ['editable' => false, 'version' => 1])->assertForbidden();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/form-fields/99999/editable', ['editable' => false, 'version' => 1])->assertNotFound();
+        $this->assertTrue(FormField::findOrFail(2)->editable, 'and stays as seeded');
     }
 
     //----------------------------- Audit endpoints ---------------------------//

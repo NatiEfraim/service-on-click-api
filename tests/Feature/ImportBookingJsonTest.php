@@ -21,9 +21,10 @@ use Mockery\MockInterface;
 /** The booking files in import-json: what is saved, what is skipped, and that reading a file twice changes nothing. */
 class ImportBookingJsonTest extends ImportJsonTestCase
 {
-    private function import(): array
+    /** importFromBucket answers nothing since the summary-array refactor: it logs and throws; the tests assert the database. */
+    private function import(): void
     {
-        return app(ImportBookingService::class)->importFromBucket(sync: true);
+        app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
     /** The booking_values rows of a booking as [form field, option, value], by form field and option. */
@@ -106,6 +107,25 @@ class ImportBookingJsonTest extends ImportJsonTestCase
         $this->assertSame($known->id, (int) $comments[0]->user_id, 'a known person is not created again');
         $this->assertSame(User::where('personal_id', self::OTHER_OWNER)->value('id'), (int) $comments[1]->user_id);
         $this->assertSame($usersBefore + 2, User::count(), 'only the owner and the other commenter were created');
+    }
+
+    public function test_a_booking_keeps_the_department_of_its_rmd_choice(): void
+    {
+        $this->putBookingFile([
+            // Out-unit food (10): option 355 of field 106 is אדר"ת.
+            $this->bookingRecord(1101, 10, [$this->node(106, null, 5, null, $this->option(355, 106))], ['department_id' => 6]),
+            // Transportation (8): an option id the web does not know, resolved by the record's department to לי"ד of field 107.
+            $this->bookingRecord(1102, 8, [$this->node(107, null, 5, null, $this->option(9999, 107))], ['department_id' => 5]),
+            // An older file without department_id: the department comes from the option alone.
+            $this->bookingRecord(1103, 10, [$this->node(106, null, 5, null, $this->option(353, 106))]),
+        ]);
+
+        $this->import();
+
+        $this->assertSame(6, (int) Booking::where('serial_number', 1101)->value('department_id'));
+        $this->assertSame(5, (int) Booking::where('serial_number', 1102)->value('department_id'));
+        $this->assertSame([[107, 362, null]], $this->valueRows(1102), 'saved as the option of that department');
+        $this->assertSame(3, (int) Booking::where('serial_number', 1103)->value('department_id'));
     }
 
     public function test_values_keep_only_the_leaves_of_the_option_and_field_trees(): void

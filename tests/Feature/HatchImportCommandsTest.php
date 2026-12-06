@@ -471,13 +471,32 @@ class HatchImportCommandsTest extends HatchTestCase
         $this->assertNull($find('digital-hatch:fetch'), 'the :ftp imports take the files themselves');
     }
 
-    public function test_the_bucket_imports_are_not_scheduled(): void
+    public function test_the_bucket_imports_each_have_their_own_schedule_bookings_10_then_files_and_logs_15(): void
     {
-        $find = fn (string $name) => $this->scheduled()->first(fn ($event) => str_contains($event->command, $name));
+        $events = $this->scheduled();
+        $find = fn (string $name) => $events->first(fn ($event) => str_contains($event->command, $name));
+        $at = fn (string $name) => $events->search(fn ($event) => str_contains($event->command, $name));
 
-        // The :bucket variants run from the digital-hatch screen or the CLI; only the :ftp ones are on the clock.
-        foreach (['importBookingJson:bucket', 'importApplicationLogJson:bucket', 'importFile:bucket'] as $command) {
-            $this->assertNull($find($command), "{$command} must not be scheduled");
-        }
+        // Since 2026-11-30 the bucket channel is on the clock too (the deployments where the two systems share the
+        // bucket), with the same convention: bookings most often, then the files, then the logs.
+        $this->assertSame('*/10 * * * *', $find('importBookingJson:bucket')->expression);
+        $this->assertSame('*/15 * * * *', $find('importFile:bucket')->expression);
+        $this->assertSame('*/15 * * * *', $find('importApplicationLogJson:bucket')->expression);
+        $this->assertTrue($at('importBookingJson:bucket') < $at('importFile:bucket'), 'bookings must be defined before the files');
+        $this->assertTrue($at('importFile:bucket') < $at('importApplicationLogJson:bucket'), 'files must be defined before the logs');
+    }
+
+    public function test_both_export_channels_are_on_the_clock(): void
+    {
+        $events = $this->scheduled();
+        $find = fn (string $name) => $events->first(fn ($event) => str_contains($event->command, $name));
+
+        // FTP as before (sysref joined 2026-11-30); the bucket channel (2026-11-30) runs its own, tighter clock.
+        $this->assertSame('*/15 * * * *', $find('exportUsersJson:ftp')->expression);
+        $this->assertSame('*/30 * * * *', $find('exportBookingStatusJson:ftp')->expression);
+        $this->assertSame('*/15 * * * *', $find('exportSysRefJson:ftp')->expression);
+        $this->assertSame('*/10 * * * *', $find('exportUsersJson:bucket')->expression);
+        $this->assertSame('*/10 * * * *', $find('exportBookingStatusJson:bucket')->expression);
+        $this->assertSame('*/30 * * * *', $find('exportSysRefJson:bucket')->expression);
     }
 }

@@ -21,6 +21,9 @@ class IctOptionFieldSeeder extends Seeder
 {
     private const NETWORKS = ['ARMY', 'ARMYTS', 'TNG'];
 
+    /** Vatican's populations (GET /api/populations), mirrored by name - see InfosecOptionFieldSeeder. */
+    private const SERVICE_TYPES = ['חובה', 'קבע', 'אזרח', 'מילואים', 'יועץ', 'פטור'];
+
     public function run(): void
     {
         try {
@@ -30,11 +33,26 @@ class IctOptionFieldSeeder extends Seeder
                 BookingTypeEnum::SOFTWARE_INSTALL_BOOKING,
                 BookingTypeEnum::PRINTER_INSTALL_BOOKING,
                 BookingTypeEnum::USER_OPEN_BOOKING,
+                BookingTypeEnum::NETWORK_FOLDERS_BOOKING,
             ] as $type) {
                 $this->seedOptions($type, 'network', self::NETWORKS);
             }
 
             $this->seedOptions(BookingTypeEnum::PRINTER_INSTALL_BOOKING, 'install_type', ['מדפסת מחוברת', 'מדפסת חדשה']);
+            $this->seedOptions(BookingTypeEnum::NETWORK_FOLDERS_BOOKING, 'access_type', ['קריאה בלבד', 'קריאה וכתיבה']);
+
+            // 2026-12-03: the same six populations as form 14, SPELLED IDENTICALLY - a person-lookup locks the select
+            // onto the option whose name equals Vatican's population, and InfosecGate reads that name.
+            $this->seedOptions(BookingTypeEnum::USER_OPEN_BOOKING, 'service_type', self::SERVICE_TYPES);
+
+            // 2026-12-01: the מחלקה of פתיחת משתמש is no longer a static option list - the unit and the department are
+            // LIVE lists from the org tables (form_fields.options_source), so the org screen is their single source.
+
+            // שינוי שם משתמש: the prefix is a choice of two (the testers' note 2, resolved 2026-12-01).
+            $this->seedOptions(BookingTypeEnum::USER_RENAME_BOOKING, 'username_prefix', [
+                'ז"י/אט"ל/החטיבה הטכנולוגית',
+                'מקטנא"ר',
+            ]);
 
             // temporary lists of five, until the product owner sends the real ones
             $this->seedOptions(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name', [

@@ -21,7 +21,6 @@ enum StatementPlaceholderEnum: string
         return $this->value;
     }
 
-    /** The placeholder as written in statements, e.g. "{clean_time}". */
     public function getPlaceholder(): string
     {
         return '{' . $this->value . '}';

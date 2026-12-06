@@ -94,7 +94,6 @@ class FormFieldResource extends JsonResource
 
 
 
-    /** Field type name, with special handling for workspace time fields. */
     private function retrieveFieldTypeObject(): ?array
     {
 
@@ -168,7 +167,6 @@ class FormFieldResource extends JsonResource
 
 
 
-    /** Public for reuse, e.g. by BookingValueFormatterService; needs systemReferences loaded. @return ?array */
     public function resolveFieldRestrictions(): ?array
     {
         return $this->retrieveFieldRestrictionsByFormField($this->resource);

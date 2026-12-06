@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Create (name required) and update (name and/or is_active) of a department. */
 class SaveDepartmentRequest extends FormRequest
 {
     public function authorize(): bool
@@ -17,6 +16,9 @@ class SaveDepartmentRequest extends FormRequest
     {
         return [
             'name' => [$this->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:100'],
+            'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'code_name' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'code_num' => ['sometimes', 'nullable', 'integer'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

@@ -2,27 +2,36 @@
 
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Booking types with a route of their own (App\Domain\Workflow\Routes)
-    |--------------------------------------------------------------------------
-    */
 
     'clearance' => [
-        // Close a request (104 -> 105) on its own once the clearance registry shows the requested level. Off until a
-        // registry (ותיקן) implementation of App\Domain\Clearance\ClearanceRegistry is bound; במ closes by hand meanwhile.
         'auto_close' => filter_var(env('CLEARANCE_AUTO_CLOSE', false), FILTER_VALIDATE_BOOL),
 
-        // The interview date and time are entered in this timezone; the due moment is stored in UTC (bookings.stage_due_at).
         'timezone' => env('CLEARANCE_TIMEZONE', 'Asia/Jerusalem'),
 
-        // The registry is asked at most this often (minutes); the due transitions run every time the command runs.
         'registry_every_minutes' => (int) env('CLEARANCE_REGISTRY_EVERY_MINUTES', 60),
     ],
 
-    // The ICT service desk: a booking type id => an App\Domain\Workflow\Automation\IctAutomation class. Empty = no automation runs.
     'ict' => [
         'automation' => [],
+
+        // App\Domain\Workflow\InfosecGate: who skips ביטחון מידע on פתיחת משתמש. תיקיות רשת never does.
+        'infosec_gate' => [
+            // Vatican population names that may go straight to the service desk. מילואים, יועץ and פטור are not here,
+            // so they always wait for the officer.
+            'auto_service_types' => ['חובה', 'קבע', 'אזרח'],
+
+            // The clearance half of the rule. OFF until Vatican exposes a classification column: while it is off the
+            // service type decides alone. Turning it on without that column sends every request to the officer.
+            'clearance_check' => filter_var(env('ICT_INFOSEC_GATE_CLEARANCE_CHECK', false), FILTER_VALIDATE_BOOL),
+
+            // PLACEHOLDER until the product owner states the clearance each network needs. A network missing here
+            // never passes the check.
+            'network_clearance' => [
+                'ARMY' => 'restricted',
+                'ARMYTS' => 'top_secret',
+                'TNG' => 'secret',
+            ],
+        ],
     ],
 
 ];

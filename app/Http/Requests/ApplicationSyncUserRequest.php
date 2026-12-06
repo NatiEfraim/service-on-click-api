@@ -20,7 +20,6 @@ class ApplicationSyncUserRequest extends FormRequest
             'personal_number'     => ['nullable', 'string', 'max:30'],
             'personal_id'         => ['nullable', 'string', 'max:30'],
             'unit_id'             => ['nullable', 'integer', 'exists:units,id'],
-            // true = role exported to mobile, false = pending, absent = all.
             'sent_to_application' => ['nullable', 'boolean'],
             'page'                => ['nullable', 'integer', 'min:1'],
             'per_page'            => ['nullable', 'integer', 'min:1'],

@@ -17,7 +17,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class UpdateSystemReferenceRequest extends FormRequest
 {
-    /** The role must be admin or approver for the booking type being edited (handlers-only are blocked); a refusal is audited and answered 403. */
     public function authorize(): bool
     {
         $user = Auth::user();
@@ -28,7 +27,6 @@ class UpdateSystemReferenceRequest extends FormRequest
             return true;
         }
 
-        // canManageSettings: super admin always; otherwise admin or approver for the type in their own unit (not handlers-only).
         if ((new AccessScope($user))->canManageSettings((int) $user->unit_id, $bookingTypeId)) {
             return true;
         }
@@ -382,7 +380,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         return null;
     }
 
-    /** @return array<int, array> pairs of [service-hours reference, its break-hours reference or null] */
     private function serviceAndBreakHoursPairs(): array
     {
         return [

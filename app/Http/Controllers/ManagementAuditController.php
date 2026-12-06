@@ -15,7 +15,6 @@ class ManagementAuditController extends Controller
     {
     }
 
-    /** One page of the audit log (?serial ?actor ?action ?source ?type ?result ?from ?to ?page). */
     public function index(Request $request): JsonResponse
     {
         $this->need();
@@ -31,7 +30,6 @@ class ManagementAuditController extends Controller
         return response()->json(['data' => $this->auditService->verify()], Response::HTTP_OK);
     }
 
-    /** Refused and audited: the history cannot be edited or removed. */
     public function immutable(string $id, Request $request): JsonResponse
     {
         $this->auditService->denied('audit.modify', 'audit_log', $id, 'append_only', $request->user());

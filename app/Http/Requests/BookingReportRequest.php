@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The filters of the bookings report: the query string of the list, the body (or the query string) of the Excel export. All optional; they combine. */
 class BookingReportRequest extends FormRequest
 {
     public function authorize(): bool
@@ -18,7 +17,6 @@ class BookingReportRequest extends FormRequest
         return [
             'booking_type_id' => ['nullable', 'integer', 'exists:booking_types,id'],
             'status_id' => ['nullable', 'integer', 'exists:statuses,id'],
-            // Days (Y-m-d) on which the booking was created, both ends included.
             'from_created_at' => ['nullable', 'date_format:Y-m-d'],
             'to_created_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_created_at'],
             // Used by the list only.

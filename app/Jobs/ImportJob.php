@@ -10,7 +10,6 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-/** Base job for the two file-import jobs (importFile:bucket and importFile:ftp). */
 abstract class ImportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
@@ -28,10 +27,8 @@ abstract class ImportJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.import_job.timeout');
     }
 
-    /** Does the import; logs its own details and throws on any failure. */
     abstract protected function import(): void;
 
-    /** Runs import(); a throw is logged and rethrown so the queue retries after back-off. */
     public function handle(): void
     {
         try {

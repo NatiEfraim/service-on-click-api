@@ -470,7 +470,7 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertForbidden();
     }
 
-    public function test_a_rejection_needs_a_hebrew_comment_and_the_comment_is_saved(): void
+    public function test_a_rejection_needs_a_comment_of_allowed_characters_and_the_comment_is_saved(): void
     {
         $this->booking(['status_id' => 15]);
 
@@ -479,10 +479,11 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertUnprocessable()
             ->assertJsonPath('message', 'יש לצרף הערה לביצוע פעולה זו');
 
+        // English, digits and a few signs are allowed now; a character outside the whitelist still is not.
         $this->as(self::APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'english text'])
+            ->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'rejected <100%>'])
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'ההערה יכולה להכיל אותיות בעברית ורווחים בלבד');
+            ->assertJsonPath('message', \App\Domain\Workflow\Workflow::COMMENT_CHARACTERS_ERROR);
 
         $this->as(self::APPROVER)
             ->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'חסר מידע'])

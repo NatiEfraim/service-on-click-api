@@ -11,7 +11,6 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-/** Sends the users file (people with their roles) to the digital hatch: UsersExportService::export. */
 class SendHatchUsersJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
@@ -22,7 +21,6 @@ class SendHatchUsersJob implements ShouldQueue
 
     public int $timeout;
 
-    /** @param bool $force send even when this exact content was sent before */
     public function __construct(public readonly bool $force = false)
     {
         $this->tries = (int) config('app.jobs.digital_hatch_send_users.tries');
@@ -30,7 +28,6 @@ class SendHatchUsersJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.digital_hatch_send_users.timeout');
     }
 
-    /** The FTP may be down for a while: a run that failed throws, so the queue tries again after the back-off. @return array<string, mixed> */
     public function handle(): array
     {
         try {

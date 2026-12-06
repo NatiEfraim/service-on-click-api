@@ -2,10 +2,10 @@
 
 namespace App\Domain\Clearance;
 
-/** No registry connected yet: nothing is ever confirmed automatically; במ closes requests by hand. */
+/** No registry is wired yet: nothing is ever auto-closed, the officer closes by hand. */
 final class NullClearanceRegistry implements ClearanceRegistry
 {
-    public function levelCodeFor(string $personalId): ?string
+    public function levelCodeFor(string $personalNumber): ?string
     {
         return null;
     }

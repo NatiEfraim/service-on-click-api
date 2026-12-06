@@ -28,7 +28,6 @@ class ApplicationLog extends Model
     ];
 
 
-    /** Flags only the given logs as exported; logs written mid-export stay pending. */
     public static function markAsExported(array $applicationLogIds): void
     {
         foreach (array_chunk($applicationLogIds, 1000) as $chunk) {

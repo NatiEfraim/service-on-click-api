@@ -178,6 +178,31 @@ class RequesterPortalLabTest extends ManagementTestCase
 
             $expect = ['field_id' => $fieldId, 'name' => $name, 'type_id' => $typeId];
 
+            // An org-driven choice (units / unit_departments, 2026-12-01): the value is the chosen display NAME, and
+            // a department must belong to the unit this very payload chose a moment ago.
+            if (!empty($field['options_source'])) {
+                $options = $field['options'] ?? [];
+
+                if ($field['options_source'] === 'unit_departments') {
+                    $unitField = collect($fields)->first(fn (array $other): bool => ($other['options_source'] ?? null) === 'units');
+                    $chosenUnit = $unitField !== null ? ($values[(int) $unitField['id']] ?? null) : null;
+                    $options = array_values(array_filter($options, fn (array $option): bool => $chosenUnit === null || ($option['unit_name'] ?? null) === $chosenUnit));
+                }
+
+                if ($options === []) {
+                    if (!empty($field['is_required'])) {
+                        $blockedBy[] = $name;
+                    }
+                    continue;
+                }
+
+                $values[$fieldId] = $options[0]['id'];
+                $expect['mode'] = 'exact';
+                $expect['expected'] = $options[0]['name'];
+                $expectations[] = $expect;
+                continue;
+            }
+
             switch ($typeId) {
                 case FieldTypeEnum::SELECT->value:
                     $leaf = $this->leafOption($field['options'] ?? []);
@@ -310,10 +335,12 @@ class RequesterPortalLabTest extends ManagementTestCase
             $label = "type {$bookingTypeId} ({$meta['label']})";
             $requester = $meta['requester'];
 
-            $fields = $this->as($requester)
+            $formResponse = $this->as($requester)
                 ->getJson("/api/requester/form/{$bookingTypeId}")
-                ->assertOk()
-                ->json('data');
+                ->assertOk();
+            $fields = $formResponse->json('data');
+            // The תקשוב types take no attachments (the testers' notes, 2026-11-30): the form says so and the lab obeys.
+            $allowsFiles = (bool) $formResponse->json('allows_attachments');
 
             [$values, $optionValues, $expectations, $blockedBy] = $this->payloadFor($fields ?? [], $bookingTypeId);
 
@@ -321,7 +348,7 @@ class RequesterPortalLabTest extends ManagementTestCase
                 ->post("/api/bookings/{$bookingTypeId}", [
                     'values' => $values,
                     'option_values' => $optionValues,
-                    'files' => [$this->fakePng('תמונה מצורפת.png'), $this->fakePdf('מסמך מצורף.pdf')],
+                    'files' => $allowsFiles ? [$this->fakePng('תמונה מצורפת.png'), $this->fakePdf('מסמך מצורף.pdf')] : [],
                     'comment' => self::COMMENT,
                 ], ['Accept' => 'application/json']);
 
@@ -355,7 +382,12 @@ class RequesterPortalLabTest extends ManagementTestCase
             if ($bookingTypeId === 14) {
                 $this->assertSame(101, (int) $shown['status']['id'], "{$label}: a new clearance request waits for its assignment");
                 $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 101)['state'], "{$label}: the progress bar stands at the first step");
-            } elseif ($bookingTypeId >= 20 && $bookingTypeId <= 25) {
+            } elseif (in_array($bookingTypeId, \App\Enums\BookingTypeEnum::infosecGatedIds(), true)) {
+                // 2026-12-03: a type behind the ביטחון מידע gate. The lab submits as a person Vatican does not confirm,
+                // so the gate is closed and the request starts one step earlier - which is the first step of ITS bar.
+                $this->assertSame(152, (int) $shown['status']['id'], "{$label}: an unverified requester waits for ביטחון מידע");
+                $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 152)['state'], "{$label}: the progress bar stands at the gate");
+            } elseif (in_array($bookingTypeId, \App\Domain\Workflow\Routes\IctServiceDeskRoute::bookingTypeIds(), true)) {
                 // The ICT service desk route: a new request waits in the queue (1), the first step of its own progress bar.
                 $this->assertSame(1, (int) $shown['status']['id'], "{$label}: a new request waits in the desk's queue");
                 $this->assertSame('current', collect($shown['progress'])->firstWhere('status_id', 1)['state'], "{$label}: the progress bar stands at the first step");
@@ -403,15 +435,18 @@ class RequesterPortalLabTest extends ManagementTestCase
                 $rowsReport[] = ['sent' => $values[$expect['field_id']] ?? null, 'expect' => $expect, 'row' => $row];
             }
 
-            // Both uploads are described, signed and marked available.
+            // Both uploads are described, signed and marked available - and a type that takes none has none.
             $attachments = collect($shown['attachments'] ?? []);
-            $this->assertCount(2, $attachments, "{$label}: both uploaded files are described");
-            $this->assertEqualsCanonicalizing(['file', 'image'], $attachments->pluck('kind')->all(), $label);
+            $this->assertCount($allowsFiles ? 2 : 0, $attachments, $allowsFiles ? "{$label}: both uploaded files are described" : "{$label}: a תקשוב booking never has attachments");
 
-            foreach ($attachments as $attachment) {
-                $this->assertTrue((bool) $attachment['available'], "{$label}: the upload is available");
-                $this->assertTrue((bool) $attachment['inline'], "{$label}: images and PDFs show inline");
-                $this->assertStringStartsWith('https://minio.test/signed/portal-uploads/' . $uuid . '/', (string) $attachment['url'], $label);
+            if ($allowsFiles) {
+                $this->assertEqualsCanonicalizing(['file', 'image'], $attachments->pluck('kind')->all(), $label);
+
+                foreach ($attachments as $attachment) {
+                    $this->assertTrue((bool) $attachment['available'], "{$label}: the upload is available");
+                    $this->assertTrue((bool) $attachment['inline'], "{$label}: images and PDFs show inline");
+                    $this->assertStringStartsWith('https://minio.test/signed/portal-uploads/' . $uuid . '/', (string) $attachment['url'], $label);
+                }
             }
 
             // The comment travelled with the submission.

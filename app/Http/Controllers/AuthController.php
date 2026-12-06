@@ -8,12 +8,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Local-development login by personal number; servers swap in ADFS/AuthController.php (see the Dockerfile). */
 class AuthController extends Controller
 {
     public function __construct(private readonly AuthService $authService) {}
 
-    /** Log in with a personal number; the personal access token is set in a cookie. */
     public function login(Request $request): JsonResponse
     {
         $user = $this->authService->findUserForLogin($request);

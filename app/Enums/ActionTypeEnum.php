@@ -2,7 +2,6 @@
 
 namespace App\Enums;
 
-/** Actions recorded in application_logs; source of the action_types table. */
 enum ActionTypeEnum: int
 {
     case STORE_BOOKING = 1;
@@ -20,7 +19,6 @@ enum ActionTypeEnum: int
     case MOVE_TO_PENDING_BOOKING = 13;
     case MOVE_TO_WAITING_EXTERNAL_PARTY = 14;
 
-    // Route types (web only, from 101 so a future mobile action type cannot collide).
     case ASSIGN_HANDLER = 101;
     case ADVANCE_STAGE = 102;
     case RETURN_STAGE = 103;

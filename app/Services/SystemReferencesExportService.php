@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Models\SystemReference;
@@ -11,7 +12,6 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/** r2b system-references stream: writes a cumulative daily delta file to the bucket and sends it to the FTP; driven by system_references.is_exported. */
 class SystemReferencesExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -20,7 +20,6 @@ class SystemReferencesExportService
     {
     }
 
-    /** Builds today's system references file and sends it to the FTP. @return array{enabled: bool, busy?: bool, destination?: string, built?: array<string, mixed>, file?: ?string, marked?: int, errors?: array<int, string>} */
     public function export(bool $force = false): array
     {
         return $this->locked('send-system-references', function () use ($force): array {
@@ -53,7 +52,6 @@ class SystemReferencesExportService
         });
     }
 
-    /** Writes the day's file to the bucket; use exportSysRefJson:ftp to also send it to the FTP. @return array{skipped?: string, built?: array<string, mixed>, marked?: int, errors?: array<int, string>} */
     public function exportToBucket(): array
     {
         if (!config('app.export_json.enabled', true)) {
@@ -87,7 +85,6 @@ class SystemReferencesExportService
         }
     }
 
-    /** Builds the day's system references file in the bucket, merging with what earlier runs put there. @param array<int, ?string> $waiting filled: record id => updated_at @param ?string $directory bucket folder to use; null = the stream's default bucket directory @return array{written: bool, file?: string, records?: int, in_file?: int, reason?: string} */
     public function run(array &$waiting = [], ?string $directory = null): array
     {
         $rows = $this->payload($waiting);
@@ -130,11 +127,12 @@ class SystemReferencesExportService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
-    /** Waiting records (is_exported=0), mapped to the JSON payload. Each value carries ALL keys defined for that booking type — null for keys not set on this specific record — so the mobile importer always sees a stable, uniform schema. @param array<int, ?string> $waiting filled: record id => updated_at @return array<int, array{booking_type_id: int, unit_id: int|null, id: int, name: string, value: array<string, mixed>}> */
     public function payload(array &$waiting = []): array
     {
         $records = SystemReference::query()
             ->where('is_exported', false)
+            // Only the booking types of the mobile app - ICT and ביטחון מידע references stay here.
+            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->get(['id', 'booking_type_id', 'unit_id', 'name', 'value', 'updated_at']);
 
         if ($records->isEmpty()) {
@@ -143,7 +141,6 @@ class SystemReferencesExportService
             return [];
         }
 
-        // Build the full value-key schema per booking type from ALL records (not just those waiting), so the unified format is complete even when only some records changed today.
         $typeIds = $records->pluck('booking_type_id')->unique()->values()->all();
         $keysByType = [];
         foreach (
@@ -167,7 +164,6 @@ class SystemReferencesExportService
                 ? ['dates' => SystemReferenceEnum::getBookingRestrictionDates($typeId)]
                 : $record->decodedValue();
 
-            // All keys for this booking type, null by default; this record's own values override their own keys.
             $allKeys = array_keys($keysByType[$typeId] ?? []);
             $value = array_merge(array_fill_keys($allKeys, null), $ownValue);
 

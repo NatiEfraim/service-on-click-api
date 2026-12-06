@@ -20,26 +20,22 @@ use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 
-/** Bookings report: paginated list (list()) and Excel export (export()) scoped to what the caller may see; a copy is kept in the bucket's export-report folder. */
 class BookingReportService
 {
     public const MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
     private const MAX_PER_PAGE = 100;
 
-    /** Bookings read from the database at a time while the file is written. */
     private const CHUNK = 500;
 
     private const SHEET_NAME = 'קריאות';
 
     private const DATE_FORMAT = 'yyyy-mm-dd hh:mm';
 
-    /** @var array<int, string> The columns the list needs (the sheet needs the same). */
     private const SELECT = ['id', 'uuid', 'serial_number', 'unit_id', 'booking_type_id', 'user_id', 'status_id', 'status_changed_at', 'created_at', 'updated_at'];
 
     private const RELATIONS = ['user:id,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name'];
 
-    /** @var array<string, array{0: string, 1: float}> the columns of the sheet in order: value of record() => [heading, width] */
     private const COLUMNS = [
         'serial_number' => ['מספר קריאה', 16],
         'booking_type_label' => ['תחום', 24],
@@ -58,7 +54,6 @@ class BookingReportService
     ) {
     }
 
-    /** One page of bookings, newest first; filters: booking_type_id, status_id, from/to_created_at (Y-m-d, report timezone), page, per_page (max 100). @param array<string, mixed> $filters @return array{data: array<int, array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}} */
     public function list(AccessScope $scope, array $filters): array
     {
         $this->assertMayReport($scope);
@@ -85,7 +80,6 @@ class BookingReportService
         ];
     }
 
-    /** Writes all filtered bookings to a temp Excel file and keeps a copy in the bucket; the caller sends and deletes it. @param array<string, mixed> $filters @return array{path: string, file_name: string, key: string, rows: int} @throws DomainError 403 no permission, 503 bucket write failed */
     public function export(AccessScope $scope, array $filters): array
     {
         $this->assertMayReport($scope, 'report.export');
@@ -124,12 +118,10 @@ class BookingReportService
         return 'bookings_' . $at->format('Y-m-d_H-i-s') . '.xlsx';
     }
 
-    /** The bookings the user may report on, with the filters applied (not ordered). @param array<string, mixed> $filters */
     private function query(AccessScope $scope, array $filters): Builder
     {
         $query = $scope->applyToBookings(Booking::query());
 
-        // The admin reports on the booking types they administer; a type they only handle stays out (as in ReportService).
         if (!$scope->isSuperAdmin()) {
             $query->whereIn('booking_type_id', $scope->dashboardBookingTypeIds() ?: [-1]);
         }
@@ -142,7 +134,6 @@ class BookingReportService
             $query->where('status_id', (int) $filters['status_id']);
         }
 
-        // Whole days of the report timezone, as the UTC times the database holds.
         if (filled($filters['from_created_at'] ?? null)) {
             $query->where('created_at', '>=', $this->dayStart((string) $filters['from_created_at']));
         }
@@ -168,7 +159,6 @@ class BookingReportService
         throw new DomainError('דוח הקריאות זמין למנהל מערכת ולמפקד מחנה', 403);
     }
 
-    /** Writes the sheet to $path streaming: ids read once (import cannot shift pages), bookings in chunks of 500. @param array<string, mixed> $filters @return int rows written */
     private function writeWorkbook(AccessScope $scope, array $filters, string $path, \DateTimeZone $timezone): int
     {
         $options = new Options();
@@ -183,13 +173,11 @@ class BookingReportService
         try {
             $sheet = $writer->getCurrentSheet();
             $sheet->setName(self::SHEET_NAME);
-            // Hebrew reads right to left; the headings stay in view while scrolling.
             $sheet->setSheetView(new SheetView(rightToLeft: true, freezeRow: 2));
 
             $writer->addRow($this->headingRow());
 
             $units = $this->unitNames();
-            // The same font as the cells without a style, or the dates would be set in another one.
             $dateStyle = new Style(fontSize: Options::DEFAULT_FONT_SIZE, fontName: Options::DEFAULT_FONT_NAME, format: self::DATE_FORMAT);
             $rows = 0;
             $ids = $this->query($scope, $filters)->orderByDesc('created_at')->orderByDesc('id')->pluck('id');
@@ -199,7 +187,6 @@ class BookingReportService
                 $bookings = Booking::query()->select(self::SELECT)->with(self::RELATIONS)->whereIn('id', $chunkIds)->get()->keyBy('id');
 
                 foreach ($chunkIds as $id) {
-                    // A booking deleted since the ids were read is simply not there.
                     if (($booking = $bookings->get($id)) === null) {
                         continue;
                     }
@@ -235,7 +222,6 @@ class BookingReportService
         );
     }
 
-    /** Types cells explicitly (not Cell::fromValue()) to prevent formula injection from user-supplied names and to preserve leading zeros. @param array<string, mixed> $record */
     private function sheetRow(array $record, \DateTimeZone $timezone, Style $dateStyle): Row
     {
         $cells = [];
@@ -254,7 +240,6 @@ class BookingReportService
         return new Row($cells);
     }
 
-    /** Puts the file in the bucket under its name (or a free variant if two exports land the same second). @param array<string, mixed> $filters @return string the object key written */
     private function keepCopy(AccessScope $scope, string $path, string $fileName, array $filters): string
     {
         try {
@@ -274,7 +259,6 @@ class BookingReportService
         }
     }
 
-    /** The fields of one booking row; dates are Carbon (UTC) so list() formats them as ISO 8601 and the sheet converts to local time. @param array<int, string> $units @return array<string, mixed> */
     private function record(Booking $booking, array $units): array
     {
         return [
@@ -300,7 +284,6 @@ class BookingReportService
         return Unit::query()->get()->mapWithKeys(fn (Unit $unit): array => [$unit->id => $unit->displayName()])->all();
     }
 
-    /** What the audit log keeps of the filters. @param array<string, mixed> $filters @return array<string, mixed> */
     private function reportFilters(array $filters): array
     {
         return array_filter(
@@ -309,7 +292,6 @@ class BookingReportService
         );
     }
 
-    /** The start of a day of the report timezone (plus whole days), as the UTC time the database holds. */
     private function dayStart(string $day, int $plusDays = 0): string
     {
         return CarbonImmutable::createFromFormat('!Y-m-d', $day, $this->timezone())

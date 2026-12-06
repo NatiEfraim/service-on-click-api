@@ -6,28 +6,20 @@ use App\Enums\FieldTypeEnum;
 use App\Models\FormField;
 use Illuminate\Support\Facades\Validator;
 
-/**
- * Checks one submitted value against its form field: the field's own rules (form_fields.field_validations, "rule => Hebrew
- * message") and a type sanity rule. Used by the web submission and by the handler fields of a route type. Lists and uploads are
- * not checked here (the select-family and the files have their own checks).
- */
 final class FieldValueValidator
 {
     private const GENERIC = 'אחד או יותר מהנתונים שנשלחו אינו תקין.';
 
-    /** Rules a field may carry that are applied as they are; anything else in the column is ignored (it is a message map, not code). */
     private const KNOWN_RULES = [
         'string', 'max', 'min', 'regex', 'date', 'date_format', 'numeric', 'integer', 'digits', 'digits_between', 'email', 'url',
         'accepted', 'boolean', 'in', 'not_in', 'size', 'between', 'alpha', 'alpha_num', 'alpha_dash', 'after', 'before', 'after_or_equal', 'before_or_equal',
     ];
 
-    /** Field types whose value is a typed scalar (the ones this validator judges). */
     private const SCALAR_TYPES = [
         FieldTypeEnum::TEXT, FieldTypeEnum::TEXT_BOX, FieldTypeEnum::TEXT_AREA, FieldTypeEnum::TEL, FieldTypeEnum::EMAIL, FieldTypeEnum::URL,
         FieldTypeEnum::NUMBER, FieldTypeEnum::NUMBER_ASTERISK, FieldTypeEnum::RANGE, FieldTypeEnum::DATE, FieldTypeEnum::TIME, FieldTypeEnum::CHECKBOX,
     ];
 
-    /** @return array<int, string> Hebrew errors; empty when the value is fine (or when the field is not a scalar kind) */
     public static function errorsFor(FormField $field, mixed $value): array
     {
         $type = FieldTypeEnum::tryFrom((int) $field->field_type_id);
@@ -81,7 +73,6 @@ final class FieldValueValidator
         return $validator->fails() ? array_values(array_unique($validator->errors()->get('value'))) : [];
     }
 
-    /** The field's own message for its "required" rule, or a default. */
     public static function requiredMessage(FormField $field): string
     {
         $message = $field->normalizedValidations()['required'] ?? null;

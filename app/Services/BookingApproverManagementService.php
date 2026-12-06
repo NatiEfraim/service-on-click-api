@@ -113,7 +113,6 @@ class BookingApproverManagementService
         }
     }
 
-    /** Dashboard status counts and total_bookings for a filtered subset. @return array|HttpStatusCodeEnum */
     public function getFilteredDashboard(
         string $bookingType,
         array $filters = [],
@@ -167,12 +166,10 @@ class BookingApproverManagementService
         }
     }
 
-    /** The auth unit's handlers (uuid, full_name) of a booking type: its vice approvers - on a barber booking its approvers, who answer it. @return HttpStatusCodeEnum|array */
     public function getViceApprovers(int $bookingTypeId): HttpStatusCodeEnum|array
     {
         try {
 
-            // The barber type has no vice approver (no vice_approver_5 permission exists): the one who answers a barber booking is its approver.
             $handlerPermission = $bookingTypeId === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()
                 ? PermissionEnum::APPROVER
                 : PermissionEnum::VICE_APPROVER;
@@ -195,7 +192,6 @@ class BookingApproverManagementService
         }
     }
 
-    /** The unit's bookings of a type, paginated and filtered by status, vice approvers, dates and serial. @return HttpStatusCodeEnum|AnonymousResourceCollection|array */
     public function getBookings(
         int $bookingTypeId,
         array $statusIds,
@@ -214,7 +210,6 @@ class BookingApproverManagementService
                 'comments.user',
                 'viceApprovers.user',
 
-                // Uploads tagged with their form field; BookingValueFormatterService shows them in booking_values.
                 'files',
                 'images',
 
@@ -276,7 +271,6 @@ class BookingApproverManagementService
         }
     }
 
-    /** The unit's system references and statement for a booking type. @return array|HttpStatusCodeEnum */
     public function getSystemReferences(string $bookingType): array|HttpStatusCodeEnum
     {
         try {
@@ -319,7 +313,6 @@ class BookingApproverManagementService
 
    
 
-    /** Barber service dates with taken count, service and break hours (optionally one date). @return HttpStatusCodeEnum|AnonymousResourceCollection|array */
     public function getBarberBookingDate(string $dateQuery = null): HttpStatusCodeEnum|AnonymousResourceCollection|array
     {
 
@@ -390,7 +383,6 @@ class BookingApproverManagementService
     }
 
 
-    /** Active barber bookings by date/start time, filtered by date, id and status. @return HttpStatusCodeEnum|AnonymousResourceCollection */
     public function getOrderBarberBooking(string $dateQuery = null, int $id = null, $statusBookingId = null): HttpStatusCodeEnum|AnonymousResourceCollection
     {
 
@@ -430,7 +422,6 @@ class BookingApproverManagementService
         }
     }
 
-    /** Updates the unit's system reference values by id; restriction dates sync booking blocks. @return array|HttpStatusCodeEnum */
     public function updateSystemReferences(array $updatedDetails = []): array|HttpStatusCodeEnum
     {
         try {
@@ -486,7 +477,6 @@ class BookingApproverManagementService
                     bookingTypeId: (int) $record->booking_type_id,
                 );
 
-                // The mobile app gets the whole value; blocked dates live in their own table, so it comes from $after.
                 if ($before !== $after) {
                     $this->queueConfigChange('system_reference', 'update', [
                         'unit_id' => (int) $record->unit_id,
@@ -521,10 +511,6 @@ class BookingApproverManagementService
             ->toArray();
     }
 
-    /**
-     * Syncs booking restriction dates to the frontend's final dates array.
-     * @return array{before: array<int, string>, after: array<int, string>} blocked Y-m-d dates before and after, sorted, for the audit row
-     */
     private function syncBookingRestrictionDates(int $bookingTypeId, array $dates): array
     {
 
@@ -537,7 +523,6 @@ class BookingApproverManagementService
             ->values()
             ->toArray();
 
-        // Dates blocked before this update; anything beyond them is a new block.
         $existingDates = BookingRestrictionDate::query()
             ->where('booking_type_id', $bookingTypeId)
             ->pluck('date')
@@ -613,7 +598,6 @@ class BookingApproverManagementService
     }
 
 
-    /** Applies advanced filters to the query using form field values (including date ranges). */
     private function filterQuery($query, $filters): mixed
     {
         foreach ($filters as $filter) {
