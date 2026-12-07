@@ -22,6 +22,15 @@ final class ViewAs
 
     public const READ_ONLY = 'view_as_read_only';
 
+    /**
+     * Whether this environment offers the feature at all. Off unless it is turned on, so production is off by
+     * saying nothing, and so is any environment nobody has thought about yet.
+     */
+    public static function isTurnedOn(): bool
+    {
+        return (bool) config('services.view_as.enabled', false);
+    }
+
     /** @param array<int, int> $bookingTypeIds */
     public function __construct(public readonly RoleEnum $role, public readonly array $bookingTypeIds)
     {

@@ -109,6 +109,8 @@ return [
             'system_config' => (string) env('SYSTEM_CONFIG_JSON_FOLDER_NAME', 'system-config'),
             'users' => (string) env('USERS_JSON_FOLDER_NAME', 'users'),
             'system_references' => (string) env('SYSTEM_REFERENCES_JSON_FOLDER_NAME', 'system-references'),
+            // The units with their departments (one folder for the whole organization tree).
+            'org' => (string) env('ORG_JSON_FOLDER_NAME', 'org'),
             'ftp_sub' => (string) env('EXPORT_FTP_JSON_SUBFOLDER', 'ftp'),
         ],
 

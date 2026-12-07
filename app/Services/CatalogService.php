@@ -54,8 +54,9 @@ class CatalogService
             'route_owner_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeOwnerBookingTypeIds(),
 
             // Always from the real permissions, so the banner can offer another role without first coming back,
-            // and so the way out is on the screen even when the borrowed role reaches no screen at all.
-            'view_as_options' => ViewAs::optionsFor($scope->realScope()),
+            // and so the way out is on the screen even when the borrowed role reaches no screen at all. An empty
+            // list is how the screen is told the feature is not on here, which is what production answers.
+            'view_as_options' => ViewAs::isTurnedOn() ? ViewAs::optionsFor($scope->realScope()) : [],
             ...($scope->viewAs === null ? [] : ['view_as' => [
                 ...$scope->viewAs->toArray(),
                 'real_user' => [

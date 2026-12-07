@@ -21,6 +21,15 @@ class ViewAsTest extends ManagementTestCase
     /** A real approver of the car booking alone - the person the view is supposed to look exactly like. */
     private const REAL_CAR_APPROVER = '1000050';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The feature is off unless an environment turns it on. Everything below is about what it does when it is
+        // on; the last section is about what an environment that leaves it off answers.
+        config(['services.view_as.enabled' => true]);
+    }
+
     private function as(string $personalNumber): static
     {
         $this->app['auth']->forgetGuards();
@@ -223,6 +232,70 @@ class ViewAsTest extends ManagementTestCase
         // Looking through a different role is a different view, and is written down too.
         $this->as(self::SUPER_ADMIN)->getJson(self::ME, $this->viewing('user', [1]))->assertOk();
         $this->assertSame(2, \App\Models\AuditLog::where('action', 'user.view_as')->count());
+    }
+
+    //----------------------------- Switched off (production) ----------------//
+
+    /** An environment that says nothing about the feature does not have it - which is how production is set up. */
+    private function switchedOff(): void
+    {
+        config(['services.view_as.enabled' => false]);
+    }
+
+    public function test_an_environment_that_says_nothing_offers_nothing(): void
+    {
+        $this->switchedOff();
+
+        $me = $this->as(self::SUPER_ADMIN)->getJson(self::ME)->assertOk()->json('data');
+
+        $this->assertSame([], $me['view_as_options'], 'the screen is told there is nothing to offer');
+        $this->assertArrayNotHasKey('view_as', $me);
+        $this->assertTrue($me['is_super_admin'], 'and the person is simply themselves');
+    }
+
+    public function test_the_header_is_ignored_rather_than_refused(): void
+    {
+        $this->switchedOff();
+
+        $header = $this->viewing('approver', [1]);
+
+        // Exactly what the same request answers without it - not a 400, not a 403.
+        $plain = $this->as(self::SUPER_ADMIN)->getJson(self::ME)->assertOk()->json('data');
+        $withHeader = $this->as(self::SUPER_ADMIN)->getJson(self::ME, $header)->assertOk()->json('data');
+
+        $this->assertSame($plain['permissions'], $withHeader['permissions']);
+        $this->assertSame($plain['is_super_admin'], $withHeader['is_super_admin']);
+        $this->assertArrayNotHasKey('view_as', $withHeader);
+
+        $plainRows = $this->as(self::SUPER_ADMIN)->getJson(self::BOOKINGS)->assertOk()->json('data');
+        $headerRows = $this->as(self::SUPER_ADMIN)->getJson(self::BOOKINGS, $header)->assertOk()->json('data');
+
+        $serials = fn (array $rows): array => collect($rows)->pluck('serial_number')->sort()->values()->all();
+        $this->assertSame($serials($plainRows), $serials($headerRows), 'the same list, header or no header');
+    }
+
+    public function test_a_save_still_goes_through_with_the_header_on_a_closed_down_environment(): void
+    {
+        $this->switchedOff();
+
+        $booking = Booking::query()->where('booking_type_id', 1)->firstOrFail();
+
+        // No view is on, so nothing is locked: a tab left over from testing must not stop anybody working.
+        $status = $this->as(self::SUPER_ADMIN)
+            ->postJson(self::BOOKINGS . "/{$booking->uuid}/status", ['status_id' => 5, 'version' => $booking->version], $this->viewing('approver', [1]))
+            ->status();
+
+        $this->assertNotSame(423, $status);
+    }
+
+    public function test_nothing_is_written_to_the_audit_while_it_is_off(): void
+    {
+        $this->switchedOff();
+
+        $this->as(self::SUPER_ADMIN)->getJson(self::ME, $this->viewing('approver', [1]))->assertOk();
+        $this->as(self::ADMIN)->getJson(self::ME, $this->viewing('approver', [1]))->assertOk();
+
+        $this->assertSame(0, \App\Models\AuditLog::where('action', 'user.view_as')->count());
     }
 
     //----------------------------- The one way in ---------------------------//

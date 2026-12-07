@@ -39,6 +39,17 @@ return [
         'infosec_guidelines_file' => env('ICT_INFOSEC_GUIDELINES_FILE'),
     ],
 
+    /*
+     * "תצוגה כ..." - a commander looking at the site as one of the people under them.
+     *
+     * Off unless an environment turns it on, so production is off by saying nothing, and a new environment is too.
+     * While it is off the X-View-As header is ignored rather than refused: a tab left open from testing simply
+     * shows the person their own site again, with no error to explain.
+     */
+    'view_as' => [
+        'enabled' => filter_var(env('VIEW_AS_ENABLED', false), FILTER_VALIDATE_BOOL),
+    ],
+
 
     'digital-hatch' => [
         'red_to_black_ftp_path' => env('RED_TO_BLACK_FTP_PATH', '/R2B/Tikshoret-R2B-Prod/'),
