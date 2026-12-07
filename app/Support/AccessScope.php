@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Http\Middleware\ApplyViewAs;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
@@ -11,6 +12,7 @@ use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 
 final class AccessScope
 {
@@ -25,10 +27,35 @@ final class AccessScope
     /** @var ?array<int, int> */
     private ?array $managed = null;
 
-    public function __construct(public readonly User $user, private readonly ?Workflow $workflow = null)
+    public function __construct(
+        public readonly User $user,
+        private readonly ?Workflow $workflow = null,
+        /** Set only while "תצוגה כ..." is on: then everything below answers for the role being looked through. */
+        public readonly ?ViewAs $viewAs = null,
+    ) {
+        $this->permissions = $viewAs?->permissionNames() ?? $user->validPermissionNames();
+        $this->actingPermissions = $viewAs?->permissionNames() ?? $user->workflowPermissionNames();
+    }
+
+    /**
+     * The one place a scope is built from the request, so that "תצוגה כ..." reaches every endpoint at once. Anything
+     * that builds a scope another way would quietly keep the commander's real powers - there must be no such place.
+     */
+    public static function forRequest(?User $user = null, ?Workflow $workflow = null): self
     {
-        $this->permissions = $user->validPermissionNames();
-        $this->actingPermissions = $user->workflowPermissionNames();
+        $user ??= Auth::user();
+
+        if ($user === null) {
+            throw new \LogicException('a scope was asked for outside an authenticated request');
+        }
+
+        return new self($user, $workflow, ApplyViewAs::of(request()));
+    }
+
+    /** The commander themselves, whatever they are looking through - for the banner and the audit trail. */
+    public function realScope(): self
+    {
+        return $this->viewAs === null ? $this : new self($this->user, $this->workflow);
     }
 
     public function workflow(): Workflow
@@ -43,7 +70,10 @@ final class AccessScope
 
     public function isSuperAdmin(): bool
     {
-        return $this->user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
+        // Looking through another role means holding that role's powers and no others - the real one is set aside.
+        return $this->viewAs !== null
+            ? $this->viewAs->isSuperAdmin()
+            : $this->user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
     /** מפקד מחנה only - what the `is_admin` flag of /me has always meant, and what the screens still read it as. */

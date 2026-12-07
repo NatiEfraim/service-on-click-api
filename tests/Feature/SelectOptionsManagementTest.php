@@ -173,6 +173,114 @@ class SelectOptionsManagementTest extends ManagementTestCase
         ])->assertForbidden();
     }
 
+    /**
+     * The commander of a system, not only its officer: on the admin door they add and remove the choices of their
+     * own forms exactly as the super admin does, and are turned away from every other system's.
+     */
+    public function test_the_two_system_commanders_manage_the_choices_of_their_own_forms(): void
+    {
+        $this->createPerson('1000040', RoleEnum::ADMIN_INFOSEC);
+        $this->createPerson('1000041', RoleEnum::ADMIN_ICT);
+
+        $level = $this->fieldOf(BookingTypeEnum::CLEARANCE_GRANT_BOOKING, 'requested_level');
+        $software = $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name');
+
+        // Each adds a choice to a select of their own domain.
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id, 'option_name' => 'סודי ביותר קהילייה', 'code' => 'community',
+        ])->assertOk();
+
+        $this->as('1000041')->putJson(self::ADMIN_BASE . "/update-option/{$software->id}", [
+            'form_field_id' => $software->id, 'option_name' => 'עורך גרפי',
+        ])->assertOk();
+
+        $added = OptionField::query()->where('form_field_id', $level->id)->where('name', 'סודי ביותר קהילייה')->firstOrFail();
+
+        // And removes it again.
+        $this->as('1000040')->deleteJson(self::ADMIN_BASE . "/remove-option/{$level->id}", ['option_id' => $added->id])->assertOk();
+
+        // Neither reaches into the other's system, nor into the camp's.
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$software->id}", [
+            'form_field_id' => $software->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+
+        $this->as('1000041')->putJson(self::ADMIN_BASE . "/update-option/{$level->id}", [
+            'form_field_id' => $level->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+
+        $food = $this->fieldOf(BookingTypeEnum::IN_UNIT_FOOD_BOOKING, 'refreshments_in_unit_food_booking');
+        $this->as('1000040')->putJson(self::ADMIN_BASE . "/update-option/{$food->id}", [
+            'form_field_id' => $food->id, 'option_name' => 'ניסיון',
+        ])->assertForbidden();
+    }
+
+    /**
+     * The whole life of a nested choice, done by the commander of the system rather than by the super admin: a
+     * category, a child under it, a rename, and removing each in turn. The ICT and ביטחון מידע forms start with no
+     * nested choices at all, so this is the path their commanders need and the one nothing may stand in the way of.
+     */
+    public function test_a_commander_builds_and_takes_apart_a_nested_choice_of_their_own_form(): void
+    {
+        $this->createPerson('1000042', RoleEnum::ADMIN_INFOSEC);
+
+        $level = $this->fieldOf(BookingTypeEnum::CLEARANCE_GRANT_BOOKING, 'requested_level');
+        $url = self::ADMIN_BASE . "/update-option/{$level->id}";
+
+        // A choice that holds others beneath it. The root choices of this field carry codes, so a new root needs one.
+        $parentId = $this->as('1000042')->putJson($url, [
+            'form_field_id' => $level->id, 'option_name' => 'מסווג מיוחד', 'has_category' => true, 'code' => 'special',
+        ])->assertOk()->json('data.option_id');
+
+        $this->assertNotNull($parentId, 'the new choice comes back with its id, so a child can be hung on it');
+
+        // And a child hung on it. A child needs no code of its own: the rule asks it of the root choices only.
+        $childId = $this->as('1000042')->putJson($url, [
+            'form_field_id' => $level->id, 'option_name' => 'קהילייה', 'parent_option_id' => $parentId, 'has_category' => false,
+        ])->assertOk()->json('data.option_id');
+
+        $child = OptionField::query()->findOrFail($childId);
+        $this->assertSame((int) $parentId, (int) $child->option_field_id, 'the child really hangs on the category');
+
+        // The child is renamed.
+        $this->as('1000042')->putJson($url, [
+            'form_field_id' => $level->id, 'option_id' => $childId, 'option_name' => 'קהילייה מורחבת',
+            'parent_option_id' => $parentId, 'has_category' => false,
+        ])->assertOk();
+
+        $this->assertSame('קהילייה מורחבת', OptionField::query()->findOrFail($childId)->name);
+
+        // The children of a choice are readable by their parent, and the scope lets the commander in by option id.
+        $this->as('1000042')->getJson(self::ADMIN_BASE . "/get-siblings-options/{$childId}")->assertOk();
+
+        // The child goes, then the category.
+        $this->as('1000042')->deleteJson(self::ADMIN_BASE . "/remove-option/{$level->id}", ['option_id' => $childId])->assertOk();
+        $this->as('1000042')->deleteJson(self::ADMIN_BASE . "/remove-option/{$level->id}", ['option_id' => $parentId])->assertOk();
+
+        foreach ([$childId, $parentId] as $goneId) {
+            $gone = OptionField::query()->find($goneId);
+            $this->assertTrue($gone === null || !$gone->is_active, 'it is out of the form');
+        }
+    }
+
+    /**
+     * The very call the commander was making by hand. It is not the backend that turns them away - it is the door:
+     * these same endpoints live under the super admin's prefix as well, and that one is his alone.
+     */
+    public function test_the_same_call_on_the_super_admins_door_is_the_one_that_refuses_them(): void
+    {
+        $this->createPerson('1000043', RoleEnum::ADMIN_INFOSEC);
+
+        $level = $this->fieldOf(BookingTypeEnum::CLEARANCE_GRANT_BOOKING, 'requested_level');
+        $option = OptionField::query()->where('form_field_id', $level->id)->firstOrFail();
+
+        $this->as('1000043')->deleteJson(self::SUPER_BASE . "/remove-option/{$level->id}", ['option_id' => $option->id])
+            ->assertForbidden();
+
+        // The same thing on their own door goes through.
+        $this->as('1000043')->deleteJson(self::ADMIN_BASE . "/remove-option/{$level->id}", ['option_id' => $option->id])
+            ->assertOk();
+    }
+
     public function test_the_hebrew_label_is_renamable_but_never_the_mobile_contracts(): void
     {
         $this->createPerson('1000032', RoleEnum::ADMIN_ICT);

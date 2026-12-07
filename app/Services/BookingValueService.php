@@ -22,6 +22,7 @@ use App\Models\SyncFile;
 use App\Support\AccessScope;
 use App\Support\DueMoment;
 use App\Support\FieldValueValidator;
+use App\Traits\EnforcesBookingRules;
 use App\Traits\ResolvesBarberSchedule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,7 @@ use Illuminate\Validation\ValidationException;
 
 class BookingValueService
 {
+    use EnforcesBookingRules;
     use ResolvesBarberSchedule;
 
     public function __construct(private readonly AuditService $audit)
@@ -101,6 +103,10 @@ class BookingValueService
             if ($edits === []) {
                 throw new DomainError('לא בוצע שינוי', 422);
             }
+
+            // The rules of the type, as the mobile app checks them when the booking is made: how far ahead it has to
+            // be, and for a car the service hours. Before the slot is moved, so a refused correction moves nothing.
+            $this->assertObeysBookingRules($booking, $edits);
 
             if ((int) $booking->booking_type_id === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()) {
                 $this->moveBarberSlot($booking, $edits);
