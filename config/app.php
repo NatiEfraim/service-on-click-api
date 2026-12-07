@@ -106,6 +106,14 @@ return [
             'timeout' => (int) env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_JOB_TIMEOUT', 300),
         ],
 
+        // The organization tree (units + departments) changes rarely, so its own round is hourly, not every two minutes.
+        'digital_hatch_send_org' => [
+            'cron' => env('DIGITAL_HATCH_SEND_ORG_CRON', '5 * * * *'),
+            'tries' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_TRIES', 3),
+            'backoff' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_BACKOFF', 60),
+            'timeout' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_TIMEOUT', 300),
+        ],
+
         'import_file' => [
             'cron' => env('IMPORT_FILE_CRON', '4-59/5 * * * *'),
         ],
