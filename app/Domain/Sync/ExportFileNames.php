@@ -22,6 +22,12 @@ final class ExportFileNames
         return ($prefix ?? self::R2B_PREFIX . 'system_references_') . $day->format('Y-m-d') . '.json';
     }
 
+    /** The organization tree: the units of the day's file, each with its departments. */
+    public static function orgFile(\DateTimeInterface $day, ?string $prefix = null): string
+    {
+        return ($prefix ?? self::R2B_PREFIX . 'org_') . $day->format('Y-m-d') . '.json';
+    }
+
     public static function bookingValuesFile(\DateTimeInterface $at, ?string $uniqueId = null): string
     {
         $suffix = $uniqueId === null ? '' : '_' . substr((string) preg_replace('/[^A-Za-z0-9]/', '', $uniqueId), 0, 8);

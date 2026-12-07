@@ -7,6 +7,8 @@ enum DigitalHatchFileEnum: string
     case BOOKING_STATUS = 'booking_status';
     case USERS = 'users';
     case SYSTEM_REFERENCES = 'system_references';
+    /** The organization tree: every unit with its departments nested in it (OrgExportService). */
+    case ORG = 'org';
 
     case EXPORT_BOOKINGS = 'export_bookings';
     case APPLICATION_LOGS = 'application_logs';
@@ -14,7 +16,7 @@ enum DigitalHatchFileEnum: string
     /** Streams this system sends. @return array<int, self> */
     public static function exportable(): array
     {
-        return [self::BOOKING_STATUS, self::USERS, self::SYSTEM_REFERENCES];
+        return [self::BOOKING_STATUS, self::USERS, self::SYSTEM_REFERENCES, self::ORG];
     }
 
     /** Streams this system fetches. @return array<int, self> */
@@ -49,6 +51,7 @@ enum DigitalHatchFileEnum: string
             self::BOOKING_STATUS => $this->exportDirectory('booking_status'),
             self::USERS => $this->exportDirectory('users'),
             self::SYSTEM_REFERENCES => $this->exportDirectory('system_references'),
+            self::ORG => $this->exportDirectory('org'),
             self::EXPORT_BOOKINGS => JsonModelTypeEnum::EXPORT_BOOKING->importRemoteDirectory(),
             self::APPLICATION_LOGS => JsonModelTypeEnum::APPLICATION_LOG->importRemoteDirectory(),
         };
@@ -60,6 +63,7 @@ enum DigitalHatchFileEnum: string
             self::BOOKING_STATUS => $this->ftpExportDirectory('booking_status'),
             self::USERS => $this->ftpExportDirectory('users'),
             self::SYSTEM_REFERENCES => $this->ftpExportDirectory('system_references'),
+            self::ORG => $this->ftpExportDirectory('org'),
             default => throw new \LogicException("{$this->value} has no FTP backup directory"),
         };
     }
