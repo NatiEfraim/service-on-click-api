@@ -42,6 +42,12 @@ class ApplyViewAs
 
     public function handle(Request $request, Closure $next): Response
     {
+        // Switched off for an environment (production says nothing and is therefore off): the header is ignored,
+        // not refused, so a tab still holding a view from testing simply shows the person their own site again.
+        if (!ViewAs::isTurnedOn()) {
+            return $next($request);
+        }
+
         $header = (string) $request->header(ViewAs::HEADER, '');
 
         if (trim($header) === '') {
