@@ -3,15 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ExportBookingStatusJsonBucketJob;
+use App\Jobs\ExportOrgJsonBucketJob;
 use App\Jobs\ExportSysRefJsonBucketJob;
 use App\Jobs\ExportUsersJsonBucketJob;
 use App\Jobs\SendHatchBookingStatusJob;
+use App\Jobs\SendHatchOrgJob;
 use App\Jobs\SendHatchSystemReferencesJob;
 use App\Jobs\SendHatchUsersJob;
 use App\Http\Requests\UploadHatchFilesRequest;
 use App\Services\BookingStatusExportService;
 use App\Services\BookingStatusSnapshotService;
 use App\Services\HatchUploadService;
+use App\Services\OrgExportService;
 use App\Services\SystemReferencesExportService;
 use App\Services\UsersExportService;
 use App\Traits\ImportsApplicationLogJson;
@@ -34,6 +37,7 @@ class ManagementDigitalHatchController extends Controller
         private readonly BookingStatusExportService $bookingStatusBucketExport,
         private readonly UsersExportService $usersExport,
         private readonly SystemReferencesExportService $systemReferencesExport,
+        private readonly OrgExportService $orgExport,
     ) {
     }
 
@@ -111,6 +115,31 @@ class ManagementDigitalHatchController extends Controller
         }
 
         return $this->ran($channel, $this->systemReferencesExport->export($force));
+    }
+
+    /** The organization tree: every unit that changed, with its departments nested in it. */
+    public function exportOrg(Request $request): JsonResponse
+    {
+        $channel = $this->channel($request);
+        [$force, $sync] = $this->forceAndSync($request);
+
+        if ($channel === self::CHANNEL_BUCKET) {
+            if (!$sync) {
+                return $this->queued($channel, new ExportOrgJsonBucketJob());
+            }
+
+            return $this->ran($channel, $this->orgExport->exportToBucket(evenWhileHatchOn: true));
+        }
+
+        if (!$this->hatchOn()) {
+            return $this->hatchOff();
+        }
+
+        if (!$sync) {
+            return $this->queued($channel, new SendHatchOrgJob($force));
+        }
+
+        return $this->ran($channel, $this->orgExport->export($force));
     }
 
 

@@ -49,7 +49,7 @@ class IctFormAdjustmentsTest extends ManagementTestCase
     {
         return ['values' => [
             (string) $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'network')->id => $this->optionIdOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'network', 'ARMY'),
-            (string) $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'computer_name')->id => 'PC-001',
+            (string) $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'computer_name')->id => 'AI0099-1234',
             (string) $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name')->id => $this->optionIdOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name', '7-Zip'),
         ]];
     }
