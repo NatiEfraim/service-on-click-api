@@ -10,6 +10,7 @@ use App\Models\FormField;
 use App\Models\OptionField;
 use App\Services\RequesterService;
 use App\Support\FieldValueValidator;
+use App\Support\MultiChoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 
@@ -94,6 +95,14 @@ class StoreBookingRequest extends FormRequest
                     }
                 }
 
+                if (MultiChoice::appliesTo($field)) {
+                    if ($error = $this->multiChoiceError($field, MultiChoice::picked($value))) {
+                        $v->errors()->add("values.{$fieldId}", $error);
+                    }
+
+                    continue;
+                }
+
                 if ($field->is_required && $isEmpty) {
                     $v->errors()->add("values.{$fieldId}", FieldValueValidator::requiredMessage($field));
                     continue;
@@ -149,6 +158,38 @@ class StoreBookingRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /** A web-only multi-select: at least one option when required, and each one a live, final option of this very field. */
+    private function multiChoiceError(FormField $field, array $picked): ?string
+    {
+        if ($picked === []) {
+            return $field->is_required ? FieldValueValidator::requiredMessage($field) : null;
+        }
+
+        $invalid = "ערך לא תקין עבור שדה \"{$field->field_display_name}\"";
+
+        foreach ($picked as $item) {
+            if (!MultiChoice::isOptionId($item)) {
+                return $invalid;
+            }
+        }
+
+        $ids = MultiChoice::optionIds($picked);
+
+        $live = OptionField::query()
+            ->where('form_field_id', $field->id)
+            ->where('is_active', true)
+            ->whereIn('id', $ids)
+            ->count();
+
+        if ($live !== count($ids)) {
+            return $invalid;
+        }
+
+        return OptionField::query()->whereIn('option_field_id', $ids)->where('is_active', true)->exists()
+            ? 'יש לבחור תת-אפשרות'
+            : null;
     }
 
     private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string

@@ -153,8 +153,12 @@ class OrgExportService
      *
      * A deleted unit (is_deleted = 1) is never in the file. An archived department (is_active = 0) is not in its unit's
      * object, but IS marked as sent: it travelled by its absence, and so never drags its unit into every later round.
-     * code_num falls back to the row id until somebody sets it (Unit::codeNum(), Department::codeNum());
-     * a department's code_name goes out as null until somebody fills it on the organization screen.
+     * code_num falls back to the row id until somebody sets it (Unit::codeNum(), Department::codeNum()).
+     *
+     * A unit goes out as its code pair (code_num + code_name, the letter). A DEPARTMENT goes out as its code_num and
+     * its NAME - the Hebrew name the organization screen shows; its code_name stays inside the system and is not in
+     * the file. departments.name is a required column, so the name is practically always a filled string: only a row
+     * blanked by hand in the database goes out as null, and that one is counted in a warning.
      *
      * @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting
      */
@@ -172,7 +176,7 @@ class OrgExportService
             ->get();
 
         $rows = [];
-        $withoutCodeName = 0;
+        $withoutName = 0;
 
         foreach ($units as $unit) {
             $departments = [];
@@ -184,13 +188,15 @@ class OrgExportService
                     continue;
                 }
 
-                if ($department->code_name === null) {
-                    $withoutCodeName++;
+                $name = trim((string) $department->name);
+
+                if ($name === '') {
+                    $withoutName++;
                 }
 
                 $departments[] = [
                     'code_num' => $department->codeNum(),
-                    'code_name' => $department->code_name,
+                    'name' => $name === '' ? null : $name,
                 ];
             }
 
@@ -202,8 +208,8 @@ class OrgExportService
             $waiting['units'][$unit->id] = $unit->getRawOriginal('updated_at');
         }
 
-        if ($withoutCodeName > 0) {
-            Log::warning("OrgExportService: {$withoutCodeName} department(s) go out with code_name null - fill their code on the organization screen.");
+        if ($withoutName > 0) {
+            Log::warning("OrgExportService: {$withoutName} department(s) go out with name null - give them a name on the organization screen.");
         }
 
         return $rows;
