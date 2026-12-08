@@ -36,9 +36,14 @@ RUN mv ADFS/AuthController.php app/Http/Controllers/AuthController.php && \
     mv ADFS/session.php config/session.php && \
     rm -rf ADFS
 
-# Autoloader + package discovery, writable dirs, Passport key permissions, storage link
+# Autoloader + package discovery, writable dirs, Passport keys (a new pair when the build folder has none), storage link
 RUN composer dump-autoload --optimize --no-dev && \
     mkdir -p storage/logs storage/framework/cache/data storage/framework/sessions storage/framework/views bootstrap/cache && \
+    if [ ! -f storage/oauth-private.key ] || [ ! -f storage/oauth-public.key ]; then \
+    echo "WARNING: no Passport keys in the build folder - generating a new pair (everyone logs in again once)"; \
+    rm -f storage/oauth-private.key storage/oauth-public.key && \
+    php artisan passport:keys --no-interaction; \
+    fi && \
     chmod -R 775 storage bootstrap/cache && \
     chown -R www-data:www-data storage bootstrap/cache && \
     for key in storage/oauth-private.key storage/oauth-public.key; do \
