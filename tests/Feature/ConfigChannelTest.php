@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\BookingTypeHasStatement;
 use App\Models\Department;
-use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SyncFile;
 use App\Models\SystemReference;
@@ -98,39 +97,20 @@ class ConfigChannelTest extends ImportJsonTestCase
         $this->assertSame([$date], $this->queuedChanges()[1]['data']['dates'], 'the list of blocked dates lives in its own table here - the message carries it');
     }
 
-    public function test_adding_renaming_and_removing_an_option_are_told_with_the_path_of_names(): void
+    public function test_the_options_of_a_camp_form_are_not_edited_from_the_web_so_no_option_change_is_queued(): void
     {
-        // Field 7 is the select of the in-unit food booking.
-        $field = FormField::findOrFail(7);
+        // Field 7 is the select of the in-unit food booking: its form belongs to the mobile app.
+        Unit::findOrFail(2)->update(['internal_name' => 'נשרים גבוה']);
+        $count = OptionField::where('form_field_id', 7)->count();
 
-        $optionId = (int) $this->as(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . '/update-option/7', ['option_name' => 'אפשרות חדשה', 'has_category' => 0])
-            ->assertOk()->json('data.option_id');
+        foreach (['אפשרות חדשה', 'נשרים גבוה'] as $name) {
+            $this->as(self::SUPER_ADMIN)
+                ->putJson(self::SUPER . '/update-option/7', ['option_name' => $name, 'has_category' => 0])
+                ->assertForbidden();
+        }
 
-        $this->as(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . '/update-option/7', ['option_id' => $optionId, 'option_name' => 'אפשרות מעודכנת', 'has_category' => 0])
-            ->assertOk();
-
-        $this->as(self::SUPER_ADMIN)->deleteJson(self::SUPER . '/remove-option/7', ['option_id' => $optionId])->assertOk();
-
-        $changes = $this->queuedChanges();
-        $this->assertSame(['create', 'update', 'delete'], array_column($changes, 'op'));
-        $this->assertSame(['option_field', 'option_field', 'option_field'], array_column($changes, 'entity'));
-
-        $this->assertSame($field->field_name, $changes[0]['field_key'], 'the field is named by its field_name, the same in both systems - not by its id');
-        $this->assertSame([11, 11, 11], array_column($changes, 'booking_type_id'));
-        $this->assertSame(['אפשרות חדשה'], $changes[0]['option_path']);
-        $this->assertFalse($changes[0]['data']['has_category']);
-        $this->assertArrayHasKey('payload_section_id', $changes[0]['data']);
-
-        $this->assertSame(['אפשרות חדשה'], $changes[1]['option_path']);
-        $this->assertSame(['name' => 'אפשרות מעודכנת'], $changes[1]['data']);
-
-        $this->assertSame(['אפשרות מעודכנת'], $changes[2]['option_path']);
-
-        // The ids of this system mean nothing to the other one.
-        $this->assertStringNotContainsString((string) $optionId . ',', json_encode(array_column($changes, 'option_path')));
-        $this->assertArrayNotHasKey('id', $changes[0]);
+        $this->assertSame($count, OptionField::where('form_field_id', 7)->count(), 'nothing was saved');
+        $this->assertSame([], $this->queuedChanges(), 'and nothing was told to the app');
     }
 
     public function test_a_new_unit_is_told_by_its_letter_only(): void
@@ -170,19 +150,6 @@ class ConfigChannelTest extends ImportJsonTestCase
         // The same words as part of a longer word, and the unit letter, are fine.
         $this->statement('נשרים גבוהה H');
         $this->assertSame(1, SyncFile::count());
-    }
-
-    public function test_an_option_with_a_unit_name_is_refused_and_not_saved(): void
-    {
-        Unit::findOrFail(2)->update(['internal_name' => 'נשרים גבוה']);
-        $count = OptionField::where('form_field_id', 7)->count();
-
-        $this->as(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . '/update-option/7', ['option_name' => 'נשרים גבוה', 'has_category' => 0])
-            ->assertUnprocessable();
-
-        $this->assertSame($count, OptionField::where('form_field_id', 7)->count());
-        $this->assertSame(0, SyncFile::count());
     }
 
     //----------------------------- Sending -------------------------------------------//

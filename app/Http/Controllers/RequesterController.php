@@ -40,6 +40,7 @@ class RequesterController extends Controller
         return response()->json([
             'data' => $fields,
             'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
+            'attachments_required' => AttachmentGuidance::isRequiredFor($bookingTypeId),
             'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
             'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
         ], Response::HTTP_OK);

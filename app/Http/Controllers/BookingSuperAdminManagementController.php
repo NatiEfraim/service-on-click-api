@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\AssignAdminRoleRequest;
 use App\Http\Requests\RemoveOptionFieldRequest;
+use App\Http\Requests\UpdateAttachmentsRequiredRequest;
 use App\Http\Requests\UpdateFormFieldOptionRequest;
 use App\Http\Requests\UpdateOptionFieldRequest;
 use App\Http\Requests\UpdateStatementRequest;
@@ -118,6 +119,23 @@ class BookingSuperAdminManagementController extends Controller
         }
 
         return response()->json(['message' => 'הטופס להורדה הועלה בהצלחה'], Response::HTTP_OK);
+    }
+
+    public function updateAttachmentsRequired(int $bookingTypeId, UpdateAttachmentsRequiredRequest $request): JsonResponse
+    {
+        if (!BookingSuperAdminManagementService::administersForm(Auth::user(), $bookingTypeId)) {
+            return response()->json(['message' => 'אין לך הרשאה לשנות את ההגדרה הזו'], Response::HTTP_FORBIDDEN);
+        }
+
+        $result = $this->bookingSuperAdminManagementService->updateAttachmentsRequired($bookingTypeId, $request->boolean('is_required'));
+
+        return match ($result) {
+            HttpStatusCodeEnum::OK => response()->json(['message' => 'ההגדרה נשמרה.'], Response::HTTP_OK),
+            HttpStatusCodeEnum::NOT_FOUND => response()->json(['message' => 'אין תוצאות'], Response::HTTP_NOT_FOUND),
+            HttpStatusCodeEnum::FORBIDDEN => response()->json(['message' => 'אין לך הרשאה לשנות את ההגדרה הזו'], Response::HTTP_FORBIDDEN),
+            HttpStatusCodeEnum::UNPROCESSABLE_ENTITY => response()->json(['message' => 'בתחום הזה לא ניתן לצרף קבצים לקריאה.'], Response::HTTP_UNPROCESSABLE_ENTITY),
+            default => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
+        };
     }
 
     /** Assign/remove admin roles and permissions per booking type. */

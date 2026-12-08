@@ -9,6 +9,7 @@ use App\Http\Resources\RequesterFormResource;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Services\RequesterService;
+use App\Support\AttachmentGuidance;
 use App\Support\FieldValueValidator;
 use App\Support\MultiChoice;
 use Illuminate\Foundation\Http\FormRequest;
@@ -33,14 +34,18 @@ class StoreBookingRequest extends FormRequest
 
     public function rules(): array
     {
+        $bookingTypeId = (int) $this->route('bookingTypeId');
+
         return [
             'values'   => ['nullable', 'array'],
             'values.*' => ['nullable'],
             'option_values'   => ['nullable', 'array'],
             'option_values.*' => ['nullable', 'string', 'max:255'],
-            'files'    => BookingTypeEnum::allowsRequesterAttachments((int) $this->route('bookingTypeId'))
-                ? ['nullable', 'array', 'max:10']
-                : ['prohibited'],
+            'files'    => match (true) {
+                !BookingTypeEnum::allowsRequesterAttachments($bookingTypeId) => ['prohibited'],
+                AttachmentGuidance::isRequiredFor($bookingTypeId) => ['required', 'array', 'min:1', 'max:10'],
+                default => ['nullable', 'array', 'max:10'],
+            },
             'files.*'  => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf'],
             'comment'  => ['nullable', 'string', 'max:' . Workflow::COMMENT_MAX_LENGTH, 'regex:' . Workflow::COMMENT_REGEX],
         ];
@@ -49,6 +54,8 @@ class StoreBookingRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'files.required' => 'יש לצרף לפחות קובץ אחד',
+            'files.min'    => 'יש לצרף לפחות קובץ אחד',
             'files.max'    => 'ניתן לצרף עד 10 קבצים',
             'files.prohibited' => 'לקריאות תקשוב לא ניתן לצרף קבצים',
             'files.*.max'  => 'גודל קובץ מרבי הוא 10MB',

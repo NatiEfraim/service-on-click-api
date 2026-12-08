@@ -159,6 +159,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
         Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
         Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
         Route::post('/form-template/{bookingTypeId}', 'uploadFormTemplate')->whereNumber('bookingTypeId');
+        Route::put('/update-attachments/{bookingTypeId}', 'updateAttachmentsRequired')->whereNumber('bookingTypeId');
         Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
         Route::delete('/remove-option/{formFieldId}', 'removeOption');
     });
@@ -181,6 +182,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::put('/update-field-label/{formFieldId}', 'updateFieldLabel');
             Route::post('/infosec-guidelines', 'uploadInfosecGuidelines');
             Route::post('/form-template/{bookingTypeId}', 'uploadFormTemplate')->whereNumber('bookingTypeId');
+            Route::put('/update-attachments/{bookingTypeId}', 'updateAttachmentsRequired')->whereNumber('bookingTypeId');
             Route::put('/update-statement/{unitId}/{bookingTypeId}', 'updateStatement');
             Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
             Route::delete('/remove-option/{formFieldId}', 'removeOption');

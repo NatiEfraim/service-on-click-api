@@ -92,11 +92,10 @@ trait HatchImportable
         try {
             $names = array_values(array_filter(
                 $this->hatchFileNames($source['disk'], $source['folder']),
-                // A zip too: the attachments of a booking come packed in one, and HatchZipExpander opens it once it
-                // has landed in the bucket inbox, together with the files that came loose.
-                fn (string $fileName): bool => $this->isAttachmentName($fileName)
-                    || $this->isAttachmentBaseName($fileName)
-                    || $this->isHatchZipName($fileName),
+                // Only SrvOnClickFiles_ files, and never a zip, whatever its name: the FTP folder is shared with other
+                // systems. A zip is opened only when it comes in through the bucket (HatchZipExpander).
+                fn (string $fileName): bool => !$this->isHatchZipName($fileName)
+                    && ($this->isAttachmentName($fileName) || $this->isAttachmentBaseName($fileName)),
             ));
         } catch (\Throwable $e) {
             return $this->hatchFailed("listing {$source['label']}", $e);
@@ -124,8 +123,7 @@ trait HatchImportable
                 $saveFileName = $fileName;
                 $saveContent = $content;
 
-                // A zip travels to the bucket as it is - it is opened there, not here.
-                if (!$this->isHatchZipName($fileName) && AttachmentService::servedExtension($fileName) === null) {
+                if (AttachmentService::servedExtension($fileName) === null) {
                     $detected = $this->detectOrConvert($content);
 
                     if ($detected === null) {
