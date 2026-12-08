@@ -98,6 +98,13 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(0, Unit::where('is_exported', false)->count());
         $this->assertSame(0, Department::where('is_exported', false)->count());
 
+        // Every department travels as the name the organization screen shows (e.g. "גבולות וחשיפה"), nothing else.
+        $namesInFile = collect($this->fileUnits())
+            ->flatMap(fn (array $unit): array => array_column($unit['departments'], 'name'))
+            ->sort()->values()->all();
+
+        $this->assertSame(Department::query()->pluck('name')->sort()->values()->all(), $namesInFile);
+
         // The bucket is the only place it goes to.
         $this->assertSame([], $this->ftp()->allFiles());
 
@@ -109,7 +116,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(0, $again['marked']);
     }
 
-    public function test_a_unit_object_carries_its_code_pair_and_its_departments(): void
+    public function test_a_unit_object_carries_its_code_pair_and_its_departments_by_name(): void
     {
         $this->hatchOff();
 
@@ -124,15 +131,17 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(777, $unit['code_num']);
         $this->assertSame(3, count($unit['departments']));
 
+        // A department is its code_num and its NAME - its code_name ("TM") stays inside the system.
         foreach ($unit['departments'] as $department) {
-            $this->assertSame(['code_num', 'code_name'], array_keys($department));
+            $this->assertSame(['code_num', 'name'], array_keys($department));
         }
 
-        $this->assertContains(['code_num' => 778, 'code_name' => 'TM'], $unit['departments']);
+        $this->assertContains(['code_num' => 778, 'name' => 'תוא"ם'], $unit['departments']);
+        $this->assertStringNotContainsString('TM', $this->bucket()->get($this->bucketPath()));
 
-        // A department whose code was never filled travels with code_name null; code_num falls back to the row id.
+        // A department nobody gave a code_num keeps the row id as its code, and travels with its name all the same.
         $maintenance = Department::where('name', 'אחזקה והפעלה')->firstOrFail();
-        $this->assertContains(['code_num' => (int) $maintenance->id, 'code_name' => null], $unit['departments']);
+        $this->assertContains(['code_num' => (int) $maintenance->id, 'name' => 'אחזקה והפעלה'], $unit['departments']);
 
         // A unit nobody gave a code_num keeps the row id as its code.
         $this->assertSame((int) Unit::where('name', 'H')->value('id'), $this->fileUnit('H')['code_num']);
@@ -162,14 +171,19 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(['H', 'M', 'R', 'N'], array_column($this->fileUnits(), 'code_name'), 'in the file by code_num: 1, 3, 4, then 42');
     }
 
-    public function test_a_department_change_sends_its_whole_unit_again(): void
+    public function test_renaming_a_department_sends_its_whole_unit_again(): void
     {
         $this->hatchOff();
         app(OrgExportService::class)->exportToBucket();
 
+        // The code_name is not in the file: nobody waits for it.
         Department::where('name', 'נס"א')->firstOrFail()->update(['code_name' => 'NSA']);
+        $this->assertTrue($this->departmentSent('נס"א'));
 
-        $this->assertFalse($this->departmentSent('נס"א'));
+        // The name is: that department waits, and it travels inside its unit's whole object.
+        Department::where('name', 'נס"א')->firstOrFail()->update(['name' => 'נס"א ומיגון']);
+
+        $this->assertFalse($this->departmentSent('נס"א ומיגון'));
         $this->assertTrue($this->unitSent('H'), 'the unit row itself did not change');
 
         $second = app(OrgExportService::class)->exportToBucket();
@@ -177,8 +191,11 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(1, $second['built']['units'], 'the department\'s unit, whole');
         $this->assertSame(8, $second['built']['departments']);
         $this->assertSame(1, $second['marked'], 'only the department flipped; its unit was already marked');
-        $this->assertTrue($this->departmentSent('נס"א'));
-        $this->assertContains('NSA', array_column($this->fileUnit('H')['departments'], 'code_name'));
+        $this->assertTrue($this->departmentSent('נס"א ומיגון'));
+
+        $names = array_column($this->fileUnit('H')['departments'], 'name');
+        $this->assertContains('נס"א ומיגון', $names);
+        $this->assertNotContains('נס"א', $names, 'the unit object was replaced, so the old name is gone');
     }
 
     public function test_an_archived_department_leaves_its_units_object_and_is_still_marked(): void
@@ -229,7 +246,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $second = app(OrgExportService::class)->exportToBucket();
 
         $this->assertSame(1, $second['built']['units']);
-        $this->assertSame([['code_num' => (int) Department::where('name', 'מחלקה חדשה')->value('id'), 'code_name' => 'NEW']], $this->fileUnit('R')['departments']);
+        $this->assertSame([['code_num' => (int) Department::where('name', 'מחלקה חדשה')->value('id'), 'name' => 'מחלקה חדשה']], $this->fileUnit('R')['departments']);
     }
 
     public function test_both_ways_write_the_same_file_and_only_the_ftp_way_touches_the_hatch(): void
