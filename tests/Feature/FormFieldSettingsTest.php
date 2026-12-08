@@ -200,20 +200,21 @@ class FormFieldSettingsTest extends ManagementTestCase
 
     //----------------------------- What the app hears -----------------------//
 
-    public function test_the_app_hears_a_new_label_but_never_the_required_flag(): void
+    public function test_a_camp_form_is_not_edited_from_the_web_so_the_app_hears_nothing(): void
     {
-        // A camp type, which the app shares - a web-only type is filtered out of the config channel entirely.
+        // A camp type: its form belongs to the mobile app, so not even its own commander renames a field here.
         $field = $this->fieldOf(BookingTypeEnum::IN_UNIT_FOOD_BOOKING, 'event_name_in_unit_food_booking');
+        $label = (string) $field->field_display_name;
+        $required = (bool) $field->is_required;
+        $queued = SyncFile::query()->where('kind', SyncFile::KIND_SYSTEM_CONFIG)->count();
 
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/update-field-label/{$field->id}", [
-            'field_display_name' => 'שם האירוע', 'is_required' => false,
-        ])->assertOk();
+            'field_display_name' => 'שם אחר לאירוע', 'is_required' => !$required,
+        ])->assertForbidden();
 
-        $queued = SyncFile::query()->where('kind', SyncFile::KIND_SYSTEM_CONFIG)->get();
-        $payload = $queued->map(fn (SyncFile $file): string => (string) $file->payload)->implode("\n");
-
-        $this->assertStringContainsString('שם האירוע', $payload, 'the app is told the new label');
-        $this->assertStringNotContainsString('is_required', $payload, 'and nothing about who must fill it');
+        $this->assertSame($label, (string) $field->refresh()->field_display_name, 'the label stays');
+        $this->assertSame($required, (bool) $field->is_required, 'and so does the flag');
+        $this->assertSame($queued, SyncFile::query()->where('kind', SyncFile::KIND_SYSTEM_CONFIG)->count(), 'nothing is queued for the app');
     }
 
     public function test_both_changes_are_written_down_separately_in_the_audit(): void

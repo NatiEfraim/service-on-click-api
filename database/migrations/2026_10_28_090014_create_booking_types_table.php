@@ -18,6 +18,7 @@ return new class extends Migration
             $table->string('position');
             $table->boolean('has_group')->default(false);
             $table->string('description')->nullable();
+            $table->boolean('requires_attachment')->default(false);
             $table->timestamps();
         });
     }

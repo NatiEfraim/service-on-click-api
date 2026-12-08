@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
+use App\Enums\UnitEnum;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
+use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SystemReference;
 use App\Models\User;
@@ -229,20 +232,26 @@ class ManagementHardeningTest extends ManagementTestCase
 
     public function test_adding_and_removing_an_option_is_audited_with_what_changed(): void
     {
-        // Field 7 is the select of the in-unit food booking.
+        // The select of a web-only form (מתן סיווג ביטחוני) - a camp form is not edited from the web.
+        $fieldId = (int) FormField::query()
+            ->where('booking_type_id', BookingTypeEnum::CLEARANCE_GRANT_BOOKING->getBookingTypeId())
+            ->where('unit_id', UnitEnum::H->value)
+            ->where('field_name', 'preferred_interview_location')
+            ->value('id');
+
         $response = $this->as(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . '/update-option/7', ['option_name' => 'אפשרות חדשה', 'has_category' => 0])
+            ->putJson(self::SUPER . "/update-option/{$fieldId}", ['option_name' => 'אפשרות חדשה', 'code' => 'new_place', 'has_category' => 0])
             ->assertOk();
 
         $optionId = (int) $response->json('data.option_id');
         $added = AuditLog::where('action', 'config.options.update')->firstOrFail();
-        $this->assertSame('7', $added->entity_id);
+        $this->assertSame((string) $fieldId, $added->entity_id);
         $this->assertSame([], $added->before);
         $this->assertSame('אפשרות חדשה', $added->after[(string) $optionId]['name']);
         $this->assertCount(1, $added->after, 'only the option that was added, not the whole list');
 
         $this->as(self::SUPER_ADMIN)
-            ->deleteJson(self::SUPER . '/remove-option/7', ['option_id' => $optionId])
+            ->deleteJson(self::SUPER . "/remove-option/{$fieldId}", ['option_id' => $optionId])
             ->assertOk();
 
         $removed = AuditLog::where('action', 'config.options.remove')->firstOrFail();
