@@ -148,11 +148,15 @@ class OrgExportService
 
     /**
      * One object per unit that is waiting (is_exported = 0) or that has a department waiting, carrying the unit's codes
-     * and ALL its active departments - the other side mirrors the tree from one object, so a single department change
-     * sends its whole unit again.
+     * and ALL its departments - the other side mirrors the tree from one object, so a single department change sends
+     * its whole unit again.
      *
-     * A deleted unit (is_deleted = 1) is never in the file. An archived department (is_active = 0) is not in its unit's
-     * object, but IS marked as sent: it travelled by its absence, and so never drags its unit into every later round.
+     * Every unit and every department carries is_deleted (2026-12-09), so the other side's import can see what is
+     * gone instead of guessing from a missing object:
+     *   - a unit: units.is_deleted. A deleted unit goes out ONE more time (deleting it makes it wait again), flagged.
+     *   - a department: true when departments.is_deleted = 1 OR it is switched off (is_active = 0, the org screen's
+     *     archive). A switched-off department stays in its unit's object, flagged; switched on again, it goes out as
+     *     false. It is marked as sent like any other, so it never drags its unit into every later round.
      * code_num falls back to the row id until somebody sets it (Unit::codeNum(), Department::codeNum()).
      *
      * A unit goes out as its code pair (code_num + code_name, the letter). A DEPARTMENT goes out as its code_num and
@@ -167,7 +171,6 @@ class OrgExportService
         $waiting = ['units' => [], 'departments' => []];
 
         $units = Unit::query()
-            ->where('is_deleted', false)
             ->where(fn ($query) => $query
                 ->where('is_exported', false)
                 ->orWhereHas('departments', fn ($departments) => $departments->where('is_exported', false)))
@@ -184,10 +187,6 @@ class OrgExportService
             foreach ($unit->departments as $department) {
                 $waiting['departments'][$department->id] = $department->getRawOriginal('updated_at');
 
-                if (!$department->is_active) {
-                    continue;
-                }
-
                 $name = trim((string) $department->name);
 
                 if ($name === '') {
@@ -197,12 +196,14 @@ class OrgExportService
                 $departments[] = [
                     'code_num' => $department->codeNum(),
                     'name' => $name === '' ? null : $name,
+                    'is_deleted' => (bool) $department->is_deleted || !$department->is_active,
                 ];
             }
 
             $rows[] = [
                 'code_num' => $unit->codeNum(),
                 'code_name' => $unit->name,
+                'is_deleted' => (bool) $unit->is_deleted,
                 'departments' => $departments,
             ];
             $waiting['units'][$unit->id] = $unit->getRawOriginal('updated_at');
