@@ -258,7 +258,7 @@ class DatabaseStructureTest extends ManagementTestCase
             'bookings' => ['version', 'ext_status_id', 'parked_status_id', 'status_source', 'status_changed_at', 'handler_user_id', 'handler_assigned_at', 'stage_due_at'],
             'application_logs' => ['status_id', 'source', 'correlation_id'],
             'units' => ['internal_name', 'name_en', 'code_num', 'is_exported'],
-            'departments' => ['name_en', 'code_name', 'code_num', 'is_exported'],
+            'departments' => ['name_en', 'code_name', 'code_num', 'is_exported', 'is_deleted'],
             'users' => ['department_id', 'is_exported_role'],
             'form_fields' => ['version', 'position', 'is_active', 'section', 'col_span', 'lookup_source', 'autofill_key'],
             'option_fields' => ['is_active', 'code'],
