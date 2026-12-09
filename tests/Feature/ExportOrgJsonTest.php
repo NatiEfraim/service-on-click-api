@@ -7,13 +7,16 @@ use App\Models\DigitalHatchSentFile;
 use App\Models\Unit;
 use App\Services\OrgExportService;
 use App\Services\StorageService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Mockery\MockInterface;
 
 /**
  * The organization file (r2b): every unit with its departments nested in it, built as a flag-driven delta
  * (units.is_exported / departments.is_exported) and sent either through the hatch (exportOrgJson:ftp) or to the bucket
  * alone (exportOrgJson:bucket). The seeded tree is 4 units (H, N, M, R) and 11 departments - 8 under H, 3 under M.
+ * Every unit and department carries is_deleted (2026-12-09); a switched-off department is sent as deleted.
  */
 class ExportOrgJsonTest extends HatchTestCase
 {
@@ -105,6 +108,12 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $this->assertSame(Department::query()->pluck('name')->sort()->values()->all(), $namesInFile);
 
+        // Nothing in the seeded tree is deleted or switched off, and every unit and every department says so.
+        foreach ($this->fileUnits() as $unit) {
+            $this->assertFalse($unit['is_deleted'], "unit {$unit['code_name']}");
+            $this->assertSame([], array_filter(array_column($unit['departments'], 'is_deleted')), "departments of {$unit['code_name']}");
+        }
+
         // The bucket is the only place it goes to.
         $this->assertSame([], $this->ftp()->allFiles());
 
@@ -116,7 +125,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(0, $again['marked']);
     }
 
-    public function test_a_unit_object_carries_its_code_pair_and_its_departments_by_name(): void
+    public function test_a_unit_object_carries_its_code_pair_is_deleted_and_its_departments_by_name(): void
     {
         $this->hatchOff();
 
@@ -127,21 +136,22 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $unit = $this->fileUnit('M');
 
-        $this->assertSame(['code_num', 'code_name', 'departments'], array_keys($unit));
+        $this->assertSame(['code_num', 'code_name', 'is_deleted', 'departments'], array_keys($unit));
         $this->assertSame(777, $unit['code_num']);
+        $this->assertFalse($unit['is_deleted']);
         $this->assertSame(3, count($unit['departments']));
 
-        // A department is its code_num and its NAME - its code_name ("TM") stays inside the system.
+        // A department is its code_num, its NAME and is_deleted - its code_name ("TM") stays inside the system.
         foreach ($unit['departments'] as $department) {
-            $this->assertSame(['code_num', 'name'], array_keys($department));
+            $this->assertSame(['code_num', 'name', 'is_deleted'], array_keys($department));
         }
 
-        $this->assertContains(['code_num' => 778, 'name' => 'תוא"ם'], $unit['departments']);
+        $this->assertContains(['code_num' => 778, 'name' => 'תוא"ם', 'is_deleted' => false], $unit['departments']);
         $this->assertStringNotContainsString('TM', $this->bucket()->get($this->bucketPath()));
 
         // A department nobody gave a code_num keeps the row id as its code, and travels with its name all the same.
         $maintenance = Department::where('name', 'אחזקה והפעלה')->firstOrFail();
-        $this->assertContains(['code_num' => (int) $maintenance->id, 'name' => 'אחזקה והפעלה'], $unit['departments']);
+        $this->assertContains(['code_num' => (int) $maintenance->id, 'name' => 'אחזקה והפעלה', 'is_deleted' => false], $unit['departments']);
 
         // A unit nobody gave a code_num keeps the row id as its code.
         $this->assertSame((int) Unit::where('name', 'H')->value('id'), $this->fileUnit('H')['code_num']);
@@ -198,24 +208,112 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertNotContains('נס"א', $names, 'the unit object was replaced, so the old name is gone');
     }
 
-    public function test_an_archived_department_leaves_its_units_object_and_is_still_marked(): void
+    public function test_a_switched_off_department_stays_in_its_units_object_as_deleted_and_is_still_marked(): void
     {
         $this->hatchOff();
         app(OrgExportService::class)->exportToBucket();
 
+        // The org screen's "השבתה" (DELETE org/departments/{id}) is is_active = false.
         Department::where('name', 'לשכת מקטנא"ר')->firstOrFail()->update(['is_active' => false]);
 
         $this->assertFalse($this->departmentSent('לשכת מקטנא"ר'));
 
         $second = app(OrgExportService::class)->exportToBucket();
 
-        $this->assertSame(2, $second['built']['departments'], 'the two active departments of M');
-        $this->assertSame(2, count($this->fileUnit('M')['departments']));
-        $this->assertTrue($this->departmentSent('לשכת מקטנא"ר'), 'it travelled by its absence, so it never waits again');
+        $this->assertSame(3, $second['built']['departments'], 'all three departments of M, the switched-off one among them');
+        $this->assertSame(
+            ['אחזקה והפעלה' => false, 'תוא"ם' => false, 'לשכת מקטנא"ר' => true],
+            array_column($this->fileUnit('M')['departments'], 'is_deleted', 'name'),
+        );
+        $this->assertFalse($this->fileUnit('M')['is_deleted'], 'the unit itself is not deleted');
+        $this->assertTrue($this->departmentSent('לשכת מקטנא"ר'), 'it went out flagged, so it never waits again');
 
         // And it does not drag its unit into every later round.
         $third = app(OrgExportService::class)->exportToBucket();
         $this->assertSame('nothing_waiting', $third['built']['reason']);
+
+        // Switched on again ("הפעלה"): it goes out as not deleted.
+        Department::where('name', 'לשכת מקטנא"ר')->firstOrFail()->update(['is_active' => true]);
+
+        $fourth = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(1, $fourth['built']['units']);
+        $this->assertFalse(array_column($this->fileUnit('M')['departments'], 'is_deleted', 'name')['לשכת מקטנא"ר']);
+    }
+
+    public function test_a_department_whose_is_deleted_is_set_goes_out_as_deleted_even_while_active(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        // No endpoint sets departments.is_deleted yet. Set by hand, it makes the department wait like any other change.
+        Department::where('name', 'נס"א')->firstOrFail()->update(['is_deleted' => true]);
+
+        $this->assertFalse($this->departmentSent('נס"א'));
+        $this->assertTrue((bool) Department::where('name', 'נס"א')->value('is_active'));
+
+        $second = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(1, $second['built']['units']);
+        $this->assertSame(1, $second['marked'], 'only the department flipped; its unit was already marked');
+
+        $flags = array_column($this->fileUnit('H')['departments'], 'is_deleted', 'name');
+        $this->assertTrue($flags['נס"א']);
+        $this->assertSame(['נס"א'], array_keys(array_filter($flags)), 'its siblings are untouched');
+    }
+
+    public function test_a_deleted_unit_goes_out_one_more_time_flagged_as_deleted(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        $this->assertFalse($this->fileUnit('R')['is_deleted']);
+
+        // Deleted the way the org screen deletes it: R has no people and no departments, so the API lets it go.
+        $id = (int) Unit::where('name', 'R')->value('id');
+        $this->actingAsPersonalNumber(self::SUPER_ADMIN)
+            ->deleteJson("/api/bookings-super-admin-management/org/units/{$id}")
+            ->assertOk();
+
+        $this->assertFalse($this->unitSent('R'), 'deleting a unit makes it wait again');
+
+        $second = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(1, $second['built']['units']);
+        $this->assertSame(1, $second['marked']);
+        $this->assertSame(self::UNITS, $second['built']['in_file'], 'the deleted unit replaced its own object; nothing left the file');
+        $this->assertSame(['code_num' => $id, 'code_name' => 'R', 'is_deleted' => true, 'departments' => []], $this->fileUnit('R'));
+
+        // Out once, flagged: it does not go out again.
+        $this->assertSame('nothing_waiting', app(OrgExportService::class)->exportToBucket()['built']['reason']);
+    }
+
+    public function test_the_live_migration_adds_the_column_and_sends_the_whole_tree_once_more(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+        $this->assertSame(0, Unit::where('is_exported', false)->count() + Department::where('is_exported', false)->count());
+
+        // A live database from before 2026-12-09: no departments.is_deleted, and the whole tree already sent.
+        Schema::table('departments', fn (Blueprint $table) => $table->dropColumn('is_deleted'));
+        $migration = require database_path('migrations/2026_12_09_120000_add_is_deleted_to_departments.php');
+
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumn('departments', 'is_deleted'));
+        $this->assertSame(self::UNITS, Unit::where('is_exported', false)->count(), 'every unit waits again');
+        $this->assertSame(self::DEPARTMENTS, Department::where('is_exported', false)->count(), 'every department waits again');
+        $this->assertSame(0, Department::where('is_deleted', true)->count(), 'the column starts as not deleted');
+
+        $again = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(self::UNITS, $again['built']['units'], 'the whole day\'s file is rewritten in the new shape');
+        $this->assertSame(self::UNITS + self::DEPARTMENTS, $again['marked']);
+
+        // A database that already has the column (a fresh install builds it in the create migration): nothing happens.
+        $migration->up();
+
+        $this->assertSame(0, Unit::where('is_exported', false)->count() + Department::where('is_exported', false)->count());
     }
 
     public function test_a_department_moved_to_another_unit_sends_both_units(): void
@@ -246,7 +344,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $second = app(OrgExportService::class)->exportToBucket();
 
         $this->assertSame(1, $second['built']['units']);
-        $this->assertSame([['code_num' => (int) Department::where('name', 'מחלקה חדשה')->value('id'), 'name' => 'מחלקה חדשה']], $this->fileUnit('R')['departments']);
+        $this->assertSame([['code_num' => (int) Department::where('name', 'מחלקה חדשה')->value('id'), 'name' => 'מחלקה חדשה', 'is_deleted' => false]], $this->fileUnit('R')['departments']);
     }
 
     public function test_both_ways_write_the_same_file_and_only_the_ftp_way_touches_the_hatch(): void
