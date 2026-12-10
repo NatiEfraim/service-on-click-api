@@ -14,10 +14,11 @@ use App\Models\UnitHasBookingType;
 use App\Models\User;
 
 /**
- * The org screen's full CRUD (2026-12-01): units and departments carry the future-export fields (name_en, code_name,
- * code_num - the numeric code defaults to the row id), a unit can be archived (never deleted), and the super admin
- * wires booking types to each unit - which is LIVE (the unit's people's catalog follows) - and to each department
- * within its unit's set (stored and shown; the catalog itself stays unit-scoped for now).
+ * The org screen's full CRUD (2026-12-01): units and departments carry an English name and the two fields the mobile
+ * application knows them by (application_id - the row id by default - and application_name; until 2026-12-10 these
+ * were code_num and code_name), a unit can be archived (never deleted), and the super admin wires booking types to
+ * each unit - which is LIVE (the unit's people's catalog follows) - and to each department within its unit's set
+ * (stored and shown; the catalog itself stays unit-scoped for now).
  */
 class OrgBookingTypesTest extends ManagementTestCase
 {
@@ -38,55 +39,168 @@ class OrgBookingTypesTest extends ManagementTestCase
             ->assertCreated()->json('data.id');
     }
 
-    //----------------------------- The future-export fields ------------------------------------//
+    //----------------------------- What the application knows a unit and a department by ------------------------------------//
 
-    public function test_a_unit_carries_the_future_export_fields_and_the_numeric_code_defaults_to_the_id(): void
+    public function test_a_unit_is_known_to_the_application_by_its_id_and_its_letter_until_the_super_admin_sets_others(): void
     {
         $id = (int) $this->as(self::SUPER_ADMIN)
             ->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף בדיקה', 'name_en' => 'Test Wing'])
             ->assertCreated()
             ->assertJsonPath('data.name_en', 'Test Wing')
+            ->assertJsonPath('data.application_name', 'K')
             ->json('data.id');
+
+        $this->assertDatabaseHas('units', ['id' => $id, 'application_id' => $id, 'application_name' => 'K']);
 
         $listing = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->assertOk()->json('data'));
         $row = $listing->firstWhere('id', $id);
 
-        $this->assertSame('K', $row['code_name'], 'the letter is the code name');
-        $this->assertSame($id, $row['code_num'], 'unset, the numeric code is the id');
+        $this->assertSame('K', $row['code'], 'the letter stays this system\'s own code of the unit');
+        $this->assertSame('K', $row['application_name'], 'unset, the application name is the letter');
+        $this->assertSame($id, $row['application_id'], 'unset, the application id is the row id');
         $this->assertSame('Test Wing', $row['name_en']);
         $this->assertSame('כנף בדיקה', $row['display_name']);
+        $this->assertArrayNotHasKey('code_num', $row);
+        $this->assertArrayNotHasKey('code_name', $row);
 
-        // An explicit code_num sticks; one another unit presents (its id default) is refused.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף בדיקה', 'code_num' => 901])
-            ->assertOk()->assertJsonPath('data.code_num', 901);
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף בדיקה', 'code_num' => 1])
+        // An explicit application id and name stick...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף בדיקה', 'application_id' => 901, 'application_name' => 'כנף K-1'])
+            ->assertOk()
+            ->assertJsonPath('data.application_id', 901)
+            ->assertJsonPath('data.application_name', 'כנף K-1');
+
+        // ...a save that does not send them leaves them alone...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת'])
+            ->assertOk()
+            ->assertJsonPath('data.application_id', 901)
+            ->assertJsonPath('data.application_name', 'כנף K-1');
+
+        // ...a number or a name another unit answers to is refused (H answers to 1 and to "H")...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => 1])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'h'])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'שם עם סימן אסור!'])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => 0])
+            ->assertUnprocessable();
+
+        // ...and sent empty, both go back to their defaults: the row id and the letter.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => '', 'application_name' => ''])
+            ->assertOk()
+            ->assertJsonPath('data.application_id', $id)
+            ->assertJsonPath('data.application_name', 'K');
+
+        $this->assertDatabaseHas('units', ['id' => $id, 'application_id' => $id, 'application_name' => 'K']);
+    }
+
+    public function test_a_department_is_known_to_the_application_by_its_id_and_has_no_name_there_until_it_is_given_one(): void
+    {
+        $plain = (int) $this->as(self::SUPER_ADMIN)
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'רכש'])
+            ->assertCreated()
+            ->assertJsonPath('data.application_name', null)
+            ->json('data.id');
+
+        $this->assertDatabaseHas('departments', ['id' => $plain, 'application_id' => $plain, 'application_name' => null]);
+
+        $id = (int) $this->as(self::SUPER_ADMIN)
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'application_name' => 'לוגיסטיקה LOG', 'application_id' => 801])
+            ->assertCreated()
+            ->assertJsonPath('data.name_en', 'Logistics')
+            ->assertJsonPath('data.application_name', 'לוגיסטיקה LOG')
+            ->assertJsonPath('data.application_id', 801)
+            ->json('data.id');
+
+        $row = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->assertOk()->json('data'))->firstWhere('id', $id);
+        $this->assertSame([801, 'לוגיסטיקה LOG'], [$row['application_id'], $row['application_name']]);
+        $this->assertArrayNotHasKey('code_num', $row);
+        $this->assertArrayNotHasKey('code_name', $row);
+
+        // A name with a character outside the list, one longer than 40, a taken id, and a name a department of the
+        // same unit already answers to are refused with the Hebrew reason.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'שם*אסור'])
+            ->assertUnprocessable();
+        // A vowel point is outside the list too: the mobile side checks the file against the same characters.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'חִינוּךְ'])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => str_repeat('a', 41)])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_id' => 801])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_id' => $plain])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'לוגיסטיקה log'])
+            ->assertUnprocessable();
+
+        // The same application name in ANOTHER unit is fine - the application keeps departments per unit.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/3/departments', ['name' => 'לוגיסטיקה', 'application_name' => 'לוגיסטיקה LOG'])
+            ->assertCreated();
+
+        // Sent empty, the name is cleared and the id goes back to the row id.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['application_id' => '', 'application_name' => ''])
+            ->assertOk()
+            ->assertJsonPath('data.application_id', $id)
+            ->assertJsonPath('data.application_name', null);
+
+        // The shared six take these fields too - only their display name and state are locked.
+        $shared = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('is_shared', true);
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name_en' => 'Borders', 'application_name' => 'גבולות'])
+            ->assertOk()->assertJsonPath('data.name_en', 'Borders')->assertJsonPath('data.application_name', 'גבולות');
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name' => 'שם אחר'])
             ->assertUnprocessable();
     }
 
-    public function test_a_department_carries_the_future_export_fields(): void
+    public function test_a_new_row_whose_id_another_row_already_answers_to_takes_the_first_free_number(): void
     {
-        $id = (int) $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'code_name' => 'LOG', 'code_num' => 801])
-            ->assertCreated()
-            ->assertJsonPath('data.name_en', 'Logistics')
-            ->assertJsonPath('data.code_name', 'LOG')
-            ->assertJsonPath('data.code_num', 801)
-            ->json('data.id');
+        // The super admin gave an existing department the number a LATER department is then born with (id 500).
+        $existing = Department::query()->where('unit_id', 3)->firstOrFail();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$existing->id}", ['application_id' => 500])->assertOk();
 
-        // A bad code name and a taken numeric code are refused with the Hebrew reason.
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'code_name' => 'קוד בעברית'])
-            ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'code_num' => 801])
-            ->assertUnprocessable();
+        $born = new Department(['unit_id' => 1, 'name' => 'מחלקה חדשה', 'is_active' => true]);
+        $born->id = 500;
+        $born->save();
 
-        // The shared six take the metadata too - only their display name and state are locked.
-        $shared = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('is_shared', true);
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name_en' => 'Borders'])
-            ->assertOk()->assertJsonPath('data.name_en', 'Borders');
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name' => 'שם אחר'])
-            ->assertUnprocessable();
+        $this->assertSame(501, (int) $born->application_id, 'its own id is taken, so it answers to the first number above everything in use');
+        $this->assertSame(501, (int) Department::find(500)->application_id);
+        $this->assertSame(Department::query()->count(), Department::query()->distinct()->count('application_id'), 'no two departments share a number');
 
-        $this->assertNotNull($id);
+        // The same rule for a unit.
+        Unit::query()->whereKey(4)->update(['application_id' => 700]);
+
+        $unit = new Unit(['name' => 'Z']);
+        $unit->id = 700;
+        $unit->save();
+
+        $this->assertSame(701, (int) $unit->application_id);
+        $this->assertSame('Z', $unit->application_name, 'and a new unit is named by its letter');
+
+        // And it holds in a row: the next unit is born with id 701, the very number the last one just took.
+        $next = Unit::query()->create(['name' => 'Y']);
+
+        $this->assertSame(701, (int) $next->id);
+        $this->assertSame(702, (int) $next->fresh()->application_id);
+        $this->assertSame(Unit::query()->count(), Unit::query()->distinct()->count('application_id'), 'no two units share a number');
+    }
+
+    public function test_changing_an_application_id_sends_the_people_of_that_unit_or_department_in_the_next_users_file(): void
+    {
+        $inUnit = User::factory()->create(['unit_id' => 2]);
+        $inDepartment = User::factory()->create(['unit_id' => 3, 'department_id' => Department::query()->where('unit_id', 3)->value('id')]);
+        $elsewhere = User::factory()->create(['unit_id' => 4]);
+
+        User::query()->toBase()->update(['is_exported_role' => true]);
+
+        // A change that is not the application id sends nobody.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'application_name' => 'North'])->assertOk();
+        $this->assertTrue((bool) $inUnit->fresh()->is_exported_role);
+
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'application_id' => 22])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $inDepartment->department_id, ['application_id' => 33])->assertOk();
+
+        $this->assertFalse((bool) $inUnit->fresh()->is_exported_role, 'their unit_id in the users file is a new number');
+        $this->assertFalse((bool) $inDepartment->fresh()->is_exported_role, 'their department_id in the users file is a new number');
+        $this->assertTrue((bool) $elsewhere->fresh()->is_exported_role, 'nobody else waits');
     }
 
     //----------------------------- Deleting a unit ------------------------------------//

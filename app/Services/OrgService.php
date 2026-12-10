@@ -39,10 +39,11 @@ class OrgService
             'id' => $unit->id,
             'code' => $unit->name,
             'name' => $unit->displayName(),
-            'code_name' => $unit->name,
             'display_name' => $unit->displayName(),
             'name_en' => $unit->name_en,
-            'code_num' => $unit->codeNum(),
+            // What the mobile application knows the unit by (the org file's unit_id / application_name).
+            'application_id' => $unit->applicationId(),
+            'application_name' => $unit->applicationName(),
             'users' => (int) ($usersByUnit[$unit->id] ?? 0),
             'booking_type_ids' => ($unitTypes[$unit->id] ?? collect())->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->values()->all(),
             'departments' => ($departments[$unit->id] ?? collect())
@@ -78,11 +79,12 @@ class OrgService
             'id' => $department->id,
             'unit_id' => $department->unit_id,
             'name' => $department->name,
-            // for the schema that will one day carry departments out.
             'display_name' => $department->name,
             'name_en' => $department->name_en,
-            'code_name' => $department->code_name,
-            'code_num' => $department->codeNum(),
+            // What the mobile application knows the department by (the org file's department_id / application_name);
+            // application_name is null until the super admin gives the department one.
+            'application_id' => $department->applicationId(),
+            'application_name' => $department->applicationName(),
             'is_active' => $department->is_active,
             'is_shared' => DepartmentRules::isSharedWithMobile($department),
             'users' => (int) ($headCounts[$department->id] ?? 0),
@@ -102,9 +104,9 @@ class OrgService
     {
         $this->need($scope, $id ? 'org.unit.update' : 'org.unit.create');
 
-        $others = Unit::query()
-            ->when($id, fn ($query) => $query->where('id', '!=', $id))
-            ->get()
+        $otherUnits = Unit::query()->when($id, fn ($query) => $query->where('id', '!=', $id))->get();
+
+        $others = $otherUnits
             ->map(fn (Unit $unit): array => ['code' => $unit->name, 'name' => $unit->displayName()])
             ->all();
 
@@ -112,16 +114,26 @@ class OrgService
             throw new DomainError($error, 422);
         }
 
-        $takenCodeNums = Unit::query()
-            ->when($id, fn ($query) => $query->where('id', '!=', $id))
-            ->get()->map(fn (Unit $unit): int => $unit->codeNum())->all();
-
-        if ($error = OrgRules::validateExportCodes($data, $takenCodeNums)) {
-            throw new DomainError($error, 422);
-        }
-
         $code = strtoupper(trim($data['code']));
         $name = trim($data['name']);
+
+        // A unit always answers to a name in the application: left empty (a new unit, or a name the super admin
+        // cleared), it is the unit's letter - and it is checked like any name typed in.
+        if (trim((string) ($data['application_name'] ?? '')) === '' && (!$id || array_key_exists('application_name', $data))) {
+            $data['application_name'] = $code;
+        }
+
+        $data = $this->withDefaultApplicationId($data, $id);
+
+        $error = OrgRules::validateApplicationFields(
+            $data,
+            $otherUnits->map(fn (Unit $unit): int => $unit->applicationId())->all(),
+            $otherUnits->map(fn (Unit $unit): string => $unit->applicationName())->all(),
+        );
+
+        if ($error) {
+            throw new DomainError($error, 422);
+        }
 
         return DB::transaction(function () use ($scope, $id, $code, $name, $data): array {
             $unit = $id ? Unit::query()->where('is_deleted', false)->findOrFail($id) : new Unit(['name' => $code]);
@@ -130,11 +142,17 @@ class OrgService
                 throw new DomainError('האות של יחידה קיימת אינה ניתנת לשינוי', 422);
             }
 
-            $before = $unit->exists ? ['code' => $unit->name, 'name' => $unit->displayName(), 'name_en' => $unit->name_en, 'code_num' => $unit->codeNum()] : null;
+            $before = $unit->exists ? $this->unitRow($unit) : null;
+            $previousApplicationId = $unit->exists ? $unit->applicationId() : null;
 
             $unit->internal_name = $name;
-            $this->fillExportCodes($unit, $data, withCodeName: false);
+            $this->fillApplicationFields($unit, $data);
             $unit->save();
+
+            // The users file carries the unit's application id as every person's unit_id: a new one is news for all of them.
+            if ($previousApplicationId !== null && $previousApplicationId !== $unit->applicationId()) {
+                User::markRolesChangedFor('unit_id', (int) $unit->id);
+            }
 
             $this->audit->record([
                 'action' => $id ? 'org.unit.update' : 'org.unit.create',
@@ -142,15 +160,37 @@ class OrgService
                 'entity_id' => $unit->id,
                 'unit_id' => $unit->id,
                 'before' => $before,
-                'after' => ['code' => $unit->name, 'name' => $unit->displayName(), 'name_en' => $unit->name_en, 'code_num' => $unit->codeNum()],
+                'after' => $this->unitRow($unit),
             ], $scope->user);
 
             if (!$id) {
                 $this->configOutbox->queue('unit', 'create', ['unit_id' => $unit->id, 'data' => ['unit_id' => $unit->id, 'code' => $unit->name]]);
             }
 
-            return ['id' => $unit->id, 'code' => $unit->name, 'name' => $unit->displayName(), 'name_en' => $unit->name_en, 'code_num' => $unit->codeNum()];
+            return ['id' => $unit->id, ...$this->unitRow($unit)];
         });
+    }
+
+    /** What a saved unit answers with, and what its audit row keeps. */
+    private function unitRow(Unit $unit): array
+    {
+        return [
+            'code' => $unit->name,
+            'name' => $unit->displayName(),
+            'name_en' => $unit->name_en,
+            'application_id' => $unit->applicationId(),
+            'application_name' => $unit->applicationName(),
+        ];
+    }
+
+    /** An application id sent empty for an existing row means "the default again": the row's own id. A new row gets its default once it has an id. */
+    private function withDefaultApplicationId(array $data, ?int $id): array
+    {
+        if ($id && array_key_exists('application_id', $data) && ($data['application_id'] === null || $data['application_id'] === '')) {
+            $data['application_id'] = $id;
+        }
+
+        return $data;
     }
 
     public function archiveUnit(AccessScope $scope, int $id): array
@@ -192,20 +232,26 @@ class OrgService
         });
     }
 
-    private function fillExportCodes(Unit|Department $row, array $data, bool $withCodeName): void
+    /**
+     * The English name and the two fields the mobile application knows the row by. Only what was sent is touched.
+     * An empty application_name clears it (saveUnit turns it into the unit's letter before it gets here); an empty
+     * application_id is never written - an existing row was given its own id by withDefaultApplicationId(), and a new
+     * row gets its default from the model once it has an id.
+     */
+    private function fillApplicationFields(Unit|Department $row, array $data): void
     {
         if (array_key_exists('name_en', $data)) {
             $nameEn = trim((string) $data['name_en']);
             $row->name_en = $nameEn === '' ? null : $nameEn;
         }
 
-        if ($withCodeName && array_key_exists('code_name', $data)) {
-            $codeName = trim((string) $data['code_name']);
-            $row->code_name = $codeName === '' ? null : $codeName;
+        if (array_key_exists('application_name', $data)) {
+            $applicationName = trim((string) $data['application_name']);
+            $row->application_name = $applicationName === '' ? null : $applicationName;
         }
 
-        if (array_key_exists('code_num', $data)) {
-            $row->code_num = ($data['code_num'] === null || $data['code_num'] === '') ? null : (int) $data['code_num'];
+        if (array_key_exists('application_id', $data) && $data['application_id'] !== null && $data['application_id'] !== '') {
+            $row->application_id = (int) $data['application_id'];
         }
     }
 
@@ -221,21 +267,26 @@ class OrgService
             throw new DomainError($error, 422);
         }
 
-        $siblings = Department::query()
-            ->where('unit_id', $department->unit_id)
-            ->when($id, fn ($query) => $query->where('id', '!=', $id))
-            ->get(['name'])
-            ->toArray();
+        $otherDepartments = Department::query()->when($id, fn ($query) => $query->where('id', '!=', $id))->get();
+        $siblingRows = $otherDepartments->where('unit_id', $department->unit_id);
+
+        $siblings = $siblingRows->map(fn (Department $other): array => ['name' => $other->name])->values()->all();
 
         if ((!$id || array_key_exists('name', $data)) && ($error = OrgRules::validateDepartment($data, $siblings))) {
             throw new DomainError($error, 422);
         }
 
-        $takenCodeNums = Department::query()
-            ->when($id, fn ($query) => $query->where('id', '!=', $id))
-            ->get()->map(fn (Department $other): int => $other->codeNum())->all();
+        $data = $this->withDefaultApplicationId($data, $id);
 
-        if ($error = OrgRules::validateExportCodes($data, $takenCodeNums, withCodeName: true)) {
+        // The application id is one number space for every department; the application name only has to be the only
+        // one of its kind inside the unit - switched-off departments included, the application keeps their rows.
+        $error = OrgRules::validateApplicationFields(
+            $data,
+            $otherDepartments->map(fn (Department $other): int => $other->applicationId())->all(),
+            $siblingRows->map(fn (Department $other): ?string => $other->applicationName())->filter()->values()->all(),
+        );
+
+        if ($error) {
             throw new DomainError($error, 422);
         }
 
@@ -245,19 +296,25 @@ class OrgService
         }
 
         return DB::transaction(function () use ($scope, $id, $department, $data): array {
-            $before = $department->exists ? $department->only(['name', 'name_en', 'code_name', 'code_num', 'is_active']) : null;
+            $before = $department->exists ? $department->only(['name', 'name_en', 'application_id', 'application_name', 'is_active']) : null;
+            $previousApplicationId = $department->exists ? $department->applicationId() : null;
 
             if (array_key_exists('name', $data)) {
                 $department->name = trim($data['name']);
             }
 
-            $this->fillExportCodes($department, $data, withCodeName: true);
+            $this->fillApplicationFields($department, $data);
 
             if (array_key_exists('is_active', $data)) {
                 $department->is_active = (bool) $data['is_active'];
             }
 
             $department->save();
+
+            // The users file carries the department's application id as each of its people's department_id.
+            if ($previousApplicationId !== null && $previousApplicationId !== $department->applicationId()) {
+                User::markRolesChangedFor('department_id', (int) $department->id);
+            }
 
             // and the super admin refines it per department afterwards.
             if (!$id) {
@@ -272,7 +329,7 @@ class OrgService
                 'entity_id' => $department->id,
                 'unit_id' => $department->unit_id,
                 'before' => $before,
-                'after' => $department->only(['name', 'name_en', 'code_name', 'code_num', 'is_active']),
+                'after' => $department->only(['name', 'name_en', 'application_id', 'application_name', 'is_active']),
             ], $scope->user);
 
             return [
@@ -280,8 +337,8 @@ class OrgService
                 'unit_id' => (int) $department->unit_id,
                 'name' => $department->name,
                 'name_en' => $department->name_en,
-                'code_name' => $department->code_name,
-                'code_num' => $department->codeNum(),
+                'application_id' => $department->applicationId(),
+                'application_name' => $department->applicationName(),
                 'is_active' => $department->is_active,
             ];
         });

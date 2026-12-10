@@ -257,8 +257,8 @@ class DatabaseStructureTest extends ManagementTestCase
         $columns = [
             'bookings' => ['version', 'ext_status_id', 'parked_status_id', 'status_source', 'status_changed_at', 'handler_user_id', 'handler_assigned_at', 'stage_due_at'],
             'application_logs' => ['status_id', 'source', 'correlation_id'],
-            'units' => ['internal_name', 'name_en', 'code_num', 'is_exported'],
-            'departments' => ['name_en', 'code_name', 'code_num', 'is_exported', 'is_deleted'],
+            'units' => ['internal_name', 'name_en', 'application_id', 'application_name', 'is_exported'],
+            'departments' => ['name_en', 'application_id', 'application_name', 'is_exported', 'is_deleted'],
             'users' => ['department_id', 'is_exported_role'],
             'form_fields' => ['version', 'position', 'is_active', 'section', 'col_span', 'lookup_source', 'autofill_key'],
             'option_fields' => ['is_active', 'code'],
@@ -268,6 +268,14 @@ class DatabaseStructureTest extends ManagementTestCase
 
         foreach ($columns as $table => $names) {
             $this->assertTrue(Schema::hasColumns($table, $names), "{$table} lacks one of: " . implode(', ', $names));
+        }
+
+        // 2026-12-10: code_num / code_name were renamed application_id / application_name. A fresh install gets the
+        // new names only - the 2026-12-01 migration must not add the old ones beside them.
+        foreach (['units' => ['code_num', 'code_name'], 'departments' => ['code_num', 'code_name']] as $table => $names) {
+            foreach ($names as $name) {
+                $this->assertFalse(Schema::hasColumn($table, $name), "{$table}.{$name} was renamed and must be gone");
+            }
         }
 
         foreach (['departments', 'sla_targets', 'audit_log', 'audit_log_head', 'idempotency_keys', 'sync_files', 'sync_conflicts'] as $table) {

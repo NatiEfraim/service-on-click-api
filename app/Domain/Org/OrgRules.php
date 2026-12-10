@@ -52,7 +52,24 @@ final class OrgRules
         return $activeUsers > 0 ? "למחלקה משויכים {$activeUsers} משתמשים פעילים. יש להעביר אותם למחלקה אחרת לפני ההשבתה" : null;
     }
 
-    public static function validateExportCodes(array $data, array $takenCodeNums = [], bool $withCodeName = false): ?string
+    public const APPLICATION_NAME_MAX = 40;
+
+    public const APPLICATION_ID_MAX = 999999999;
+
+    /**
+     * The two fields the mobile application knows a unit or a department by, and the English name beside them.
+     *
+     * application_name: up to 40 characters - Hebrew letters (א-ת, with ׳ and ״), English letters, digits, a space and
+     * _ - . ' " / - and no two rows of the same list may answer to the same one (units: any other unit; departments:
+     * another department of the same unit), whatever the letter case. The characters are spelled out one by one, not
+     * as "any Hebrew character", because the mobile side validates the org file against the very same list: a name
+     * with a vowel point or any other sign outside it would have the whole file refused there.
+     * application_id: a whole number from 1 to 999,999,999 that no other row of the table answers to.
+     *
+     * @param array<int, int>    $takenApplicationIds   what the OTHER rows answer to
+     * @param array<int, string> $takenApplicationNames the application names of the OTHER rows of the same list
+     */
+    public static function validateApplicationFields(array $data, array $takenApplicationIds = [], array $takenApplicationNames = []): ?string
     {
         $nameEn = trim((string) ($data['name_en'] ?? ''));
 
@@ -60,23 +77,29 @@ final class OrgRules
             return 'השם באנגלית יכול להכיל אותיות באנגלית, ספרות, רווח והסימנים _ . - בלבד, עד 100 תווים';
         }
 
-        if ($withCodeName) {
-            $codeName = trim((string) ($data['code_name'] ?? ''));
+        $applicationName = trim((string) ($data['application_name'] ?? ''));
 
-            if ($codeName !== '' && !preg_match('/^[A-Za-z0-9_\-]{1,10}$/', $codeName)) {
-                return 'קוד השם יכול להכיל עד 10 אותיות באנגלית, ספרות, מקף וקו תחתון';
+        if ($applicationName !== '') {
+            if (mb_strlen($applicationName) > self::APPLICATION_NAME_MAX || !preg_match('/^[א-ת׳״A-Za-z0-9 _.\-\'"\/]+$/u', $applicationName)) {
+                return 'השם באפליקציה יכול להכיל עד 40 תווים: אותיות, ספרות, רווח והסימנים _ - . \' " /';
+            }
+
+            foreach ($takenApplicationNames as $taken) {
+                if (mb_strtolower(trim((string) $taken)) === mb_strtolower($applicationName)) {
+                    return "השם באפליקציה {$applicationName} כבר בשימוש";
+                }
             }
         }
 
-        if (array_key_exists('code_num', $data) && $data['code_num'] !== null && $data['code_num'] !== '') {
-            $codeNum = filter_var($data['code_num'], FILTER_VALIDATE_INT);
+        if (array_key_exists('application_id', $data) && $data['application_id'] !== null && $data['application_id'] !== '') {
+            $applicationId = filter_var($data['application_id'], FILTER_VALIDATE_INT);
 
-            if ($codeNum === false || $codeNum < 1 || $codeNum > 999999999) {
-                return 'הקוד המספרי חייב להיות מספר חיובי';
+            if ($applicationId === false || $applicationId < 1 || $applicationId > self::APPLICATION_ID_MAX) {
+                return 'המזהה באפליקציה חייב להיות מספר חיובי';
             }
 
-            if (in_array($codeNum, $takenCodeNums, true)) {
-                return "הקוד המספרי {$codeNum} כבר בשימוש";
+            if (in_array($applicationId, $takenApplicationIds, true)) {
+                return "המזהה באפליקציה {$applicationId} כבר בשימוש";
             }
         }
 

@@ -73,7 +73,7 @@ class RequesterFormResource extends JsonResource
                 ->map(fn (\App\Models\Department $department): array => [
                     'id'           => $department->name,
                     'name'         => $department->name,
-                    'code'         => $department->code_name,
+                    'code'         => $department->applicationName(),
                     'unit_id'      => (int) $department->unit_id,
                     'unit_name'    => $unitNames[(int) $department->unit_id] ?? null,
                     'is_input'     => false,

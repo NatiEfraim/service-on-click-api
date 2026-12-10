@@ -29,15 +29,15 @@ class ManagementOrgController extends Controller
     /** Add a unit (code = its letter, name = what people see). */
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name', 'name_en', 'code_num']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
 
-    /** Rename a unit (its code stays). */
+    /** Rename a unit (its code stays), or change what the mobile application knows it by. */
     public function updateUnit(int $id, SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'name_en', 'code_num']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }
@@ -49,14 +49,14 @@ class ManagementOrgController extends Controller
 
     public function createDepartment(int $unitId, SaveDepartmentRequest $request): JsonResponse
     {
-        $department = $this->orgService->saveDepartment($this->accessScope(), null, $unitId, $request->only(['name', 'name_en', 'code_name', 'code_num']));
+        $department = $this->orgService->saveDepartment($this->accessScope(), null, $unitId, $request->only(['name', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $department, 'message' => 'המחלקה נוספה'], Response::HTTP_CREATED);
     }
 
     public function updateDepartment(int $id, SaveDepartmentRequest $request): JsonResponse
     {
-        $department = $this->orgService->saveDepartment($this->accessScope(), $id, null, $request->only(['name', 'name_en', 'code_name', 'code_num', 'is_active']));
+        $department = $this->orgService->saveDepartment($this->accessScope(), $id, null, $request->only(['name', 'name_en', 'application_id', 'application_name', 'is_active']));
 
         return response()->json(['data' => $department, 'message' => 'המחלקה עודכנה'], Response::HTTP_OK);
     }

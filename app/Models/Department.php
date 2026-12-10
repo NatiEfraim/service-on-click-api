@@ -2,19 +2,20 @@
 
 namespace App\Models;
 
+use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Model;
 
 class Department extends Model
 {
-    use MarksExportedRows;
+    use HasApplicationId, MarksExportedRows;
 
     protected $fillable = [
         'unit_id',
         'name',
         'name_en',
-        'code_name',
-        'code_num',
+        'application_id',
+        'application_name',
         'is_exported',
         'is_active',
         'is_deleted',
@@ -36,11 +37,11 @@ class Department extends Model
     protected static function booted(): void
     {
         // A field the org file carries changed: the department goes out again (inside its unit's object) in the next
-        // org file. The file carries the department's NAME, its code_num (not its code_name, which stays inside the
-        // system) and is_deleted, which is true for a switched-off department as well - so is_active and is_deleted
-        // both count.
+        // org file. The file carries the department's application_id, its application_name and is_deleted, which is
+        // true for a switched-off department as well - so is_active and is_deleted both count. The department's own
+        // name is NOT in the file (it stays inside this system), so renaming a department sends nothing.
         static::updating(function (Department $department): void {
-            if ($department->isDirty(['name', 'code_num', 'unit_id', 'is_active', 'is_deleted']) && !$department->isDirty('is_exported')) {
+            if ($department->isDirty(['application_id', 'application_name', 'unit_id', 'is_active', 'is_deleted']) && !$department->isDirty('is_exported')) {
                 $department->is_exported = false;
             }
         });
@@ -68,9 +69,12 @@ class Department extends Model
         return $this->hasMany(User::class, 'department_id');
     }
 
-    public function codeNum(): int
+    /** The name the application shows for the department; null until the super admin gives it one. */
+    public function applicationName(): ?string
     {
-        return (int) ($this->code_num ?? $this->id);
+        $name = trim((string) $this->application_name);
+
+        return $name === '' ? null : $name;
     }
 
     public function departmentHasBookingTypes()
