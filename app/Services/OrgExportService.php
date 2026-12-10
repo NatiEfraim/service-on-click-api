@@ -112,21 +112,26 @@ class OrgExportService
         $directory ??= DigitalHatchFileEnum::ORG->bucketDirectory();
         $existing = $this->storageService->bucketFileContents($fileName, $directory);
 
-        // Keyed by the unit's letter: the one field of a unit the API never lets anybody change.
+        // Keyed by unit_id - the unit's application id, what the application knows the unit by. An object already in
+        // the day's file stays only while some unit still answers to its unit_id: one written before a unit's
+        // application id was changed, or in the shape the file had before 2026-12-10 (no unit_id at all), is dropped,
+        // so the application never reads a stale copy of a unit beside the current one.
+        $answering = Unit::query()->get()->map(fn (Unit $unit): int => $unit->applicationId())->all();
+
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['units'] ?? []) as $row) {
-            if (is_array($row) && isset($row['code_name'])) {
-                $inFile[(string) $row['code_name']] = $row;
+            if (is_array($row) && isset($row['unit_id']) && in_array((int) $row['unit_id'], $answering, true)) {
+                $inFile[(int) $row['unit_id']] = $row;
             }
         }
 
         // A unit that changed again - or whose departments did - replaces its whole object.
         foreach ($rows as $row) {
-            $inFile[(string) $row['code_name']] = $row;
+            $inFile[(int) $row['unit_id']] = $row;
         }
 
         $units = array_values($inFile);
-        usort($units, fn (array $first, array $second): int => ((int) ($first['code_num'] ?? 0)) <=> ((int) ($second['code_num'] ?? 0)));
+        usort($units, fn (array $first, array $second): int => ((int) $first['unit_id']) <=> ((int) $second['unit_id']));
 
         $json = json_encode(['units' => $units], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         $result = [
@@ -147,9 +152,18 @@ class OrgExportService
     }
 
     /**
-     * One object per unit that is waiting (is_exported = 0) or that has a department waiting, carrying the unit's codes
-     * and ALL its departments - the other side mirrors the tree from one object, so a single department change sends
-     * its whole unit again.
+     * One object per unit that is waiting (is_exported = 0) or that has a department waiting, carrying the unit and
+     * ALL its departments - the other side mirrors the tree from one object, so a single department change sends its
+     * whole unit again.
+     *
+     * The file speaks the application's language only (2026-12-10) - nothing of this system's own names leaves it:
+     *   - a unit:       unit_id          = units.application_id (the row id until the super admin sets another)
+     *                   application_name = units.application_name (the unit's letter until the super admin sets another)
+     *   - a department: department_id    = departments.application_id (the row id until the super admin sets another)
+     *                   application_name = departments.application_name, null until the super admin gives it one
+     * unit_id and department_id are the very numbers the users file carries as each person's unit_id / department_id,
+     * and what the application keeps as web_id. A department without an application name still goes out (its
+     * is_deleted and its unit matter to the other side) and is counted in a warning.
      *
      * Every unit and every department carries is_deleted (2026-12-09), so the other side's import can see what is
      * gone instead of guessing from a missing object:
@@ -157,12 +171,6 @@ class OrgExportService
      *   - a department: true when departments.is_deleted = 1 OR it is switched off (is_active = 0, the org screen's
      *     archive). A switched-off department stays in its unit's object, flagged; switched on again, it goes out as
      *     false. It is marked as sent like any other, so it never drags its unit into every later round.
-     * code_num falls back to the row id until somebody sets it (Unit::codeNum(), Department::codeNum()).
-     *
-     * A unit goes out as its code pair (code_num + code_name, the letter). A DEPARTMENT goes out as its code_num and
-     * its NAME - the Hebrew name the organization screen shows; its code_name stays inside the system and is not in
-     * the file. departments.name is a required column, so the name is practically always a filled string: only a row
-     * blanked by hand in the database goes out as null, and that one is counted in a warning.
      *
      * @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting
      */
@@ -187,22 +195,22 @@ class OrgExportService
             foreach ($unit->departments as $department) {
                 $waiting['departments'][$department->id] = $department->getRawOriginal('updated_at');
 
-                $name = trim((string) $department->name);
+                $applicationName = $department->applicationName();
 
-                if ($name === '') {
+                if ($applicationName === null) {
                     $withoutName++;
                 }
 
                 $departments[] = [
-                    'code_num' => $department->codeNum(),
-                    'name' => $name === '' ? null : $name,
+                    'department_id' => $department->applicationId(),
+                    'application_name' => $applicationName,
                     'is_deleted' => (bool) $department->is_deleted || !$department->is_active,
                 ];
             }
 
             $rows[] = [
-                'code_num' => $unit->codeNum(),
-                'code_name' => $unit->name,
+                'unit_id' => $unit->applicationId(),
+                'application_name' => $unit->applicationName(),
                 'is_deleted' => (bool) $unit->is_deleted,
                 'departments' => $departments,
             ];
@@ -210,7 +218,7 @@ class OrgExportService
         }
 
         if ($withoutName > 0) {
-            Log::warning("OrgExportService: {$withoutName} department(s) go out with name null - give them a name on the organization screen.");
+            Log::warning("OrgExportService: {$withoutName} department(s) go out with application_name null - give them an application name on the organization screen.");
         }
 
         return $rows;

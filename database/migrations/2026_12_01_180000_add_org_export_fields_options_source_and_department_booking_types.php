@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\Schema;
  * department_has_booking_types pivot, and the unit pivot's unique pair. The same definitions are also folded into the
  * create migrations (a fresh install / run:all builds them there), so EVERY step here is guarded - on a database that
  * already has a piece, that piece is skipped and the migration simply records itself.
+ *
+ * 2026-12-10: code_num and code_name were renamed application_id and application_name (2026_12_10_120000 does it on
+ * a live database, and the create migration builds the new names). A database that already has the new name of a
+ * column therefore has that piece, and is not given the old one beside it.
  */
 return new class extends Migration
 {
@@ -22,7 +26,7 @@ return new class extends Migration
             });
         }
 
-        if (!Schema::hasColumn('units', 'code_num')) {
+        if (!Schema::hasColumn('units', 'code_num') && !Schema::hasColumn('units', 'application_id')) {
             Schema::table('units', function (Blueprint $table) {
                 $table->unsignedBigInteger('code_num')->nullable()->unique()->after('name_en');
             });
@@ -34,13 +38,13 @@ return new class extends Migration
             });
         }
 
-        if (!Schema::hasColumn('departments', 'code_name')) {
+        if (!Schema::hasColumn('departments', 'code_name') && !Schema::hasColumn('departments', 'application_name')) {
             Schema::table('departments', function (Blueprint $table) {
                 $table->string('code_name', 10)->nullable()->after('name_en');
             });
         }
 
-        if (!Schema::hasColumn('departments', 'code_num')) {
+        if (!Schema::hasColumn('departments', 'code_num') && !Schema::hasColumn('departments', 'application_id')) {
             Schema::table('departments', function (Blueprint $table) {
                 $table->unsignedBigInteger('code_num')->nullable()->unique()->after('code_name');
             });
