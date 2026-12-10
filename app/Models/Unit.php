@@ -29,14 +29,16 @@ class Unit extends Model
 
     protected $casts = [
         'is_exported' => 'boolean',
+        'is_deleted' => 'boolean',
     ];
 
     protected static function booted(): void
     {
-        // A field the org file carries changed: the unit goes out again in the next org file. markExported() writes
-        // with toBase(), which fires no event, so marking a unit as sent does not reset it here.
+        // A field the org file carries changed: the unit goes out again in the next org file - a deleted unit too, one
+        // last time, with is_deleted true. markExported() writes with toBase(), which fires no event, so marking a unit
+        // as sent does not reset it here.
         static::updating(function (Unit $unit): void {
-            if ($unit->isDirty(['name', 'code_num']) && !$unit->isDirty('is_exported')) {
+            if ($unit->isDirty(['name', 'code_num', 'is_deleted']) && !$unit->isDirty('is_exported')) {
                 $unit->is_exported = false;
             }
         });

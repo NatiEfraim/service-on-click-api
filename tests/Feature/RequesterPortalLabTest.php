@@ -113,8 +113,9 @@ class RequesterPortalLabTest extends ManagementTestCase
     }
 
     /**
-     * A text that satisfies the field's own rules (the server now enforces them): digits for a regex that wants digits, a dotted
-     * address for an IP, a mobile number for a phone pattern, otherwise a Hebrew label cut to the field's maximum length.
+     * A text that satisfies the field's own rules (the server now enforces them): a desk computer name for the installation
+     * forms' name-or-IP pattern, digits for a regex that wants digits, a dotted address for an IP, a mobile number for a phone
+     * pattern, otherwise a Hebrew label cut to the field's maximum length.
      * @param ?array<string, string> $validations
      */
     private function textValueFor(string $name, ?array $validations): string
@@ -132,6 +133,7 @@ class RequesterPortalLabTest extends ManagementTestCase
 
         if ($regex !== null) {
             $sample = match (true) {
+                str_contains($regex, 'AI0099') => 'AI0099-1234',
                 str_contains($regex, '\d{9}') => '300000199',
                 str_contains($regex, '\d{5,9}') => '1234567',
                 str_contains($regex, '{1,3}') => '10.0.0.1',

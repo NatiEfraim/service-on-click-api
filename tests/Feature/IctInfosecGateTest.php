@@ -190,7 +190,7 @@ class IctInfosecGateTest extends ManagementTestCase
 
         foreach ([
             'network' => $this->optionId(self::SOFTWARE_INSTALL, 'network', 'ARMY'),
-            'computer_name' => 'PC-12345',
+            'computer_name' => 'AI0058-12345',
             'software_name' => $this->optionId(self::SOFTWARE_INSTALL, 'software_name', '7-Zip'),
         ] as $name => $value) {
             $install[(string) $this->field(self::SOFTWARE_INSTALL, $name)->id] = $value;

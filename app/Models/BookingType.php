@@ -16,12 +16,17 @@ class BookingType extends Model
         'url',
         'position',
         'has_group',
+        'requires_attachment',
     ];
 
 
     protected $hidden = [
         'created_at',
         'updated_at',
+    ];
+
+    protected $casts = [
+        'requires_attachment' => 'boolean',
     ];
 
     public function booking()

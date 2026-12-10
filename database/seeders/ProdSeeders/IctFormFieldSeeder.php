@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Log;
  * Form fields for the תקשוב installation, fault and user-management types (ids 20-25), as the product's sheet (מחשוב.xlsx)
  * describes them: hints, a help link on the infosec declaration, person-lookup autofill on פתיחת משתמש (locked fields and an
  * editable phone), and the printer IP that depends on "מדפסת מחוברת". Uses updateOrCreate so the seeder is safe to re-run.
+ * 2026-12-07: the two installation forms (20, 21) take a computer name OR an IP address, checked by one pattern, and end
+ * with an optional הערות; התקנת תוכנה takes several programs at once (a multi-select, App\Support\MultiChoice).
  * Options are in IctOptionFieldSeeder; the software and printer-model lists are a temporary five each until the product
  * owner sends the real ones.
  */
@@ -24,6 +26,13 @@ class IctFormFieldSeeder extends Seeder
     private const NETWORK_LABEL = 'רשת';
 
     private const PHONE_REGEX = PhoneNumber::RULE;
+
+    /**
+     * The desk's computer names - AI0099, AI0099a, AI0058, AI5095 or AI5000, a hyphen, then 4 to 7 English letters or digits -
+     * or an IPv4 address. Case-insensitive, as Windows names are. The browser builds its own RegExp from this very rule, so
+     * it must stay valid in both PHP and JavaScript.
+     */
+    private const COMPUTER_NAME_OR_IP_REGEX = 'regex:/^(?:(?:AI0099a?|AI0058|AI5095|AI5000)-[A-Za-z0-9]{4,7}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))$/i';
 
     public function run(): void
     {
@@ -37,6 +46,8 @@ class IctFormFieldSeeder extends Seeder
             $this->seedUserOpenFields();
             $this->seedUserMoveFields();
             $this->seedNetworkFoldersFields();
+            // Created last, so a fresh database gives every older field the same id the live databases hold.
+            $this->seedInstallationNotesFields();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -58,9 +69,13 @@ class IctFormFieldSeeder extends Seeder
         }
 
         $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 10);
-        $this->computerName($id, 20);
-        // a temporary list of five (IctOptionFieldSeeder) until the product owner sends the real one
-        $this->create($id, 'software_name', 'שם התוכנה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור תוכנה'], position: 30);
+        $this->computerNameOrIp($id, 20);
+        // Several programs in one request (2026-12-07); a temporary list of five (IctOptionFieldSeeder) until the
+        // product owner sends the real one.
+        $this->create($id, 'software_name', 'שם התוכנה', FieldTypeEnum::MULTI_SELECT, true, [
+            'required' => 'יש לבחור לפחות תוכנה אחת',
+        ], position: 30, hint: 'ניתן לבחור יותר מתוכנה אחת');
+        // + הערות at position 40 (seedInstallationNotesFields)
     }
 
     private function seedPrinterInstallFields(): void
@@ -71,7 +86,7 @@ class IctFormFieldSeeder extends Seeder
         }
 
         $this->create($id, 'network', self::NETWORK_LABEL, FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רשת'], position: 10);
-        $this->computerName($id, 20);
+        $this->computerNameOrIp($id, 20);
         // a temporary list of five (IctOptionFieldSeeder) until the product owner sends the real one
         $this->create($id, 'printer_model', 'דגם המדפסת', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור דגם מדפסת'], position: 30);
         $this->create($id, 'install_type', 'סוג ההתקנה', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג התקנה'], position: 40);
@@ -80,6 +95,7 @@ class IctFormFieldSeeder extends Seeder
             'required' => 'יש להזין כתובת IP למדפסת מחוברת',
             'regex:/^(\d{1,3}\.){3}\d{1,3}$/' => 'יש להזין כתובת IP תקינה, לדוגמה 10.0.0.1',
         ], position: 50, dependsOn: ['field' => 'install_type', 'values' => ['מדפסת מחוברת']]);
+        // + הערות at position 60 (seedInstallationNotesFields)
     }
 
     // ---------------------------------------------------------------------------
@@ -225,6 +241,18 @@ class IctFormFieldSeeder extends Seeder
         ], position: 40);
     }
 
+    /** 2026-12-07: both installation forms end with an optional הערות. */
+    private function seedInstallationNotesFields(): void
+    {
+        if ($id = BookingTypeEnum::SOFTWARE_INSTALL_BOOKING->getBookingTypeId()) {
+            $this->notes($id, 40);
+        }
+
+        if ($id = BookingTypeEnum::PRINTER_INSTALL_BOOKING->getBookingTypeId()) {
+            $this->notes($id, 60);
+        }
+    }
+
     // ---------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------
@@ -232,6 +260,26 @@ class IctFormFieldSeeder extends Seeder
     private function computerName(int $bookingTypeId, int $position): void
     {
         $this->text($bookingTypeId, 'computer_name', 'שם מחשב', 'יש להזין שם מחשב', position: $position);
+    }
+
+    /** The installation forms take the computer's name or its IP address, in the same field (and field name) as before. */
+    private function computerNameOrIp(int $bookingTypeId, int $position): void
+    {
+        $this->create($bookingTypeId, 'computer_name', 'שם המחשב או כתובת IP', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש להזין שם מחשב או כתובת IP',
+            'string' => 'פורמט אינו תקין',
+            self::COMPUTER_NAME_OR_IP_REGEX => 'שם המחשב חייב להתחיל ב-AI0099, AI0099a, AI0058, AI5095 או AI5000, ואחריו מקף ו-4 עד 7 אותיות באנגלית או ספרות - או כתובת IP תקינה',
+            'max:15' => 'ניתן להזין עד 15 תווים',
+        ], position: $position, hint: 'למשל AI0099-1234, או כתובת IP כמו 10.0.0.1');
+    }
+
+    /** An optional free-text note to the desk - the same field the clearance form (14) ends with. */
+    private function notes(int $bookingTypeId, int $position): void
+    {
+        $this->create($bookingTypeId, 'notes', 'הערות', FieldTypeEnum::TEXT_AREA, false, [
+            'string' => 'פורמט אינו תקין',
+            'max:2000' => 'ניתן להזין עד 2000 תווים',
+        ], position: $position);
     }
 
     /** A required free-text field with the usual messages: letters, digits and punctuation up to $max characters. */

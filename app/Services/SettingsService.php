@@ -35,6 +35,7 @@ class SettingsService
     private function canManageOptions(FormField $field): bool
     {
         return !$field->isMobileOwned()
+            && !BookingTypeEnum::isMobileSyncedId((int) $field->booking_type_id)
             && !$field->isHandlerField()
             && $field->options_source === null
             && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
@@ -61,6 +62,9 @@ class SettingsService
             ->selectRaw('form_field_id, COUNT(DISTINCT booking_id) AS bookings')
             ->groupBy('form_field_id')
             ->pluck('bookings', 'form_field_id');
+
+        // A camp form belongs to the mobile app: nothing of it is edited from the web.
+        $campType = BookingTypeEnum::isMobileSyncedId($bookingTypeId);
 
         return [
             'system_references' => SystemReference::query()
@@ -99,12 +103,15 @@ class SettingsService
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
                 'is_custom' => $field->isCustom(),
-                'can_rename' => !$field->isMobileOwned(),
+                'can_rename' => !$campType && !$field->isMobileOwned(),
                 // The same line as renaming: a field the mobile app owns keeps the shape both sides agreed on.
-                'can_edit_required' => !$field->isMobileOwned(),
+                'can_edit_required' => !$campType && !$field->isMobileOwned(),
                 'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
             'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),
+            'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
+            'attachments_required' => AttachmentGuidance::isRequiredFor($bookingTypeId),
+            'can_edit_attachments_required' => BookingSuperAdminManagementService::mayEditAttachmentsRequired($scope->user, $bookingTypeId),
             // The blank form the requester downloads, fills by hand and scans back. A type with no note asks for none.
             'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
             'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),

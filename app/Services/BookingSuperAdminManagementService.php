@@ -1451,7 +1451,9 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::NOT_FOUND;
         }
 
-        return $field->isMobileOwned() || $field->isHandlerField() || $field->options_source !== null
+        // A camp form belongs to the mobile app: none of its options are edited from the web.
+        return $field->isMobileOwned() || BookingTypeEnum::isMobileSyncedId((int) $field->booking_type_id)
+            || $field->isHandlerField() || $field->options_source !== null
             || !in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true)
             ? HttpStatusCodeEnum::FORBIDDEN
             : null;
@@ -1461,8 +1463,7 @@ class BookingSuperAdminManagementService
      * The two things about a field the commander of a form decides: what the person filling it in reads, and
      * whether they have to fill it. Either may be sent on its own; sending both changes both in one go.
      *
-     * The label travels to the mobile app for a type it shares. "Required" does not: it is the rule the web form
-     * is held to (StoreBookingRequest), and the app keeps its own.
+     * A camp form belongs to the mobile app and is not edited from the web, not even by the super admin.
      */
     public function updateFieldLabel(int $formFieldId, string $displayName, ?bool $isRequired = null): array|HttpStatusCodeEnum
     {
@@ -1473,7 +1474,7 @@ class BookingSuperAdminManagementService
                 return HttpStatusCodeEnum::NOT_FOUND;
             }
 
-            if ($field->isMobileOwned()) {
+            if ($field->isMobileOwned() || BookingTypeEnum::isMobileSyncedId((int) $field->booking_type_id)) {
                 return HttpStatusCodeEnum::FORBIDDEN;
             }
 
@@ -1624,6 +1625,72 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::OK;
         } catch (\Exception $e) {
             Log::error('Form template upload failed: ' . $e->getMessage());
+            $this->storageService->logToS3();
+            return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
+        }
+    }
+
+    /** The super admin, or whoever holds the commander's or the ביטחון מידע officer's permission on the type. */
+    public static function administersForm(?User $user, int $bookingTypeId): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        if ($user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return true;
+        }
+
+        $names = $user->validPermissionNames();
+
+        return in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
+            || array_intersect(array_map(fn (string $prefix): string => $prefix . $bookingTypeId, PermissionEnum::commanderPrefixes()), $names) !== [];
+    }
+
+    /** Exactly when PUT update-attachments would accept the change: never on a camp type or one that takes no attachments. */
+    public static function mayEditAttachmentsRequired(?User $user, int $bookingTypeId): bool
+    {
+        return BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)
+            && !BookingTypeEnum::isMobileSyncedId($bookingTypeId)
+            && self::administersForm($user, $bookingTypeId);
+    }
+
+    /** Whether the requester of this type must attach a file. A web-form rule only: the mobile app is not told. */
+    public function updateAttachmentsRequired(int $bookingTypeId, bool $isRequired): HttpStatusCodeEnum
+    {
+        try {
+            $bookingType = BookingType::query()->find($bookingTypeId);
+
+            if ($bookingType === null) {
+                return HttpStatusCodeEnum::NOT_FOUND;
+            }
+
+            if (BookingTypeEnum::isMobileSyncedId($bookingTypeId)) {
+                return HttpStatusCodeEnum::FORBIDDEN;
+            }
+
+            if (!BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)) {
+                return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
+            }
+
+            $before = (bool) $bookingType->requires_attachment;
+
+            if ($before !== $isRequired) {
+                $bookingType->update(['requires_attachment' => $isRequired]);
+
+                app(AuditService::class)->record([
+                    'action' => 'config.attachments.required',
+                    'entity_type' => 'booking_type',
+                    'entity_id' => (string) $bookingTypeId,
+                    'booking_type_id' => $bookingTypeId,
+                    'before' => ['requires_attachment' => $before],
+                    'after' => ['requires_attachment' => $isRequired],
+                ], Auth::user());
+            }
+
+            return HttpStatusCodeEnum::OK;
+        } catch (\Exception $e) {
+            Log::error('Attachments-required update failed: ' . $e->getMessage());
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }

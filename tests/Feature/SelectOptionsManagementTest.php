@@ -10,8 +10,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * The choice-list editor on the admin door (2026-12-01): an admin - or the ICT desk commander - manages the select
- * options of a booking type they administer, in their own unit; the super admin keeps the super-admin door. What is
+ * The choice-list editor on the admin door (2026-12-01): the commander of a web-only form manages the select options
+ * of a booking type they administer, in their own unit (a camp form belongs to the mobile app and is locked, 2026-12-08);
+ * the super admin keeps the super-admin door. What is
  * added here appears on the requester form; what is removed disappears from it (archive: the row stays for old
  * bookings). Handler fields (the רמ"ד תו"ב choices - a shared mobile contract) and org-driven fields are edited by
  * NOBODY on this screen.
@@ -36,44 +37,49 @@ class SelectOptionsManagementTest extends ManagementTestCase
             ->firstOrFail();
     }
 
-    public function test_an_admin_manages_the_choices_of_a_type_they_administer(): void
+    public function test_a_commander_manages_the_choices_of_their_own_form_and_the_requester_form_follows(): void
     {
-        // The in-unit food select: field 7 (option 3) per the production structure.
-        $select = FormField::query()->where('booking_type_id', BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId())
+        $this->createPerson('1000043', RoleEnum::ADMIN_ICT);
+        $typeId = BookingTypeEnum::SOFTWARE_INSTALL_BOOKING->getBookingTypeId();
+        $select = $this->fieldOf(BookingTypeEnum::SOFTWARE_INSTALL_BOOKING, 'software_name');
+
+        $offered = fn (): array => array_column(
+            collect($this->as(self::SUPER_ADMIN)->getJson("/api/requester/form/{$typeId}")->assertOk()->json('data'))
+                ->firstWhere('id', $select->id)['options'] ?? [],
+            'name'
+        );
+
+        // The commander adds a choice...
+        $this->as('1000043')->putJson(self::ADMIN_BASE . "/update-option/{$select->id}", [
+            'form_field_id' => $select->id,
+            'option_name' => 'אפשרות חדשה של מפקד',
+        ])->assertOk();
+
+        $added = OptionField::query()->where('form_field_id', $select->id)->where('name', 'אפשרות חדשה של מפקד')->firstOrFail();
+        $this->assertTrue((bool) $added->is_active);
+
+        // ...and the requester form offers it at once.
+        $this->assertContains('אפשרות חדשה של מפקד', $offered());
+
+        // Removing it takes it off the form: an option no booking used may be deleted outright, a used one is archived.
+        $this->as('1000043')->deleteJson(self::ADMIN_BASE . "/remove-option/{$select->id}", ['option_id' => $added->id])->assertOk();
+        $this->assertNotContains('אפשרות חדשה של מפקד', $offered());
+
+        $row = OptionField::query()->find($added->id);
+        $this->assertTrue($row === null || !$row->is_active, 'the removed option no longer serves the form');
+
+        // The camp admin's own select belongs to the mobile app: nothing is added to it from the web.
+        $food = FormField::query()->where('booking_type_id', BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId())
             ->where('field_type_id', \App\Enums\FieldTypeEnum::SELECT->value)
             ->whereNull('form_field_id')
             ->firstOrFail();
 
-        // The listing opens for the admin on the ADMIN door and carries the select.
-        $fields = $this->as(self::ADMIN)->getJson(self::ADMIN_BASE . '/index-selects/1/in-unit-food-booking')
-            ->assertOk()->json('data.details');
-        $this->assertNotNull(collect($fields)->firstWhere('id', $select->id));
-
-        // The admin adds a choice...
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/update-option/{$select->id}", [
-            'form_field_id' => $select->id,
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/update-option/{$food->id}", [
+            'form_field_id' => $food->id,
             'option_name' => 'אפשרות חדשה של מנהל',
-        ])->assertOk();
+        ])->assertForbidden();
 
-        $added = OptionField::query()->where('form_field_id', $select->id)->where('name', 'אפשרות חדשה של מנהל')->first();
-        $this->assertNotNull($added);
-        $this->assertTrue((bool) $added->is_active);
-
-        // ...and the requester form offers it at once.
-        $formField = collect($this->as(self::PLAIN_USER)->getJson('/api/requester/form/' . BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId())->json('data'))
-            ->firstWhere('id', $select->id);
-        $this->assertContains('אפשרות חדשה של מנהל', array_column($formField['options'], 'name'));
-
-        // Removing it takes it off the form - but keeps the row (archive, never delete).
-        $this->as(self::ADMIN)->deleteJson(self::ADMIN_BASE . "/remove-option/{$select->id}", ['option_id' => $added->id])->assertOk();
-
-        $formField = collect($this->as(self::PLAIN_USER)->getJson('/api/requester/form/' . BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId())->json('data'))
-            ->firstWhere('id', $select->id);
-        $this->assertNotContains('אפשרות חדשה של מנהל', array_column($formField['options'] ?? [], 'name'));
-
-        // Off the form either way: an option no booking ever used may be deleted outright; a used one is archived.
-        $row = OptionField::query()->find($added->id);
-        $this->assertTrue($row === null || !$row->is_active, 'the removed option no longer serves the form');
+        $this->assertFalse(OptionField::query()->where('form_field_id', $food->id)->where('name', 'אפשרות חדשה של מנהל')->exists());
     }
 
     public function test_an_admin_is_refused_on_a_type_they_do_not_administer(): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DigitalHatchFetchedFile;
 use App\Support\HatchArchive;
 use Illuminate\Support\Facades\Artisan;
 
@@ -91,6 +92,29 @@ class HatchArchiveTest extends HatchTestCase
 
         $this->assertSame([self::PDF . '.pdf'], $this->archived(HatchArchive::IMPORT, HatchArchive::FILES));
         $this->assertSame('%PDF-1.4 a', $this->contentsOf(HatchArchive::IMPORT, HatchArchive::FILES, self::PDF . '.pdf'));
+    }
+
+    public function test_the_attachments_command_takes_only_srvonclickfiles_files_from_the_ftp_and_never_a_zip(): void
+    {
+        // The FTP folder is shared with other systems: only our attachments come in - and no zip, not even one with our prefix.
+        $this->ftp()->put(self::ATTACHMENTS . self::PDF . '.pdf', '%PDF-1.4 a');
+
+        $leftAlone = ['OtherSystem_123.zip', 'files.zip', 'SrvOnClick_b2r_files_2026-12-08.zip', 'SrvOnClickFiles_6adf010810404_all.zip', 'Other_abc.pdf'];
+
+        foreach ($leftAlone as $fileName) {
+            $this->ftp()->put(self::ATTACHMENTS . $fileName, 'PK');
+        }
+
+        $this->assertSame(0, Artisan::call('importFile:ftp', ['--sync' => true]));
+
+        $this->assertSame([self::PDF . '.pdf'], $this->archived(HatchArchive::IMPORT, HatchArchive::FILES), 'only our attachment is kept');
+        $this->assertSame(['import-files/' . self::PDF . '.pdf'], $this->bucket()->files('import-files'), 'no zip reached the inbox');
+        $this->assertSame([], $this->bucket()->files('loaded-files'), 'and none was opened');
+        $this->assertSame([self::PDF . '.pdf'], DigitalHatchFetchedFile::pluck('file_name')->all(), 'nothing else is noted as taken');
+
+        foreach ($leftAlone as $fileName) {
+            $this->assertTrue($this->ftp()->exists(self::ATTACHMENTS . $fileName), "{$fileName} is still on the FTP");
+        }
     }
 
     //----------------------------- It never costs a crossing ----------------//

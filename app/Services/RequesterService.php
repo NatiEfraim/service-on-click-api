@@ -26,6 +26,7 @@ use App\Models\OptionField;
 use App\Models\Image;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
+use App\Support\MultiChoice;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -462,6 +463,19 @@ class RequesterService
             }
 
             if (!$this->dependsOnHolds($field, $fields, $values)) {
+                continue;
+            }
+
+            if (MultiChoice::appliesTo($field)) {
+                foreach (MultiChoice::optionIds($value) as $optionId) {
+                    BookingValue::create([
+                        'booking_id' => $booking->id,
+                        'form_field_id' => $field->id,
+                        'option_field_id' => $optionId,
+                        'value' => null,
+                    ]);
+                }
+
                 continue;
             }
 

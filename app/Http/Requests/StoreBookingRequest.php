@@ -9,7 +9,9 @@ use App\Http\Resources\RequesterFormResource;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Services\RequesterService;
+use App\Support\AttachmentGuidance;
 use App\Support\FieldValueValidator;
+use App\Support\MultiChoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 
@@ -32,14 +34,18 @@ class StoreBookingRequest extends FormRequest
 
     public function rules(): array
     {
+        $bookingTypeId = (int) $this->route('bookingTypeId');
+
         return [
             'values'   => ['nullable', 'array'],
             'values.*' => ['nullable'],
             'option_values'   => ['nullable', 'array'],
             'option_values.*' => ['nullable', 'string', 'max:255'],
-            'files'    => BookingTypeEnum::allowsRequesterAttachments((int) $this->route('bookingTypeId'))
-                ? ['nullable', 'array', 'max:10']
-                : ['prohibited'],
+            'files'    => match (true) {
+                !BookingTypeEnum::allowsRequesterAttachments($bookingTypeId) => ['prohibited'],
+                AttachmentGuidance::isRequiredFor($bookingTypeId) => ['required', 'array', 'min:1', 'max:10'],
+                default => ['nullable', 'array', 'max:10'],
+            },
             'files.*'  => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf'],
             'comment'  => ['nullable', 'string', 'max:' . Workflow::COMMENT_MAX_LENGTH, 'regex:' . Workflow::COMMENT_REGEX],
         ];
@@ -48,6 +54,8 @@ class StoreBookingRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'files.required' => 'יש לצרף לפחות קובץ אחד',
+            'files.min'    => 'יש לצרף לפחות קובץ אחד',
             'files.max'    => 'ניתן לצרף עד 10 קבצים',
             'files.prohibited' => 'לקריאות תקשוב לא ניתן לצרף קבצים',
             'files.*.max'  => 'גודל קובץ מרבי הוא 10MB',
@@ -92,6 +100,14 @@ class StoreBookingRequest extends FormRequest
                     if ($wanted === [] ? $parentValue === '' : !in_array($parentLabel, $wanted, true)) {
                         continue;
                     }
+                }
+
+                if (MultiChoice::appliesTo($field)) {
+                    if ($error = $this->multiChoiceError($field, MultiChoice::picked($value))) {
+                        $v->errors()->add("values.{$fieldId}", $error);
+                    }
+
+                    continue;
                 }
 
                 if ($field->is_required && $isEmpty) {
@@ -149,6 +165,38 @@ class StoreBookingRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /** A web-only multi-select: at least one option when required, and each one a live, final option of this very field. */
+    private function multiChoiceError(FormField $field, array $picked): ?string
+    {
+        if ($picked === []) {
+            return $field->is_required ? FieldValueValidator::requiredMessage($field) : null;
+        }
+
+        $invalid = "ערך לא תקין עבור שדה \"{$field->field_display_name}\"";
+
+        foreach ($picked as $item) {
+            if (!MultiChoice::isOptionId($item)) {
+                return $invalid;
+            }
+        }
+
+        $ids = MultiChoice::optionIds($picked);
+
+        $live = OptionField::query()
+            ->where('form_field_id', $field->id)
+            ->where('is_active', true)
+            ->whereIn('id', $ids)
+            ->count();
+
+        if ($live !== count($ids)) {
+            return $invalid;
+        }
+
+        return OptionField::query()->whereIn('option_field_id', $ids)->where('is_active', true)->exists()
+            ? 'יש לבחור תת-אפשרות'
+            : null;
     }
 
     private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string

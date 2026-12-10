@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\User;
 use App\Support\AccessScope;
+use Spatie\Permission\Models\Permission;
 
 class DomainActivityService
 {
@@ -58,6 +59,13 @@ class DomainActivityService
         $result = [];
 
         foreach (self::ROLES as $role) {
+            // A type without the role has no such permission (the תקשוב and ביטחון מידע types have no approver, the
+            // barber no vice approver), and Spatie throws on a permission that does not exist.
+            if (!Permission::query()->where('name', "{$role}_{$typeId}")->exists()) {
+                $result[$role] = ['last_view' => null, 'last_action' => null];
+                continue;
+            }
+
             $actorIds = User::permission("{$role}_{$typeId}")
                 ->where('unit_id', $scope->user->unit_id)
                 ->get()

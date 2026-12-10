@@ -380,4 +380,37 @@ class DomainCommandersTest extends ManagementTestCase
             ), "ענף of type {$bookingTypeId} restricts its characters");
         }
     }
+
+    //----------------------------- The one-type dashboard ------------------------------------//
+
+    /**
+     * 2026-12-07: the dashboard's "last activity" card looked up the holders of approver_X and vice_approver_X, which
+     * do not exist on a type without those roles - every תקשוב and ביטחון מידע type, and the barber - so the page was a
+     * 500 for the commander of each of them.
+     */
+    public function test_every_commander_opens_the_one_type_dashboard_of_each_of_their_types(): void
+    {
+        foreach ([
+            self::ICT_COMMANDER => [20, 21, 22, 23, 24, 25, 26],
+            self::INFOSEC_COMMANDER => [14, 15, 16],
+            self::ADMIN => [5],
+        ] as $commander => $typeIds) {
+            foreach ($typeIds as $bookingTypeId) {
+                $activity = $this->as((string) $commander)->getJson(self::BASE . '/domain-dashboard?types=' . $bookingTypeId)
+                    ->assertOk()
+                    ->json('data.last_activity');
+
+                $this->assertSame(['approver', 'vice_approver'], array_keys($activity), "{$commander} on type {$bookingTypeId}");
+            }
+        }
+
+        // A role the type lacks shows no activity; the one it has still reports - here the desk taking a request.
+        $booking = $this->request(self::SOFTWARE_INSTALL, Status::RECEIVED);
+        $this->move(self::VICE_APPROVER, $booking, Status::IN_SERVICE_DESK)->assertOk();
+
+        $activity = $this->as(self::ICT_COMMANDER)->getJson(self::BASE . '/domain-dashboard?types=' . self::SOFTWARE_INSTALL)->assertOk()->json('data.last_activity');
+
+        $this->assertSame(['last_view' => null, 'last_action' => null], $activity['approver']);
+        $this->assertSame((int) $booking->serial_number, (int) $activity['vice_approver']['last_action']['serial']);
+    }
 }

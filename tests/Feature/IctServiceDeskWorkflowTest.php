@@ -295,7 +295,7 @@ class IctServiceDeskWorkflowTest extends ManagementTestCase
 
         $base = [
             (string) $network->id => $this->optionId($network, 'ARMY'),
-            (string) $computer->id => 'DESK-PC-01',
+            (string) $computer->id => 'AI5095-DESK01',
             (string) $model->id => (int) OptionField::query()->where('form_field_id', $model->id)->value('id'),
         ];
 

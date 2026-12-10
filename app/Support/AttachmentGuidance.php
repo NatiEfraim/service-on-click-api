@@ -30,6 +30,13 @@ final class AttachmentGuidance
         };
     }
 
+    /** Whether the requester must attach at least one file; never true for a type that takes no attachments. */
+    public static function isRequiredFor(int $bookingTypeId): bool
+    {
+        return BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)
+            && (bool) (BookingTypeEnum::getBookingTypeRecord($bookingTypeId)?->requires_attachment ?? false);
+    }
+
     /** Where the blank form of the type is kept in the bucket. */
     public static function templateKey(int $bookingTypeId): string
     {
