@@ -69,14 +69,16 @@ class ManagementAdminTest extends ManagementTestCase
 
     public function test_departments_are_added_renamed_and_switched_off_only_when_empty(): void
     {
-        // Creation is open again (2026-12-01, the product's word): an added department is internal, the mobile app
-        // still knows only the shared six. The new future-export fields ride along.
+        // Creation is open again (2026-12-01, the product's word). The English name and the name the application
+        // shows ride along; the application id defaults to the new row's id.
         $id = $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'code_name' => 'LOG'])
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'application_name' => 'LOG'])
             ->assertCreated()
             ->assertJsonPath('data.name_en', 'Logistics')
-            ->assertJsonPath('data.code_name', 'LOG')
+            ->assertJsonPath('data.application_name', 'LOG')
             ->json('data.id');
+
+        $this->assertSame($id, (int) Department::find($id)->application_id);
 
         // The same name twice in one unit is refused.
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])->assertUnprocessable();

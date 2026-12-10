@@ -2,18 +2,20 @@
 
 namespace App\Models;
 
+use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Model;
 
 class Unit extends Model
 {
-    use MarksExportedRows;
+    use HasApplicationId, MarksExportedRows;
 
     protected $fillable = [
         'name',
         'internal_name',
         'name_en',
-        'code_num',
+        'application_id',
+        'application_name',
         'is_exported',
         'is_deleted',
         'created_at',
@@ -34,11 +36,18 @@ class Unit extends Model
 
     protected static function booted(): void
     {
+        // A new unit is known to the application by its letter until the super admin gives it another name there.
+        static::creating(function (Unit $unit): void {
+            if (trim((string) $unit->application_name) === '') {
+                $unit->application_name = mb_substr((string) $unit->name, 0, 40);
+            }
+        });
+
         // A field the org file carries changed: the unit goes out again in the next org file - a deleted unit too, one
-        // last time, with is_deleted true. markExported() writes with toBase(), which fires no event, so marking a unit
-        // as sent does not reset it here.
+        // last time, with is_deleted true. The letter counts because it answers while application_name is empty.
+        // markExported() writes with toBase(), which fires no event, so marking a unit as sent does not reset it here.
         static::updating(function (Unit $unit): void {
-            if ($unit->isDirty(['name', 'code_num', 'is_deleted']) && !$unit->isDirty('is_exported')) {
+            if ($unit->isDirty(['name', 'application_id', 'application_name', 'is_deleted']) && !$unit->isDirty('is_exported')) {
                 $unit->is_exported = false;
             }
         });
@@ -50,9 +59,12 @@ class Unit extends Model
         return $this->internal_name ?: $this->name;
     }
 
-    public function codeNum(): int
+    /** The name the application shows for the unit: what the super admin gave it, else the unit's letter. */
+    public function applicationName(): string
     {
-        return (int) ($this->code_num ?? $this->id);
+        $name = trim((string) $this->application_name);
+
+        return $name !== '' ? $name : (string) $this->name;
     }
 
     public function departments()
