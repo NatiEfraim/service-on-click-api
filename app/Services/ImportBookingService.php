@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\DepartmentRules;
 use App\Domain\Sync\StatusConflictResolver;
 use App\Enums\BookingTypeEnum;
 use App\Enums\DepartmentEnum;
@@ -580,6 +581,8 @@ class ImportBookingService
             }
         }
 
+        $this->fillOwnerDepartment($booking, $row['department_id']);
+
         $valuesWritten = $this->saveValues($booking, $row['values'], $isNew, $row['updated_at']);
 
         if (!$isNew && $valuesWritten > 0) {
@@ -597,6 +600,62 @@ class ImportBookingService
         $outcome = $isNew ? 'created' : (($statusChanged || $valuesWritten > 0 || $commentsAdded > 0 || $attachmentsAdded > 0) ? 'updated' : 'unchanged');
 
         return ['outcome' => $outcome, 'comments_added' => $commentsAdded, 'attachments_added' => $attachmentsAdded];
+    }
+
+    /**
+     * The mobile app moves a requester who has no department into the department of the רמ"ד תו"ב they chose, and sends
+     * that department with the booking (department_id of a full record). The same is done here: a department this side
+     * already has is never changed, and the next users file carries the new one back to the mobile app - whose users
+     * import takes a person's department from that file, null included.
+     */
+    private function fillOwnerDepartment(Booking $booking, ?int $departmentId): void
+    {
+        // A change record carries no department: only a full record of the booking can fill.
+        if ($departmentId === null) {
+            return;
+        }
+
+        $owner = User::query()->whereKey($booking->user_id)->whereNull('department_id')->lockForUpdate()->first();
+
+        if ($owner === null) {
+            return;
+        }
+
+        // A רמ"ד תו"ב's department decides which bookings they treat: it is given on the users screens only.
+        if (DepartmentRules::heldRolesRequiringDepartment($owner) !== []) {
+            return;
+        }
+
+        // What the users screens ask of a department set by hand: one of the person's own unit, and in use.
+        $department = Department::query()
+            ->whereKey($departmentId)
+            ->where('unit_id', $owner->unit_id)
+            ->where('is_active', true)
+            ->where('is_deleted', false)
+            ->first();
+
+        if ($department === null) {
+            Log::warning("ImportBookingService: booking {$booking->serial_number}: department {$departmentId} is not an active department of its owner's unit; the owner stays without a department.");
+
+            return;
+        }
+
+        // save(), not a query update: User::updating flags the person for the next users file.
+        $owner->forceFill(['department_id' => $department->id])->save();
+
+        app(AuditService::class)->record([
+            'actor_type' => 'system',
+            'actor_id' => 'sync:import',
+            'source' => 'automation',
+            'action' => 'user.department.change',
+            'entity_type' => 'user',
+            'entity_id' => $owner->actorId(),
+            'booking_serial' => $booking->serial_number,
+            'unit_id' => $owner->unit_id,
+            'before' => ['department_id' => null],
+            'after' => ['department_id' => (int) $department->id],
+            'reason' => 'נקבע לפי בחירת רמ"ד תו"ב בהזמנה שהגיעה מהאפליקציה',
+        ]);
     }
 
     private function updateStatus(Booking $booking, int $statusId, Carbon $updatedAt): bool
