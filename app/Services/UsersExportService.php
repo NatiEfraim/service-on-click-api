@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\DepartmentRules;
 use App\Domain\Sync\ExportFileNames;
 use App\Enums\BookingTypeEnum;
 use App\Enums\DepartmentEnum;
@@ -138,6 +139,12 @@ class UsersExportService
      * types of the mobile app - the app cleans the person's roles and permissions and gives them again from this row.
      * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged; they stay
      * waiting and go out on the first run after the field is filled. department_id may be null.
+     *
+     * The keys of a row never change. Since 2026-12-10 the VALUE of unit_id is the application id of the person's unit
+     * (units.application_id) and the value of department_id is the application id of their department
+     * (departments.application_id) - the numbers the org file carries as unit_id / department_id and the application
+     * keeps as web_id. Both default to the row's own id, so until the super admin sets another number the file holds
+     * exactly what it always held.
      */
     public function payload(array &$waiting = []): array
     {
@@ -149,7 +156,7 @@ class UsersExportService
             ->where('is_deleted', false)
             ->where('is_exported_role', false)
             ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin)))
-            ->with(['permissions:id,name', 'roles:id,name'])
+            ->with(['permissions:id,name', 'roles:id,name', 'unit', 'department'])
             ->get();
 
         $rows = [];
@@ -210,7 +217,10 @@ class UsersExportService
                 $missing[] = 'phone';
             }
 
-            if ($user->unit_id === null) {
+            // What the application knows the person's unit by. Null without a unit (or with one that is not there).
+            $unitId = $user->unit?->applicationId();
+
+            if ($unitId === null) {
                 $missing[] = 'unit_id';
             }
 
@@ -229,7 +239,9 @@ class UsersExportService
                 continue;
             }
 
-            $departmentId = $user->department_id === null ? null : DepartmentEnum::tryFrom((int) $user->department_id)?->value;
+            // Only the shared departments (DepartmentEnum) travel with a person, as before - and they travel as what
+            // the application knows them by. Anybody else's department goes out as null.
+            $departmentId = DepartmentRules::isSharedWithMobile($user->department) ? $user->department->applicationId() : null;
 
             if ($departmentId === null && $user->department_id !== null) {
                 $unknownDepartments[(int) $user->department_id] = ($unknownDepartments[(int) $user->department_id] ?? 0) + 1;
@@ -238,7 +250,7 @@ class UsersExportService
             $rows[] = [
                 'personal_id' => $personalId,
                 'phone' => $phone,
-                'unit_id' => (int) $user->unit_id,
+                'unit_id' => $unitId,
                 'booking_type_roles' => $bookingTypeRoles,
                 'department_id' => $departmentId,
                 'created_at' => (string) $createdAt,

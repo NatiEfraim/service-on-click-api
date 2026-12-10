@@ -6,6 +6,7 @@ use App\Enums\DepartmentEnum;
 use App\Enums\RoleEnum;
 use App\Models\Department;
 use App\Models\User;
+use App\Services\OrgExportService;
 use App\Services\UsersExportService;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
@@ -206,6 +207,52 @@ class DepartmentRolesTest extends ManagementTestCase
         $officer->forceFill(['department_id' => $this->webDepartment()->id])->save();
 
         $this->assertNull($this->userFileRow()['department_id'], 'only the shared departments travel');
+    }
+
+    public function test_the_users_file_names_the_unit_and_the_department_by_their_application_ids_under_the_same_keys(): void
+    {
+        $keys = ['personal_id', 'phone', 'unit_id', 'booking_type_roles', 'department_id', 'created_at', 'updated_at'];
+        $officer = $this->foodOfficer(DepartmentEnum::LID);
+
+        // Nobody set an application id: the file holds the row ids, exactly what it always held.
+        $row = $this->userFileRow();
+
+        $this->assertSame($keys, array_keys($row));
+        $this->assertSame(1, $row['unit_id']);
+        $this->assertSame(DepartmentEnum::LID->value, $row['department_id']);
+
+        // The super admin gives the unit and the department other application ids on the organization screen...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/1', ['code' => 'H', 'name' => 'חט"ל', 'application_id' => 100])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50])->assertOk();
+
+        // ...and the SAME keys carry the new numbers. Nothing of the person's own row moved.
+        $row = $this->userFileRow();
+
+        $this->assertSame($keys, array_keys($row), 'the keys of a row never change');
+        $this->assertSame(100, $row['unit_id']);
+        $this->assertSame(50, $row['department_id']);
+        $this->assertSame([1, DepartmentEnum::LID->value], [(int) $officer->fresh()->unit_id, (int) $officer->fresh()->department_id]);
+
+        // They are the very numbers the org file sends the unit and the department under: what the two systems share.
+        $unit = collect(app(OrgExportService::class)->payload())->firstWhere('unit_id', 100);
+
+        $this->assertNotNull($unit, 'the org file names the unit by the number the users file carries');
+        $this->assertContains(50, array_column($unit['departments'], 'department_id'));
+    }
+
+    public function test_a_person_already_sent_goes_out_again_when_the_application_id_of_their_unit_or_department_changes(): void
+    {
+        $officer = $this->foodOfficer(DepartmentEnum::LID);
+
+        $waiting = [];
+        app(UsersExportService::class)->payload($waiting);
+        User::markRolesExported($waiting);
+        $this->assertNull($this->userFileRow(), 'nobody is waiting');
+
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50])->assertOk();
+
+        $this->assertFalse((bool) $officer->fresh()->is_exported_role);
+        $this->assertSame(50, $this->userFileRow()['department_id']);
     }
 
     //----------------------------- The shared six are a contract --------------------------//

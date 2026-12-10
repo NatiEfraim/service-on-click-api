@@ -145,6 +145,17 @@ class User extends Authenticatable
         $this->forceFill(['is_exported_role' => false])->touch();
     }
 
+    /**
+     * markRolesChanged() for everybody of one unit or one department at once: the users file carries the unit's and
+     * the department's application id, so when one of those changes, each of its people has a new value to send.
+     * updated_at moves with the flag - it is the version markRolesExported() compares, so a run that is reading these
+     * people right now leaves them waiting.
+     */
+    public static function markRolesChangedFor(string $column, int $id): int
+    {
+        return static::query()->where($column, $id)->toBase()->update(['is_exported_role' => false, 'updated_at' => now()]);
+    }
+
     public static function markRolesExported(array $versions): int
     {
         $idsByVersion = [];
