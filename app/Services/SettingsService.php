@@ -7,6 +7,7 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Exceptions\DomainError;
@@ -14,6 +15,7 @@ use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
+use App\Models\Department;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SystemReference;
@@ -41,12 +43,21 @@ class SettingsService
             && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
     }
 
-    public function view(AccessScope $scope, int $unitId, int $bookingTypeId): array
+    /**
+     * One booking type of one unit: its form, references and the people who run it. With a department of that unit
+     * (2026-12-13, the service-areas screen per department), `managers` and `open_count` are that department's - see
+     * managers() and Booking::scopeOfDepartments() - and everything else stays the unit's.
+     */
+    public function view(AccessScope $scope, int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
         if (!$scope->canManageSettings($unitId, $bookingTypeId)) {
             $this->audit->denied('config.view', 'settings', "{$unitId}:{$bookingTypeId}", 'no_permission', $scope->user, ['unit_id' => $unitId, 'booking_type_id' => $bookingTypeId]);
 
             throw new DomainError('אין לך הרשאה לצפות בהגדרות תחום זה', 403);
+        }
+
+        if ($departmentId !== null && !Department::query()->whereKey($departmentId)->where('unit_id', $unitId)->exists()) {
+            throw new DomainError('המחלקה אינה שייכת ליחידה שנבחרה', 422);
         }
 
         $fields = FormField::query()
@@ -136,11 +147,13 @@ class SettingsService
                 ->where('unit_id', $unitId)
                 ->where('booking_type_id', $bookingTypeId)
                 ->first(['id', 'statement', 'is_active', 'show_time']),
-            'managers' => $this->managers($unitId, $bookingTypeId),
+            'department_id' => $departmentId,
+            'managers' => $this->managers($unitId, $bookingTypeId, $departmentId),
             'open_count' => Booking::query()
                 ->where('unit_id', $unitId)
                 ->where('booking_type_id', $bookingTypeId)
                 ->whereNotIn('status_id', StatusBookingEnum::terminalIds())
+                ->when($departmentId !== null, fn ($query) => $query->ofDepartments([$departmentId]))
                 ->count(),
             'can_edit_global' => $scope->can('config.global'),
             'has_blocking_dates' => BookingTypeEnum::hasRestrictionDates($bookingTypeId),
@@ -182,7 +195,13 @@ class SettingsService
         ];
     }
 
-    private function managers(int $unitId, int $bookingTypeId): array
+    /**
+     * The people of the unit who hold a role on the booking type. With a department, a role held for ONE department
+     * only - the control officers (RoleEnum::controlOfficerRoles(), the רמ"ד תו"ב) - counts only for a person of that
+     * department; every other role serves the whole unit and is shown for each of its departments. A person left with
+     * no role there is not listed.
+     */
+    private function managers(int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
         $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];
 
@@ -191,6 +210,10 @@ class SettingsService
         }
 
         $names = array_map(fn (PermissionEnum $permission): string => $permission->value . $bookingTypeId, $prefixes);
+
+        $departmentOnly = $departmentId === null
+            ? []
+            : array_map(fn (RoleEnum $role): string => $role->toPermissionEnum()->value . $bookingTypeId, RoleEnum::controlOfficerRoles());
 
         return User::query()
             ->where('unit_id', $unitId)
@@ -206,10 +229,13 @@ class SettingsService
                 'roles' => $user->permissions
                     ->pluck('name')
                     ->filter(fn (string $name): bool => in_array($name, $names, true))
+                    ->reject(fn (string $name): bool => in_array($name, $departmentOnly, true) && (int) $user->department_id !== $departmentId)
                     ->map(fn (string $name): string => rtrim(substr($name, 0, -strlen((string) $bookingTypeId)), '_'))
                     ->values()
                     ->all(),
             ])
+            ->filter(fn (array $manager): bool => $manager['roles'] !== [])
+            ->values()
             ->all();
     }
 }

@@ -11,14 +11,15 @@ enum UnitEnum: int
     case M  = 3;
     case R = 4;
 
-    /** The unit's DB id, looked up by name. */
+    /**
+     * The unit's DB id. The four units are pinned to these ids (UnitSeeder: H = 1, N = 2, M = 3, R = 4), so the case is
+     * found by its id - not by its letter, which the super admin may change on the organization screen (2026-12-13).
+     * Null while the row does not exist yet.
+     */
     public function getUnitId(): ?int
     {
-        return match ($this) {
-            self::H => Unit::where('name', 'H')->value('id') ?? null,
-            self::N => Unit::where('name', 'N')->value('id') ?? null,
-            self::M => Unit::where('name', 'M')->value('id') ?? null,
-            self::R => Unit::where('name', 'R')->value('id') ?? null,
-        };
+        $id = Unit::query()->whereKey($this->value)->value('id');
+
+        return $id === null ? null : (int) $id;
     }
 }

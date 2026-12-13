@@ -16,9 +16,11 @@ class UnitSeeder extends Seeder
 
     public function run(): void
     {
-        // Ids are pinned to UnitEnum (H = 1, N = 2, M = 3, R = 4); other seeders rely on them.
+        // Ids are pinned to UnitEnum (H = 1, N = 2, M = 3, R = 4); other seeders rely on them. The letter is given only
+        // when the unit is created: the super admin may change it on the organization screen (2026-12-13), and UnitEnum
+        // finds the four units by these ids, not by their letters - so a later run never puts the old letter back.
         foreach (['H', 'N', 'M', 'R'] as $index => $name) {
-            $unit = Unit::unguarded(fn () => Unit::updateOrCreate(
+            $unit = Unit::unguarded(fn () => Unit::firstOrCreate(
                 ['id' => $index + 1],
                 ['name' => $name]
             ));

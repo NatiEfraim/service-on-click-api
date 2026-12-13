@@ -10,10 +10,13 @@ use App\Enums\RoleEnum;
 use App\Models\BookingType;
 use App\Models\BookingTypeHasStatus;
 use App\Models\Department;
+use App\Models\DepartmentHasBookingType;
 use App\Models\Status;
 use App\Models\Unit;
+use App\Models\UnitHasBookingType;
 use App\Support\AccessScope;
 use App\Support\ViewAs;
+use Illuminate\Database\Eloquent\Builder;
 
 class CatalogService
 {
@@ -78,23 +81,53 @@ class CatalogService
             $departmentsQuery->where('unit_id', $scope->user->unit_id);
         }
 
+        $units = $unitsQuery->get();
+        $departments = $departmentsQuery->get(['id', 'unit_id', 'name']);
+
+        // The booking types the super admin linked to each unit and department on the organization screen
+        // (2026-12-13) - what the service-areas screen shows a card for when a unit or a department is picked.
+        $unitTypes = $this->linkedTypeIds(UnitHasBookingType::query()->whereIn('unit_id', $units->modelKeys()), 'unit_id');
+        $departmentTypes = $this->linkedTypeIds(DepartmentHasBookingType::query()->whereIn('department_id', $departments->modelKeys()), 'department_id');
+
         return [
             'statuses' => Status::query()->orderBy('position')->get(['id', 'name', 'display_name', 'position'])->all(),
             'stages' => array_map(fn (BookingStageEnum $stage): array => ['id' => $stage->value, 'label' => $stage->label()], BookingStageEnum::cases()),
             'booking_types' => BookingType::query()->orderBy('id')->get(['id', 'name', 'display_name', 'icon', 'position'])->all(),
             'booking_type_statuses' => BookingTypeHasStatus::query()->orderBy('status_id')->get(['booking_type_id', 'status_id'])
                 ->groupBy('booking_type_id')->map(fn ($rows) => $rows->pluck('status_id')->map(fn ($id): int => (int) $id)->values()->all())->all(),
-            'units' => $unitsQuery->get()->map(fn (Unit $unit): array => ['id' => $unit->id, 'code' => $unit->name, 'name' => $unit->displayName()])->all(),
-            'departments' => $departmentsQuery->get(['id', 'unit_id', 'name'])
+            'units' => $units->map(fn (Unit $unit): array => [
+                'id' => $unit->id,
+                'code' => $unit->name,
+                'name' => $unit->displayName(),
+                'booking_type_ids' => $unitTypes[(int) $unit->id] ?? [],
+            ])->all(),
+            'departments' => $departments
                 ->map(fn (Department $department): array => [
                     'id' => (int) $department->id,
                     'unit_id' => (int) $department->unit_id,
                     'name' => $department->name,
                     'is_shared' => DepartmentRules::isSharedWithMobile($department),
+                    // A department offers what its own unit offers and the super admin left on it.
+                    'booking_type_ids' => array_values(array_intersect(
+                        $departmentTypes[(int) $department->id] ?? [],
+                        $unitTypes[(int) $department->unit_id] ?? [],
+                    )),
                 ])->all(),
             'sections' => FormSectionEnum::rows(),
             'routes' => $this->routes($scope),
         ];
+    }
+
+    /** @return array<int, array<int, int>> owner id => its linked booking type ids, in id order */
+    private function linkedTypeIds(Builder $query, string $ownerColumn): array
+    {
+        $links = [];
+
+        foreach ($query->orderBy('booking_type_id')->get([$ownerColumn, 'booking_type_id']) as $link) {
+            $links[(int) $link->{$ownerColumn}][] = (int) $link->booking_type_id;
+        }
+
+        return $links;
     }
 
     private function routes(AccessScope $scope): array

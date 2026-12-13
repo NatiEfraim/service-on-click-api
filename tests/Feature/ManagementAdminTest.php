@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UnitEnum;
 use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\FormField;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\AuditService;
+use Database\Seeders\ProdSeeders\UnitSeeder;
 
 /** Units and departments, the people in them, which fields may be corrected, the audit log, and what an admin may grant. */
 class ManagementAdminTest extends ManagementTestCase
@@ -40,15 +42,37 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'org.unit.create']);
     }
 
-    public function test_a_unit_keeps_its_letter_and_only_its_name_changes(): void
+    public function test_the_super_admin_changes_a_units_letter_and_the_unit_is_still_found_by_its_id(): void
     {
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר'])
             ->assertOk()->assertJsonPath('data.name', 'נשר');
 
-        $this->assertSame('N', Unit::find(2)->name, 'the letter is what the mobile app and UnitEnum know');
+        // The letter is the super admin's to change too (2026-12-13): the application knows a unit by its application
+        // id, and UnitEnum finds the four units by their pinned ids.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'z', 'name' => 'נשר'])
+            ->assertOk()->assertJsonPath('data.code', 'Z')->assertJsonPath('data.name', 'נשר');
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'Z', 'name' => 'נשר'])->assertUnprocessable();
-        $this->assertSame('N', Unit::find(2)->name);
+        $this->assertSame('Z', Unit::find(2)->name);
+        $this->assertSame(2, UnitEnum::N->getUnitId());
+        $this->assertDatabaseHas('audit_log', ['action' => 'org.unit.update', 'entity_id' => 2]);
+
+        // A letter another unit answers to - a deleted unit's included - is refused, and so is one that is not 1-3 English letters.
+        Unit::query()->create(['name' => 'Q', 'is_deleted' => true]);
+
+        foreach (['H', 'Q', 'Z1', ''] as $taken) {
+            $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => $taken, 'name' => 'נשר'])->assertUnprocessable();
+        }
+
+        $this->assertSame('Z', Unit::find(2)->name);
+
+        // The base unit too: it keeps its id, stays the base that cannot be deleted, and the deploy seeder leaves the new letter.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/1', ['code' => 'B', 'name' => 'חט"ל'])->assertOk();
+        $this->assertSame(1, UnitEnum::H->getUnitId());
+
+        $this->seed(UnitSeeder::class);
+
+        $this->assertSame(['B', 'Z', 'M', 'R'], Unit::query()->whereKey([1, 2, 3, 4])->orderBy('id')->pluck('name')->all(), 'the seeder never puts an old letter back');
+        $this->as(self::SUPER_ADMIN)->deleteJson(self::SUPER . '/org/units/1')->assertUnprocessable();
     }
 
     public function test_a_unit_letter_and_name_are_checked(): void
