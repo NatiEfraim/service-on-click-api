@@ -12,6 +12,7 @@ use App\Http\Resources\UserResource;
 use App\Models\BookingTypeHasRole;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
+use App\Support\PeopleSearch;
 use App\Traits\GrantsIctRequesterPermissions;
 use Spatie\Permission\Models\Permission;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -58,20 +59,16 @@ class UserService
             }
 
             if (!is_null($identifier)) {
-                $identifier = str_replace(' ', '', $identifier);
+                $squashed = implode('', PeopleSearch::words($identifier));
 
-                if (ctype_digit($identifier)) {
-                    if (strlen($identifier) < self::MIN_LEN || strlen($identifier) > self::MAX_LEN) {
-                        return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
-                    }
-
-                    $query->where(function ($q) use ($identifier) {
-                        $q->where('personal_number', 'like', $identifier . '%')
-                            ->orWhere('personal_id', 'like', $identifier . '%');
-                    });
-                } else {
-                    $query->whereRaw("REPLACE(full_name, ' ', '') LIKE ?", [$identifier . '%']);
+                // A number longer than any personal number or ID number is a mistake, not a search.
+                if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
+                    return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
+
+                // Any part of the name or of the numbers, best matches first (2026-12-13) - one rule with get-approvers
+                // and get-admins, and the web console's "בעלי תפקידים" tab.
+                PeopleSearch::apply($query, $identifier);
             }
 
             return UserResource::collection($query->paginate(PaginationEnum::PER_PAGE->value));
