@@ -94,6 +94,22 @@ class Booking extends Model
         return (int) $this->department_id === (int) $user->department_id;
     }
 
+    /**
+     * The bookings that belong to these departments (2026-12-13, the service-areas screen and the bookings list): a
+     * booking that names a department - "בחירת רמ"ד תו"ב" on types 8 and 10, the department of the officer chosen -
+     * belongs to that one; any other booking belongs to the department of its person (bookings.user_id).
+     *
+     * @param array<int, int> $departmentIds
+     */
+    public function scopeOfDepartments(Builder $query, array $departmentIds): Builder
+    {
+        return $query->where(fn (Builder $where) => $where
+            ->whereIn('department_id', $departmentIds)
+            ->orWhere(fn (Builder $own) => $own
+                ->whereNull('department_id')
+                ->whereHas('user', fn (Builder $user) => $user->whereIn('department_id', $departmentIds))));
+    }
+
     public function scopeOpenOrMovedSince(Builder $query, \DateTimeInterface $since): Builder
     {
         return $query->where(fn (Builder $where) => $where

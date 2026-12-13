@@ -3,16 +3,22 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
+use App\Models\BookingType;
 use App\Models\Department;
+use App\Models\DepartmentHasBookingType;
 use App\Models\Unit;
+use App\Models\UnitHasBookingType;
 use App\Traits\GuardsDigitalHatchRuns;
 use App\Traits\HatchExportable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it. Built the
+ * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it, and on
+ * each unit and each department the application's booking types linked to it (2026-12-13). Built the
  * same way as the users and the system references files - a FLAG-DRIVEN DELTA (units.is_exported /
  * departments.is_exported), one file per day that later rounds add to, and the same two ways out:
  *
@@ -172,6 +178,19 @@ class OrgExportService
      *     archive). A switched-off department stays in its unit's object, flagged; switched on again, it goes out as
      *     false. It is marked as sent like any other, so it never drags its unit into every later round.
      *
+     * Every unit and every department carries booking_types (2026-12-13): which of the application's booking types
+     * (BookingTypeEnum::mobileSyncedIds(), the nine מפקדת מחנה types - ביטחון מידע and תקשוב never leave the web) the
+     * super admin linked to it on the organization screen. The list is WHOLE every time - each of the nine, in id order,
+     * as {booking_type_id, booking_type_name, is_deleted} - and is_deleted is true for a type that is not linked. So the
+     * other side needs no memory of earlier files: whatever arrives last is the full truth.
+     *   - booking_type_id   = booking_types.id, shared with the application; booking_type_name = booking_types.name
+     *     (e.g. "car_booking"), the same on both sides - a cross-check, never a name of this system's own.
+     *   - a unit:       linked when unit_has_booking_types holds the pair.
+     *   - a department: linked when department_has_booking_types holds the pair AND its unit has the type, so the file
+     *     never gives a department a type its own unit does not have.
+     * A link added or taken away makes the unit (or the department) wait again - OrgService and UnitHasBookingTypeSeeder
+     * call markWaiting() - so the change travels like any other.
+     *
      * @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting
      */
     public function payload(array &$waiting = []): array
@@ -186,11 +205,24 @@ class OrgExportService
             ->orderBy('id')
             ->get();
 
+        if ($units->isEmpty()) {
+            return [];
+        }
+
+        $bookingTypes = $this->fileBookingTypes();
+        $unitLinks = $this->links(UnitHasBookingType::query()->whereIn('unit_id', $units->modelKeys()), 'unit_id', array_keys($bookingTypes));
+        $departmentLinks = $this->links(
+            DepartmentHasBookingType::query()->whereIn('department_id', $units->flatMap(fn (Unit $unit) => $unit->departments->modelKeys())->all()),
+            'department_id',
+            array_keys($bookingTypes),
+        );
+
         $rows = [];
         $withoutName = 0;
 
         foreach ($units as $unit) {
             $departments = [];
+            $unitTypeIds = $unitLinks[$unit->id] ?? [];
 
             foreach ($unit->departments as $department) {
                 $waiting['departments'][$department->id] = $department->getRawOriginal('updated_at');
@@ -205,6 +237,7 @@ class OrgExportService
                     'department_id' => $department->applicationId(),
                     'application_name' => $applicationName,
                     'is_deleted' => (bool) $department->is_deleted || !$department->is_active,
+                    'booking_types' => $this->bookingTypeRows($bookingTypes, array_intersect($departmentLinks[$department->id] ?? [], $unitTypeIds)),
                 ];
             }
 
@@ -212,6 +245,7 @@ class OrgExportService
                 'unit_id' => $unit->applicationId(),
                 'application_name' => $unit->applicationName(),
                 'is_deleted' => (bool) $unit->is_deleted,
+                'booking_types' => $this->bookingTypeRows($bookingTypes, $unitTypeIds),
                 'departments' => $departments,
             ];
             $waiting['units'][$unit->id] = $unit->getRawOriginal('updated_at');
@@ -219,6 +253,56 @@ class OrgExportService
 
         if ($withoutName > 0) {
             Log::warning("OrgExportService: {$withoutName} department(s) go out with application_name null - give them an application name on the organization screen.");
+        }
+
+        return $rows;
+    }
+
+    /** @return array<int, string> the booking types the application has, booking_types.id => booking_types.name, in id order */
+    private function fileBookingTypes(): array
+    {
+        return BookingType::query()
+            ->whereIn('id', BookingTypeEnum::mobileSyncedIds())
+            ->orderBy('id')
+            ->pluck('name', 'id')
+            ->mapWithKeys(fn ($name, $id): array => [(int) $id => (string) $name])
+            ->all();
+    }
+
+    /**
+     * The linked booking types of each row of a link table, only those the file carries.
+     *
+     * @param array<int, int> $bookingTypeIds
+     * @return array<int, array<int, int>> owner id => booking type ids
+     */
+    private function links(Builder $query, string $ownerColumn, array $bookingTypeIds): array
+    {
+        $links = [];
+
+        foreach ($query->whereIn('booking_type_id', $bookingTypeIds)->get([$ownerColumn, 'booking_type_id']) as $link) {
+            $links[(int) $link->{$ownerColumn}][] = (int) $link->booking_type_id;
+        }
+
+        return $links;
+    }
+
+    /**
+     * The whole list, one row per booking type the application has: is_deleted is true for a type not linked.
+     *
+     * @param array<int, string> $bookingTypes
+     * @param array<int, int>    $linkedIds
+     * @return array<int, array{booking_type_id: int, booking_type_name: string, is_deleted: bool}>
+     */
+    private function bookingTypeRows(array $bookingTypes, array $linkedIds): array
+    {
+        $rows = [];
+
+        foreach ($bookingTypes as $id => $name) {
+            $rows[] = [
+                'booking_type_id' => $id,
+                'booking_type_name' => $name,
+                'is_deleted' => !in_array($id, $linkedIds, true),
+            ];
         }
 
         return $rows;

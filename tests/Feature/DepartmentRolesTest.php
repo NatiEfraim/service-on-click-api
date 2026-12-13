@@ -303,7 +303,8 @@ class DepartmentRolesTest extends ManagementTestCase
 
         $departments = collect($this->as(self::ADMIN)->getJson(self::MANAGEMENT . '/catalog')->assertOk()->json('data.departments'));
 
-        $this->assertSame(['id', 'unit_id', 'name', 'is_shared'], array_keys($departments->first()));
+        // booking_type_ids (2026-12-13): what the service-areas screen shows a card for when the department is picked.
+        $this->assertSame(['id', 'unit_id', 'name', 'is_shared', 'booking_type_ids'], array_keys($departments->first()));
         $this->assertTrue($departments->firstWhere('id', DepartmentEnum::ECONOMY_AND_HQ->value)['is_shared']);
         $this->assertFalse($departments->firstWhere('id', $webDepartment->id)['is_shared']);
         $this->assertSame([1], $departments->pluck('unit_id')->unique()->all(), 'an admin knows their own unit');

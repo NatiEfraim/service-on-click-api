@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\DomainError;
 use App\Http\Requests\RestrictionImpactRequest;
 use App\Http\Requests\SetSlaTargetRequest;
 use App\Services\SettingsService;
 use App\Services\SlaTargetService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class ManagementSettingsController extends Controller
@@ -17,9 +19,21 @@ class ManagementSettingsController extends Controller
     ) {
     }
 
-    public function settings(int $unitId, int $bookingTypeId): JsonResponse
+    /** ?department_id= (optional, 2026-12-13): the people and the open bookings of that department of the unit only. */
+    public function settings(Request $request, int $unitId, int $bookingTypeId): JsonResponse
     {
-        return response()->json(['data' => $this->settingsService->view($this->accessScope(), $unitId, $bookingTypeId)], Response::HTTP_OK);
+        $raw = $request->query('department_id');
+        $departmentId = null;
+
+        if ($raw !== null && $raw !== '') {
+            $departmentId = is_string($raw) ? filter_var($raw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+
+            if ($departmentId === false) {
+                throw new DomainError('המחלקה שנבחרה אינה תקינה', 422);
+            }
+        }
+
+        return response()->json(['data' => $this->settingsService->view($this->accessScope(), $unitId, $bookingTypeId, $departmentId)], Response::HTTP_OK);
     }
 
     public function restrictionImpact(int $id, RestrictionImpactRequest $request): JsonResponse
