@@ -40,6 +40,7 @@ use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Illuminate\Support\Str;
+use App\Support\PeopleSearch;
 
 
 class BookingSuperAdminManagementService
@@ -148,16 +149,15 @@ class BookingSuperAdminManagementService
                 ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id');
 
             if (!is_null($identifier)) {
-                $identifier = str_replace(' ', '', $identifier);
+                $squashed = implode('', PeopleSearch::words($identifier));
 
-                if (ctype_digit($identifier)) {
-                    if (strlen($identifier) < self::MIN_LEN || strlen($identifier) > self::MAX_LEN) {
-                        return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
-                    }
-                    $query->where('personal_number', 'like', $identifier . '%');
-                } else {
-                    $query->whereRaw("REPLACE(full_name, ' ', '') LIKE ?", [$identifier . '%']);
+                // A number longer than any personal number or ID number is a mistake, not a search.
+                if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
+                    return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
+
+                // Any part of the name or of the numbers, best matches first (2026-12-13) - the rule of /users and get-approvers.
+                PeopleSearch::apply($query, $identifier);
             }
 
             $admins = $query->paginate(PaginationEnum::PER_PAGE->value);
