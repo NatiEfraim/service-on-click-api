@@ -8,6 +8,7 @@ use App\Models\ApplicationLog;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
+use App\Models\BookingType;
 use App\Models\BookingValue;
 use App\Models\SystemReference;
 use App\Models\User;
@@ -97,7 +98,9 @@ class ManagementInsightTest extends ManagementTestCase
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);
-        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'חט"ל'], $super['units'][0]);
+        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'חט"ל'], array_diff_key($super['units'][0], ['booking_type_ids' => true]));
+        // 2026-12-13: the unit's booking types - the service-areas screen shows a card for each; חט"ל has them all.
+        $this->assertSame(BookingType::query()->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all(), $super['units'][0]['booking_type_ids']);
         $this->assertNotEmpty($super['booking_type_statuses'][1]);
 
         // What no screen reads is not sent: the role, group and action type lists, a route's assignment rules and the two type columns.

@@ -2,12 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BookingTypeEnum;
+use App\Models\BookingType;
 use App\Models\Department;
+use App\Models\DepartmentHasBookingType;
 use App\Models\DigitalHatchSentFile;
 use App\Models\Unit;
+use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Services\OrgExportService;
 use App\Services\StorageService;
+use Database\Seeders\ProdSeeders\UnitHasBookingTypeSeeder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -93,6 +98,18 @@ class ExportOrgJsonTest extends HatchTestCase
         return (int) Department::where('name', $name)->value('id');
     }
 
+    /** A unit or a department object of the file without its booking_types (2026-12-13) - for the tests about the rest of it. */
+    private function bare(array $row): array
+    {
+        unset($row['booking_types']);
+
+        if (isset($row['departments'])) {
+            $row['departments'] = array_map(fn (array $department): array => $this->bare($department), $row['departments']);
+        }
+
+        return $row;
+    }
+
     private function unitSent(string $letter): bool
     {
         return (bool) Unit::where('name', $letter)->value('is_exported');
@@ -161,16 +178,16 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $unit = $this->fileUnit('MK');
 
-        $this->assertSame(['unit_id', 'application_name', 'is_deleted', 'departments'], array_keys($unit));
+        $this->assertSame(['unit_id', 'application_name', 'is_deleted', 'booking_types', 'departments'], array_keys($unit));
         $this->assertSame(777, $unit['unit_id']);
         $this->assertFalse($unit['is_deleted']);
         $this->assertSame(3, count($unit['departments']));
 
         foreach ($unit['departments'] as $department) {
-            $this->assertSame(['department_id', 'application_name', 'is_deleted'], array_keys($department));
+            $this->assertSame(['department_id', 'application_name', 'is_deleted', 'booking_types'], array_keys($department));
         }
 
-        $this->assertContains(['department_id' => 778, 'application_name' => 'TM', 'is_deleted' => false], $unit['departments']);
+        $this->assertContains(['department_id' => 778, 'application_name' => 'TM', 'is_deleted' => false], $this->bare($unit)['departments']);
 
         // What stays inside the system: the unit's letter and display name, the department's name and English name.
         $raw = $this->bucket()->get($this->bucketPath());
@@ -180,7 +197,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertStringNotContainsString('"M"', $raw);
 
         // A department nobody named for the application keeps the row id as its id, and has no name there yet.
-        $this->assertContains(['department_id' => $this->departmentId('אחזקה והפעלה'), 'application_name' => null, 'is_deleted' => false], $unit['departments']);
+        $this->assertContains(['department_id' => $this->departmentId('אחזקה והפעלה'), 'application_name' => null, 'is_deleted' => false], $this->bare($unit)['departments']);
 
         // A unit nobody touched keeps the row id as its id and its letter as its name.
         $this->assertSame((int) Unit::where('name', 'H')->value('id'), $this->fileUnit('H')['unit_id']);
@@ -248,7 +265,7 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $this->assertContains(
             ['department_id' => $this->departmentId('נס"א ומיגון'), 'application_name' => 'Unit 7', 'is_deleted' => false],
-            $this->fileUnit('H')['departments'],
+            $this->bare($this->fileUnit('H'))['departments'],
         );
 
         // And so is the application id.
@@ -336,7 +353,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(1, $second['built']['units']);
         $this->assertSame(1, $second['marked']);
         $this->assertSame(self::UNITS, $second['built']['in_file'], 'the deleted unit replaced its own object; nothing left the file');
-        $this->assertSame(['unit_id' => $id, 'application_name' => 'R', 'is_deleted' => true, 'departments' => []], $this->fileUnit('R'));
+        $this->assertSame(['unit_id' => $id, 'application_name' => 'R', 'is_deleted' => true, 'departments' => []], $this->bare($this->fileUnit('R')));
 
         // Out once, flagged: it does not go out again.
         $this->assertSame('nothing_waiting', app(OrgExportService::class)->exportToBucket()['built']['reason']);
@@ -367,8 +384,8 @@ class ExportOrgJsonTest extends HatchTestCase
         $second = app(OrgExportService::class)->exportToBucket();
 
         $this->assertSame(2, $second['built']['units'], 'N itself, and M for its department');
-        $this->assertSame(['unit_id' => 20, 'application_name' => 'North', 'is_deleted' => false, 'departments' => []], $this->fileUnit('North'));
-        $this->assertContains(['department_id' => 30, 'application_name' => 'תיאום', 'is_deleted' => false], $this->fileUnit('M')['departments']);
+        $this->assertSame(['unit_id' => 20, 'application_name' => 'North', 'is_deleted' => false, 'departments' => []], $this->bare($this->fileUnit('North')));
+        $this->assertContains(['department_id' => 30, 'application_name' => 'תיאום', 'is_deleted' => false], $this->bare($this->fileUnit('M'))['departments']);
         $this->assertSame([1, 3, 4, 20], array_column($this->fileUnits(), 'unit_id'));
     }
 
@@ -388,7 +405,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(self::UNITS, $result['built']['in_file']);
 
         foreach ($this->fileUnits() as $unit) {
-            $this->assertSame(['unit_id', 'application_name', 'is_deleted', 'departments'], array_keys($unit));
+            $this->assertSame(['unit_id', 'application_name', 'is_deleted', 'booking_types', 'departments'], array_keys($unit));
         }
 
         $this->assertStringNotContainsString('code_num', $this->bucket()->get($this->bucketPath()));
@@ -484,7 +501,7 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $this->assertSame(self::UNITS + self::DEPARTMENTS, $built['marked']);
         $this->assertSame(777, $this->fileUnit('M')['unit_id']);
-        $this->assertContains(['department_id' => 778, 'application_name' => 'TM', 'is_deleted' => false], $this->fileUnit('M')['departments']);
+        $this->assertContains(['department_id' => 778, 'application_name' => 'TM', 'is_deleted' => false], $this->bare($this->fileUnit('M'))['departments']);
 
         // A database that already has the new columns (a fresh install builds them in the create migration): nothing happens.
         $migration->up();
@@ -521,7 +538,204 @@ class ExportOrgJsonTest extends HatchTestCase
         $second = app(OrgExportService::class)->exportToBucket();
 
         $this->assertSame(1, $second['built']['units']);
-        $this->assertSame([['department_id' => $this->departmentId('מחלקה חדשה'), 'application_name' => 'NEW', 'is_deleted' => false]], $this->fileUnit('R')['departments']);
+        $this->assertSame([['department_id' => $this->departmentId('מחלקה חדשה'), 'application_name' => 'NEW', 'is_deleted' => false]], $this->bare($this->fileUnit('R'))['departments']);
+    }
+
+    //----------------------------- booking_types (2026-12-13) ------------------------//
+
+    /** @return array<int, int> the booking type ids a unit or a department object of the file has linked (is_deleted false) */
+    private function linkedIn(array $owner): array
+    {
+        return array_values(array_column(array_filter($owner['booking_types'], fn (array $row): bool => !$row['is_deleted']), 'booking_type_id'));
+    }
+
+    private function putBookingTypes(string $path, array $ids): \Illuminate\Testing\TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAsPersonalNumber(self::SUPER_ADMIN)->putJson(self::SUPER . $path, ['booking_type_ids' => $ids])->assertOk();
+    }
+
+    public function test_every_unit_and_department_carries_the_applications_nine_booking_types_whole(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        $applicationTypes = BookingType::query()->whereIn('id', BookingTypeEnum::mobileSyncedIds())->orderBy('id')->pluck('name', 'id')->all();
+        $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], array_keys($applicationTypes), 'the nine מפקדת מחנה types the application has');
+
+        $whole = fn (bool $deleted): array => array_map(
+            fn (int $id, string $name): array => ['booking_type_id' => $id, 'booking_type_name' => $name, 'is_deleted' => $deleted],
+            array_keys($applicationTypes),
+            array_values($applicationTypes),
+        );
+
+        // חט"ל and each of its eight departments: the nine, every one linked (the seeded wiring).
+        $this->assertSame($whole(false), $this->fileUnit('H')['booking_types']);
+        $this->assertSame('car_booking', $this->fileUnit('H')['booking_types'][0]['booking_type_name'], 'booking_types.name - the same on both sides');
+
+        foreach ($this->fileUnit('H')['departments'] as $department) {
+            $this->assertSame($whole(false), $department['booking_types'], "department {$department['department_id']}");
+        }
+
+        // Nobody linked a type to M, N or R: the whole list goes out all the same, every row deleted.
+        foreach (['M', 'N', 'R'] as $letter) {
+            $this->assertSame($whole(true), $this->fileUnit($letter)['booking_types'], "unit {$letter}");
+        }
+
+        foreach ($this->fileUnit('M')['departments'] as $department) {
+            $this->assertSame($whole(true), $department['booking_types'], "department {$department['department_id']}");
+        }
+
+        // ביטחון מידע and תקשוב never leave the web, though H has them.
+        $this->assertTrue(UnitHasBookingType::where('unit_id', 1)->where('booking_type_id', 20)->exists());
+
+        $raw = $this->bucket()->get($this->bucketPath());
+
+        foreach (BookingTypeEnum::webOnlyIds() as $id) {
+            $this->assertStringNotContainsString("\"booking_type_id\": {$id},", $raw, "web-only type {$id}");
+        }
+    }
+
+    public function test_a_booking_type_taken_away_from_a_department_goes_out_with_its_unit(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        $department = $this->departmentId('נס"א');
+        $all = UnitHasBookingType::where('unit_id', 1)->orderBy('booking_type_id')->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->all();
+
+        // The organization screen takes the barber (5) away from one department of H.
+        $this->putBookingTypes("/org/departments/{$department}/booking-types", array_values(array_diff($all, [5])));
+
+        $this->assertFalse($this->departmentSent('נס"א'));
+        $this->assertTrue($this->unitSent('H'), 'the unit row itself did not change');
+
+        $second = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(1, $second['built']['units'], 'the department\'s unit, whole');
+
+        $departments = collect($this->fileUnit('H')['departments'])->keyBy('department_id');
+
+        $this->assertSame([1, 2, 3, 4, 8, 10, 11, 13], $this->linkedIn($departments[$department]), 'the barber is sent as deleted');
+        $this->assertContains(['booking_type_id' => 5, 'booking_type_name' => 'barber_booking', 'is_deleted' => true], $departments[$department]['booking_types']);
+        $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], $this->linkedIn($departments[$this->departmentId('לשכת רחט"ל')]), 'its siblings keep it');
+        $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], $this->linkedIn($this->fileUnit('H')), 'and so does the unit');
+
+        // A web-only type taken away as well: nothing the application sees changed, so nothing waits.
+        $this->putBookingTypes("/org/departments/{$department}/booking-types", array_values(array_diff($all, [5, 20])));
+        $this->assertTrue($this->departmentSent('נס"א'));
+
+        // Given back: out again, linked.
+        $this->putBookingTypes("/org/departments/{$department}/booking-types", $all);
+        $this->assertFalse($this->departmentSent('נס"א'));
+
+        app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], $this->linkedIn(collect($this->fileUnit('H')['departments'])->firstWhere('department_id', $department)));
+    }
+
+    public function test_a_booking_type_given_to_a_unit_reaches_its_departments_and_the_file(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        $unitM = (int) Unit::where('name', 'M')->value('id');
+        $coordination = $this->departmentId('תוא"ם');
+
+        // The super admin gives M the shared car (1) and construction (13): each of its three departments gets them too.
+        $this->putBookingTypes("/org/units/{$unitM}/booking-types", [1, 13])->assertJsonPath('data.added_to_departments', 6);
+
+        $this->assertFalse($this->unitSent('M'));
+
+        $second = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(1, $second['built']['units']);
+        $this->assertSame([1, 13], $this->linkedIn($this->fileUnit('M')));
+
+        foreach ($this->fileUnit('M')['departments'] as $department) {
+            $this->assertSame([1, 13], $this->linkedIn($department), "department {$department['department_id']}");
+        }
+
+        // One department of M gives the car back: only that department changes.
+        $this->putBookingTypes("/org/departments/{$coordination}/booking-types", [13]);
+        app(OrgExportService::class)->exportToBucket();
+
+        $departments = collect($this->fileUnit('M')['departments'])->keyBy('department_id');
+        $this->assertSame([13], $this->linkedIn($departments[$coordination]));
+        $this->assertSame([1, 13], $this->linkedIn($departments[$this->departmentId('אחזקה והפעלה')]));
+
+        // A web-only type given to the unit: nothing waits.
+        $this->putBookingTypes("/org/units/{$unitM}/booking-types", [1, 13, 20]);
+        $this->assertTrue($this->unitSent('M'));
+
+        // The unit gives the car back: it leaves the unit and every department of it.
+        $this->putBookingTypes("/org/units/{$unitM}/booking-types", [13, 20]);
+        $this->assertFalse($this->unitSent('M'));
+
+        app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame([13], $this->linkedIn($this->fileUnit('M')));
+
+        foreach ($this->fileUnit('M')['departments'] as $department) {
+            $this->assertSame([13], $this->linkedIn($department), "department {$department['department_id']}");
+        }
+    }
+
+    public function test_a_department_is_never_sent_with_a_type_its_unit_does_not_have(): void
+    {
+        $this->hatchOff();
+
+        // An old row the organization screen would never write: a department of M with the car, while M has no type.
+        DepartmentHasBookingType::query()->create(['department_id' => $this->departmentId('תוא"ם'), 'booking_type_id' => 1]);
+
+        app(OrgExportService::class)->exportToBucket();
+
+        $department = collect($this->fileUnit('M')['departments'])->firstWhere('department_id', $this->departmentId('תוא"ם'));
+
+        $this->assertSame([], $this->linkedIn($department));
+    }
+
+    public function test_a_link_the_deploy_seeder_writes_goes_out_in_the_next_file(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+
+        // A type of the application missing from H - as after a release that brings a new one.
+        UnitHasBookingType::where('unit_id', 1)->where('booking_type_id', 5)->delete();
+        $this->assertTrue($this->unitSent('H'));
+
+        $this->seed(UnitHasBookingTypeSeeder::class);
+
+        $this->assertTrue(UnitHasBookingType::where('unit_id', 1)->where('booking_type_id', 5)->exists());
+        $this->assertFalse($this->unitSent('H'), 'the seeder linked a type of the application: H goes out again');
+
+        // A run with nothing to add makes nobody wait.
+        app(OrgExportService::class)->exportToBucket();
+        $this->seed(UnitHasBookingTypeSeeder::class);
+
+        $this->assertTrue($this->unitSent('H'));
+        $this->assertSame(0, Department::where('is_exported', false)->count());
+    }
+
+    public function test_the_2026_12_13_migration_sends_the_whole_tree_once_more_with_its_booking_types(): void
+    {
+        $this->hatchOff();
+        app(OrgExportService::class)->exportToBucket();
+        $this->assertSame(0, Unit::where('is_exported', false)->count() + Department::where('is_exported', false)->count());
+
+        $versions = Unit::query()->orderBy('id')->pluck('updated_at', 'id')->all();
+
+        (require database_path('migrations/2026_12_13_120000_send_the_org_file_again_with_booking_types.php'))->up();
+
+        $this->assertSame(self::UNITS, Unit::where('is_exported', false)->count(), 'every unit waits again');
+        $this->assertSame(self::DEPARTMENTS, Department::where('is_exported', false)->count(), 'every department waits again');
+        $this->assertEquals($versions, Unit::query()->orderBy('id')->pluck('updated_at', 'id')->all(), 'updated_at stays as it was');
+
+        $again = app(OrgExportService::class)->exportToBucket();
+
+        $this->assertSame(self::UNITS, $again['built']['units']);
+        $this->assertSame(self::UNITS + self::DEPARTMENTS, $again['marked']);
     }
 
     public function test_both_ways_write_the_same_file_and_only_the_ftp_way_touches_the_hatch(): void

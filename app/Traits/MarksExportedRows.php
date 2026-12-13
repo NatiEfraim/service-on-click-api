@@ -42,4 +42,23 @@ trait MarksExportedRows
 
         return $marked;
     }
+
+    /**
+     * Puts rows back in line for the next file after a change their own columns do not show - since 2026-12-13, the
+     * booking types linked to a unit or a department. The Eloquent builder moves updated_at as well, so an export that
+     * read the row before this change can no longer mark it as sent (markExported() compares that version); no model
+     * event fires.
+     *
+     * @param array<int, int|string> $ids
+     */
+    public static function markWaiting(array $ids): int
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($ids === []) {
+            return 0;
+        }
+
+        return static::query()->whereIn('id', $ids)->update(['is_exported' => false]);
+    }
 }
