@@ -423,7 +423,9 @@ class ImportBookingService
                     $rows["{$optionFormField->id}|{$optionId}"] = [
                         'form_field_id' => (int) $optionFormField->id,
                         'option_field_id' => $optionId,
-                        'value' => $this->encodeValue($option['value'] ?? null),
+                        'value' => $this->encodeValue($formField->isMobileOwned()
+                            ? $this->chosenOfficers($option, $optionField)
+                            : ($option['value'] ?? null)),
                     ];
                 }
 
@@ -441,6 +443,19 @@ class ImportBookingService
         }
 
         return [array_values($rows), $skipped];
+    }
+
+    /**
+     * "בחירת רמ"ד תו"ב" (vice_approver_handler_*): the mobile app sends the option of the booking's department, and in
+     * its display_name the רמ"ד תו"ב the requester chose - e.g. option 357 "משקים ומטה" named "לירז עזרא". The option keeps
+     * the department; the names are kept as the option's value, so the booking shows "משקים ומטה: לירז עזרא" as the app
+     * shows "לירז עזרא". A booking made before the app kept the names sends the option's own name: nothing to keep.
+     */
+    private function chosenOfficers(array $option, OptionField $optionField): ?string
+    {
+        $officers = is_string($option['display_name'] ?? null) ? trim($option['display_name']) : '';
+
+        return $officers === '' || $officers === trim((string) $optionField->name) ? null : $officers;
     }
 
     private function encodeValue(mixed $value): ?string
@@ -479,18 +494,20 @@ class ImportBookingService
         $this->customFieldIds = [];
         $this->customOptionIds = [];
 
-        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'form_field_id', 'department_id'])->keyBy('id');
+        // The name is read by chosenOfficers(): the "בחירת רמ"ד תו"ב" option is compared with the name the app sent.
+        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'name', 'form_field_id', 'department_id'])->keyBy('id');
 
         $this->handlerOptionIds = [];
 
-        foreach (OptionField::whereNotNull('department_id')->get(['id', 'form_field_id', 'department_id']) as $handlerOption) {
+        foreach (OptionField::whereNotNull('department_id')->get(['id', 'name', 'form_field_id', 'department_id']) as $handlerOption) {
             $this->handlerOptionIds[$handlerOption->form_field_id . '|' . $handlerOption->department_id] = (int) $handlerOption->id;
             $optionFields->put($handlerOption->id, $handlerOption);
         }
         $formFieldIds = array_merge($formFieldIds, $optionFields->pluck('form_field_id')->all());
 
+        // field_name tells the mobile-owned "בחירת רמ"ד תו"ב" fields apart (FormField::isMobileOwned()).
         $formFields = FormField::whereIn('id', array_values(array_unique(array_filter($formFieldIds))))
-            ->get(['id', 'unit_id', 'booking_type_id', 'field_type_id', 'form_field_id'])
+            ->get(['id', 'unit_id', 'booking_type_id', 'field_type_id', 'form_field_id', 'field_name'])
             ->keyBy('id');
 
         if ($customNames !== []) {
