@@ -263,7 +263,7 @@ class DatabaseStructureTest extends ManagementTestCase
             'form_fields' => ['version', 'position', 'is_active', 'section', 'col_span', 'lookup_source', 'autofill_key'],
             'option_fields' => ['is_active', 'code'],
             'group_booking_types' => ['topic'],
-            'booking_types' => ['description'],
+            'booking_types' => ['description', 'application_id'],
         ];
 
         foreach ($columns as $table => $names) {
