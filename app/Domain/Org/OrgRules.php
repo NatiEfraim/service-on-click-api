@@ -62,7 +62,8 @@ final class OrgRules
 
     public const APPLICATION_NAME_MAX = 40;
 
-    public const APPLICATION_ID_MAX = 999999999;
+    /** The id range of both schemas (b2r and r2b) since 2026-12-14: a larger number would have the whole file refused. */
+    public const APPLICATION_ID_MAX = 9999;
 
     /**
      * The two fields the mobile application knows a unit or a department by, and the English name beside them.
@@ -72,7 +73,7 @@ final class OrgRules
      * another department of the same unit), whatever the letter case. The characters are spelled out one by one, not
      * as "any Hebrew character", because the mobile side validates the org file against the very same list: a name
      * with a vowel point or any other sign outside it would have the whole file refused there.
-     * application_id: a whole number from 1 to 999,999,999 that no other row of the table answers to.
+     * application_id: a whole number from 1 to 9,999 that no other row of the table answers to.
      *
      * @param array<int, int>    $takenApplicationIds   what the OTHER rows answer to
      * @param array<int, string> $takenApplicationNames the application names of the OTHER rows of the same list
@@ -103,7 +104,7 @@ final class OrgRules
             $applicationId = filter_var($data['application_id'], FILTER_VALIDATE_INT);
 
             if ($applicationId === false || $applicationId < 1 || $applicationId > self::APPLICATION_ID_MAX) {
-                return 'המזהה באפליקציה חייב להיות מספר חיובי';
+                return 'המזהה באפליקציה חייב להיות מספר שלם בין 1 ל-' . self::APPLICATION_ID_MAX;
             }
 
             if (in_array($applicationId, $takenApplicationIds, true)) {

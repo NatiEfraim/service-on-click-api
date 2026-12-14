@@ -44,8 +44,9 @@ class OrgService
             // What the mobile application knows the unit by (the org file's unit_id / application_name).
             'application_id' => $unit->applicationId(),
             'application_name' => $unit->applicationName(),
-            // The Vatican unit it was made from (null for a unit made before the list).
+            // The Vatican unit it was made from or linked to, and Vatican's name of it (null for a unit not linked yet).
             'vatican_id' => $unit->vatican_id,
+            'vatican_name' => $unit->vatican_name,
             'users' => (int) ($usersByUnit[$unit->id] ?? 0),
             'booking_type_ids' => ($unitTypes[$unit->id] ?? collect())->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->values()->all(),
             'departments' => ($departments[$unit->id] ?? collect())
@@ -128,8 +129,13 @@ class OrgService
 
         // A new unit is picked from Vatican's list (the units rows with in_system false), never typed: its name is
         // Vatican's, and that very row becomes the unit. An existing unit keeps its link; one made before the list
-        // existed is edited as before.
+        // existed is edited as before, and may be linked once (vaticanUnitToLink()).
         $vaticanUnit = null;
+        $linkTo = null;
+
+        if ($id && filled($data['vatican_id'] ?? null)) {
+            $linkTo = $this->vaticanUnitToLink($id, (string) $data['vatican_id']);
+        }
 
         if (!$id) {
             $vaticanUnit = Unit::withVatican()->where('is_active', true)->where('vatican_id', (string) ($data['vatican_id'] ?? ''))->first();
@@ -176,7 +182,7 @@ class OrgService
             throw new DomainError($error, 422);
         }
 
-        return DB::transaction(function () use ($scope, $id, $code, $name, $data, $vaticanUnit): array {
+        return DB::transaction(function () use ($scope, $id, $code, $name, $data, $vaticanUnit, $linkTo): array {
             // A new unit: Vatican's row of it joins the system (it waits for the next org file like any new unit).
             $unit = $id ? Unit::query()->where('is_deleted', false)->findOrFail($id) : $vaticanUnit;
             $isNew = !$id;
@@ -197,8 +203,14 @@ class OrgService
             $unit->internal_name = $name;
             $this->fillApplicationFields($unit, $data);
 
-            // The row existed before (Vatican's), so HasApplicationId's on-create default does not run: same default here.
-            if ($unit->application_id === null) {
+            if ($linkTo !== null) {
+                $this->linkToVatican($unit, $linkTo);
+            }
+
+            // A row of Vatican's list joins the system with the number it has had there - its own id by default
+            // (2026-12-14) - while that number is in the application's range. Outside it, or with none, it takes the
+            // default a new unit gets, and a row of Vatican's list holding that number moves on (Unit::saving).
+            if ($unit->application_id === null || (int) $unit->application_id > OrgRules::APPLICATION_ID_MAX) {
                 $unit->application_id = Unit::freeApplicationId((int) $unit->id);
             }
 
@@ -226,6 +238,56 @@ class OrgService
         });
     }
 
+    /**
+     * A unit of ours made before Vatican's list that vatican:sync-units could not link by its name (two Vatican units of
+     * that name, or none spelled the same - VaticanSyncService::linkExistingUnits() leaves anything uncertain to the
+     * super admin) is linked on the organization screen: once, to an active unit of the list that is not a unit of the
+     * system yet. A link is never changed, since the people vatican:sync-users brings in follow it. Sending the unit's
+     * own link again changes nothing.
+     */
+    private function vaticanUnitToLink(int $id, string $vaticanId): ?Unit
+    {
+        $linked = Unit::query()->whereKey($id)->value('vatican_id');
+
+        if (filled($linked)) {
+            if ((string) $linked === $vaticanId) {
+                return null;
+            }
+
+            throw new DomainError('אי אפשר לשנות את היחידה ב-Vatican של יחידה קיימת', 422);
+        }
+
+        $listed = Unit::withVatican()->where('is_active', true)->where('vatican_id', $vaticanId)->first();
+
+        if ($listed === null) {
+            throw new DomainError('יש לבחור יחידה מתוך רשימת Vatican', 422);
+        }
+
+        if ($listed->in_system) {
+            throw new DomainError('היחידה הזו מ-Vatican כבר קיימת במערכת', 422);
+        }
+
+        return $listed;
+    }
+
+    /**
+     * units.vatican_id is unique: the row of Vatican's list gives way first, as in linkExistingUnits() - a row of the
+     * list only, nothing of the system points at it. Gone by now means another unit took it in the meantime.
+     */
+    private function linkToVatican(Unit $unit, Unit $listed): void
+    {
+        $removed = Unit::withVatican()->whereKey($listed->id)->where('in_system', false)->toBase()->delete();
+
+        if ($removed === 0) {
+            throw new DomainError('היחידה הזו מ-Vatican כבר קיימת במערכת', 422);
+        }
+
+        $unit->vatican_id = $listed->vatican_id;
+        $unit->vatican_name = $listed->vatican_name;
+        $unit->is_active = $listed->is_active;
+        $unit->synced_at = $listed->synced_at;
+    }
+
     /** What a saved unit answers with, and what its audit row keeps. */
     private function unitRow(Unit $unit): array
     {
@@ -235,6 +297,8 @@ class OrgService
             'name_en' => $unit->name_en,
             'application_id' => $unit->applicationId(),
             'application_name' => $unit->applicationName(),
+            'vatican_id' => $unit->vatican_id,
+            'vatican_name' => $unit->vatican_name,
         ];
     }
 

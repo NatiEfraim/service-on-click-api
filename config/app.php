@@ -55,6 +55,10 @@ return [
 
         'timezone' => env('EXPORT_JSON_TIMEZONE') ?: null,
 
+        // created_at / updated_at of the users and booking_status files: "Y-m-d H:i:s" Israel time instead of unix
+        // seconds. The r2b schema takes both since 2026-12-14; off writes the files exactly as before.
+        'date_time' => filter_var(env('EXPORT_JSON_DATE_TIME', false), FILTER_VALIDATE_BOOL),
+
         'config_channel_enabled' => filter_var(env('SYNC_CONFIG_CHANNEL_ENABLED', true), FILTER_VALIDATE_BOOL),
 
         // Failed writes retry with growing waits.

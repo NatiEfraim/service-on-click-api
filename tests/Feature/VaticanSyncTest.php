@@ -19,6 +19,8 @@ class VaticanSyncTest extends ManagementTestCase
 {
     private const HATAL = '9001';
 
+    private const SUPER = '/api/bookings-super-admin-management';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -287,7 +289,7 @@ class VaticanSyncTest extends ManagementTestCase
         $this->assertSame($before, Unit::query()->count());
         $wing = Unit::withVatican()->where('vatican_id', '9002')->first();
         $this->assertFalse($wing->in_system);
-        $this->assertNull($wing->application_id, 'unknown to the application');
+        $this->assertSame((int) $wing->id, (int) $wing->application_id, 'never sent to the application, yet it answers to its own id - never null (2026-12-14)');
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->getJson('/api/bookings-super-admin-management/org')->assertJsonMissing(['vatican_id' => '9002']);
 
         // Created from the list: that very row joins the system.
@@ -296,10 +298,81 @@ class VaticanSyncTest extends ManagementTestCase
         $wing->refresh();
         $this->assertTrue($wing->in_system);
         $this->assertSame('W', $wing->name);
-        $this->assertNotNull($wing->application_id);
+        $this->assertSame((int) $wing->id, (int) $wing->application_id, 'joins the system with the number it had on the list: its own id');
         $this->assertFalse($wing->is_exported, 'waits for the next org file');
         $this->assertSame(1, Unit::withVatican()->where('vatican_id', '9002')->count());
         $this->assertSame($before + 1, Unit::query()->count());
+    }
+
+    /** Saves the unit as the organization screen's edit dialog does, with this vatican_id. */
+    private function saveUnit(int $id, string $name, ?string $vaticanId)
+    {
+        return $this->actingAsPersonalNumber(self::SUPER_ADMIN)
+            ->putJson(self::SUPER . "/org/units/{$id}", ['code' => Unit::find($id)->name, 'name' => $name, 'vatican_id' => $vaticanId]);
+    }
+
+    public function test_a_unit_the_units_sync_could_not_link_is_linked_on_the_organization_screen(): void
+    {
+        // Two numbered חט"ל: the units sync does not guess between them, so the users sync has no unit to fill.
+        $this->fakeVatican([['value' => self::HATAL, 'name' => 'חט"ל 99'], ['value' => '9005', 'name' => 'חט"ל 12']], [[$this->person(self::PLAIN_USER, 'דנה', 'כהן')]]);
+        $this->artisan('vatican:sync-units')->assertSuccessful();
+        $this->assertNull(Unit::find(1)->vatican_id);
+        $this->artisan('vatican:sync-users --dry-run')->assertFailed();
+
+        $before = Unit::find(1);
+        $listed = Unit::withVatican()->where('vatican_id', self::HATAL)->firstOrFail();
+
+        $this->saveUnit(1, $before->displayName(), self::HATAL)
+            ->assertOk()
+            ->assertJsonPath('data.vatican_id', self::HATAL)
+            ->assertJsonPath('data.vatican_name', 'חט"ל 99');
+
+        // Our unit 1 took the link and the row of the list gave way; its letter, name and application id stayed.
+        $unit = Unit::find(1);
+        $this->assertSame(self::HATAL, $unit->vatican_id);
+        $this->assertSame('חט"ל 99', $unit->vatican_name);
+        $this->assertTrue($unit->is_active);
+        $this->assertSame([$before->name, $before->displayName(), $before->applicationId()], [$unit->name, $unit->displayName(), $unit->applicationId()]);
+        $this->assertNull(Unit::withVatican()->find($listed->id));
+        $this->assertSame(1, Unit::withVatican()->where('vatican_id', self::HATAL)->count());
+        $this->assertDatabaseHas('units', ['vatican_id' => '9005', 'in_system' => false]);
+        $this->assertDatabaseHas('audit_log', ['action' => 'org.unit.update', 'entity_id' => 1]);
+
+        // The screen shows the link, the list says it is taken, and the users sync now has its unit.
+        $units = $this->actingAsPersonalNumber(self::SUPER_ADMIN)->getJson(self::SUPER . '/org')->assertOk()->json('data');
+        $this->assertSame('חט"ל 99', collect($units)->firstWhere('id', 1)['vatican_name']);
+        $listing = $this->actingAsPersonalNumber(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/vatican-units')->assertOk()->json('data');
+        $this->assertTrue(collect($listing)->firstWhere('vatican_id', self::HATAL)['used']);
+        $this->artisan('vatican:sync-users --dry-run')->expectsOutputToContain('חט"ל 99')->assertSuccessful();
+
+        // The next units sync keeps the link and adds no second חט"ל 99.
+        $this->artisan('vatican:sync-units')->assertSuccessful();
+        $this->assertSame(self::HATAL, Unit::find(1)->vatican_id);
+        $this->assertSame(1, Unit::withVatican()->where('vatican_id', self::HATAL)->count());
+    }
+
+    public function test_a_link_is_never_changed_nor_taken_from_another_unit(): void
+    {
+        $this->fakeVatican($this->units());
+        $this->artisan('vatican:sync-units')->assertSuccessful();
+        $this->assertSame(self::HATAL, Unit::find(1)->vatican_id, 'linked by its name');
+        $closed = $this->vaticanUnit('יחידה שנסגרה', '9003', active: false);
+        $hatal = Unit::find(1)->displayName();
+
+        // A linked unit keeps its link: another one is refused; its own again, or none, is no change.
+        $this->saveUnit(1, $hatal, '9002')->assertStatus(422)->assertJsonPath('message', 'אי אפשר לשנות את היחידה ב-Vatican של יחידה קיימת');
+        $this->saveUnit(1, $hatal, self::HATAL)->assertOk()->assertJsonPath('data.vatican_id', self::HATAL);
+        $this->saveUnit(1, $hatal, null)->assertOk()->assertJsonPath('data.vatican_id', self::HATAL);
+
+        // A unit not linked yet takes no unit of the system, nothing off the list, and nothing Vatican no longer has.
+        $this->saveUnit(2, 'נשר', self::HATAL)->assertStatus(422)->assertJsonPath('message', 'היחידה הזו מ-Vatican כבר קיימת במערכת');
+        $this->saveUnit(2, 'נשר', 'no-such-unit')->assertStatus(422)->assertJsonPath('message', 'יש לבחור יחידה מתוך רשימת Vatican');
+        $this->saveUnit(2, 'נשר', $closed)->assertStatus(422)->assertJsonPath('message', 'יש לבחור יחידה מתוך רשימת Vatican');
+        $this->assertNull(Unit::find(2)->vatican_id);
+        $this->assertSame(1, Unit::withVatican()->where('vatican_id', '9002')->where('in_system', false)->count(), 'still on the list');
+
+        // Sent empty it is no link at all: the unit is saved as before.
+        $this->saveUnit(2, 'נשר', '')->assertOk()->assertJsonPath('data.vatican_id', null)->assertJsonPath('data.name', 'נשר');
     }
 
     public function test_both_run_every_night_the_units_first(): void

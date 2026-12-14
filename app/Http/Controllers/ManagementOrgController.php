@@ -34,10 +34,10 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
 
-    /** Rename a unit (its code stays), or change what the mobile application knows it by. */
+    /** Change a unit - its letter, its name, what the mobile application knows it by - or link it to Vatican, once. */
     public function updateUnit(int $id, SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'name_en', 'application_id', 'application_name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'vatican_id', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }
