@@ -13,6 +13,7 @@ use App\Models\Comment;
 use App\Models\SyncConflict;
 use App\Models\SyncFile;
 use App\Support\AccessScope;
+use App\Support\JsonTimestamp;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -299,7 +300,7 @@ class BookingStatusExportService
                 'status_id' => (int) $booking->status_id,
                 'personal_id' => isset($decisions[$booking->id]['personal_id']) ? preg_replace('/\D/', '', $decisions[$booking->id]['personal_id']) : null,
                 'comment' => $comment,
-                'updated_at' => (string) $booking->statusSince()->getTimestamp(),
+                'updated_at' => JsonTimestamp::format($booking->statusSince()),
             ];
         }
 
