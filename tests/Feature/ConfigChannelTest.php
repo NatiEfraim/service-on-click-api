@@ -115,7 +115,7 @@ class ConfigChannelTest extends ImportJsonTestCase
 
     public function test_a_new_unit_is_told_by_its_letter_only(): void
     {
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'name' => 'כנף צפון'])->assertCreated();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'vatican_id' => $this->vaticanUnit('כנף צפון')])->assertCreated();
 
         $file = SyncFile::where('kind', SyncFile::KIND_SYSTEM_CONFIG)->firstOrFail();
         $change = json_decode($file->payload, true)['changes'][0];

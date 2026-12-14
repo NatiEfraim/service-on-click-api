@@ -35,7 +35,7 @@ class OrgBookingTypesTest extends ManagementTestCase
     private function makeUnit(string $code = 'K', string $name = 'כנף בדיקה'): int
     {
         return (int) $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units', ['code' => $code, 'name' => $name])
+            ->postJson(self::SUPER . '/org/units', ['code' => $code, 'vatican_id' => $this->vaticanUnit($name)])
             ->assertCreated()->json('data.id');
     }
 
@@ -44,7 +44,7 @@ class OrgBookingTypesTest extends ManagementTestCase
     public function test_a_unit_is_known_to_the_application_by_its_id_and_its_letter_until_the_super_admin_sets_others(): void
     {
         $id = (int) $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף בדיקה', 'name_en' => 'Test Wing'])
+            ->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף בדיקה'), 'name_en' => 'Test Wing'])
             ->assertCreated()
             ->assertJsonPath('data.name_en', 'Test Wing')
             ->assertJsonPath('data.application_name', 'K')

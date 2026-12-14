@@ -118,7 +118,7 @@ class IctFormAdjustmentsTest extends ManagementTestCase
 
         // The super admin builds the relation on the org screen: a new unit, and a department under it...
         $unitId = (int) $this->as(self::SUPER_ADMIN)
-            ->postJson('/api/bookings-super-admin-management/org/units', ['code' => 'K', 'name' => 'כנף בדיקה'])
+            ->postJson('/api/bookings-super-admin-management/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף בדיקה')])
             ->assertCreated()->json('data.id');
 
         $this->as(self::SUPER_ADMIN)

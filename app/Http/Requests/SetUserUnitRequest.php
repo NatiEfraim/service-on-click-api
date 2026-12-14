@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Validation\Rule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SetUserUnitRequest extends FormRequest
@@ -15,7 +16,7 @@ class SetUserUnitRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'unit_id' => ['required', 'integer', 'exists:units,id'],
+            'unit_id' => ['required', 'integer', Rule::exists('units', 'id')->where('in_system', true)],
             'department_id' => ['present', 'nullable', 'integer'],
         ];
     }

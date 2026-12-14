@@ -33,7 +33,7 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertSame('חט"ל', $units[0]['name'], 'the seeded display name (2026-12-01)');
         $this->assertSame('N', $units[1]['name'], 'a unit shows its letter until it is given a name');
 
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'name' => 'כנף צפון'])
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'k', 'vatican_id' => $this->vaticanUnit('כנף צפון')])
             ->assertCreated()
             ->assertJsonPath('data.code', 'K')
             ->assertJsonPath('data.name', 'כנף צפון');
@@ -75,19 +75,39 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->deleteJson(self::SUPER . '/org/units/1')->assertUnprocessable();
     }
 
-    public function test_a_unit_letter_and_name_are_checked(): void
+    public function test_a_unit_letter_and_its_vatican_unit_are_checked(): void
     {
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'H', 'name' => 'כנף'])->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K1', 'name' => 'כנף'])->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'א'])->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'נשר'])->assertCreated();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'J', 'name' => 'נשר'])->assertUnprocessable();
+        $wing = $this->vaticanUnit('כנף');
+        $eagle = $this->vaticanUnit('נשר (מרחב) - צפון');
+        $this->vaticanUnit('יחידה שנסגרה', 'gone', active: false);
+
+        // The letter as before: taken, or not 1-3 English letters.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'H', 'vatican_id' => $wing])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K1', 'vatican_id' => $wing])->assertUnprocessable();
+
+        // No typed name any more: the unit is picked from Vatican's list, an active one that exists.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף'])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => 'no-such-unit'])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => 'gone'])->assertUnprocessable();
+
+        // Vatican's name is taken as it is - parentheses and all - and the unit remembers where it came from.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $eagle])
+            ->assertCreated()->assertJsonPath('data.name', 'נשר (מרחב) - צפון');
+        $this->assertDatabaseHas('units', ['name' => 'K', 'vatican_id' => $eagle]);
+
+        // One unit of ours per Vatican unit.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'J', 'vatican_id' => $eagle])->assertUnprocessable();
+
+        $list = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/vatican-units')->assertOk()->json('data'));
+        $this->assertSame(['כנף', 'נשר (מרחב) - צפון'], $list->pluck('name')->all(), 'only the active ones, by name');
+        $this->assertTrue($list->firstWhere('vatican_id', $eagle)['used']);
+        $this->assertFalse($list->firstWhere('vatican_id', $wing)['used']);
     }
 
     public function test_only_the_super_admin_manages_the_organisation(): void
     {
         $this->as(self::ADMIN)->getJson(self::SUPER . '/org')->assertForbidden();
-        $this->as(self::ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף'])->assertForbidden();
+        $this->as(self::ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף')])->assertForbidden();
         $this->as(self::APPROVER)->putJson(self::SUPER . '/org/departments/1', ['name' => 'לוגיסטיקה'])->assertForbidden();
     }
 
@@ -216,7 +236,7 @@ class ManagementAdminTest extends ManagementTestCase
     public function test_the_super_admin_reads_and_filters_the_audit_log_and_checks_its_chain(): void
     {
         $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/targets', ['booking_type_id' => 1, 'target_hours' => 24])->assertOk();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף צפון'])->assertCreated();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף צפון')])->assertCreated();
 
         $all = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/audit')->assertOk()->json();
         $this->assertSame(2, $all['meta']['total']);

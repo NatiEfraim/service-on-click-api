@@ -16,14 +16,15 @@ trait HasApplicationId
     protected static function bootHasApplicationId(): void
     {
         static::created(function (self $row): void {
-            if ($row->application_id !== null) {
+            // A unit only in Vatican's list (units.in_system false) is not known to the application, so gets no number.
+            if ($row->application_id !== null || $row->getAttribute('in_system') === false) {
                 return;
             }
 
             $applicationId = static::freeApplicationId((int) $row->getKey());
 
             // The query builder: no event fires and updated_at stays, so this is still the one insert the caller made.
-            static::query()->whereKey($row->getKey())->toBase()->update(['application_id' => $applicationId]);
+            static::query()->withoutGlobalScopes()->whereKey($row->getKey())->toBase()->update(['application_id' => $applicationId]);
 
             $row->setAttribute('application_id', $applicationId);
             $row->syncOriginalAttribute('application_id');
@@ -39,12 +40,12 @@ trait HasApplicationId
     /** The row's own id while no other row answers to it, else the first number above everything in use. */
     public static function freeApplicationId(int $id): int
     {
-        $taken = static::query()->whereKeyNot($id)->where('application_id', $id)->exists();
+        $taken = static::query()->withoutGlobalScopes()->whereKeyNot($id)->where('application_id', $id)->exists();
 
         if (!$taken) {
             return $id;
         }
 
-        return max((int) static::query()->max('application_id'), (int) static::query()->max('id')) + 1;
+        return max((int) static::query()->withoutGlobalScopes()->max('application_id'), (int) static::query()->withoutGlobalScopes()->max('id')) + 1;
     }
 }
