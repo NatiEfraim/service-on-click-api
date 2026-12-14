@@ -233,11 +233,12 @@ class DepartmentRolesTest extends ManagementTestCase
         $this->assertSame(50, $row['department_id']);
         $this->assertSame([1, DepartmentEnum::LID->value], [(int) $officer->fresh()->unit_id, (int) $officer->fresh()->department_id]);
 
-        // They are the very numbers the org file sends the unit and the department under: what the two systems share.
-        $unit = collect(app(OrgExportService::class)->payload())->firstWhere('unit_id', 100);
+        // They are the very numbers the org file sends the unit and the department under (its key there is application_id
+        // since the evening of 2026-12-13): what the two systems share.
+        $unit = collect(app(OrgExportService::class)->payload())->firstWhere('application_id', 100);
 
         $this->assertNotNull($unit, 'the org file names the unit by the number the users file carries');
-        $this->assertContains(50, array_column($unit['departments'], 'department_id'));
+        $this->assertContains(50, array_column($unit['departments'], 'application_id'));
     }
 
     public function test_a_person_already_sent_goes_out_again_when_the_application_id_of_their_unit_or_department_changes(): void
@@ -303,7 +304,8 @@ class DepartmentRolesTest extends ManagementTestCase
 
         $departments = collect($this->as(self::ADMIN)->getJson(self::MANAGEMENT . '/catalog')->assertOk()->json('data.departments'));
 
-        $this->assertSame(['id', 'unit_id', 'name', 'is_shared'], array_keys($departments->first()));
+        // booking_type_ids (2026-12-13): what the service-areas screen shows a card for when the department is picked.
+        $this->assertSame(['id', 'unit_id', 'name', 'is_shared', 'booking_type_ids'], array_keys($departments->first()));
         $this->assertTrue($departments->firstWhere('id', DepartmentEnum::ECONOMY_AND_HQ->value)['is_shared']);
         $this->assertFalse($departments->firstWhere('id', $webDepartment->id)['is_shared']);
         $this->assertSame([1], $departments->pluck('unit_id')->unique()->all(), 'an admin knows their own unit');

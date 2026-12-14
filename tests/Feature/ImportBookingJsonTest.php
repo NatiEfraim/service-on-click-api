@@ -114,8 +114,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
         $this->putBookingFile([
             // Out-unit food (10): option 355 of field 106 is אדר"ת.
             $this->bookingRecord(1101, 10, [$this->node(106, null, 5, null, $this->option(355, 106))], ['department_id' => 6]),
-            // Transportation (8): an option id the web does not know, resolved by the record's department to לי"ד of field 107.
-            $this->bookingRecord(1102, 8, [$this->node(107, null, 5, null, $this->option(9999, 107))], ['department_id' => 5]),
+            // Transportation (8): an option id the web does not know, resolved by the record's department to לי"ד of field 107;
+            // the רמ"ד תו"ב the requester chose comes as the display_name and is kept as the value.
+            $this->bookingRecord(1102, 8, [$this->node(107, null, 5, null, array_merge($this->option(9999, 107), ['display_name' => 'שיר ביטר מזרחי']))], ['department_id' => 5]),
             // An older file without department_id: the department comes from the option alone.
             $this->bookingRecord(1103, 10, [$this->node(106, null, 5, null, $this->option(353, 106))]),
         ]);
@@ -124,7 +125,7 @@ class ImportBookingJsonTest extends ImportJsonTestCase
 
         $this->assertSame(6, (int) Booking::where('serial_number', 1101)->value('department_id'));
         $this->assertSame(5, (int) Booking::where('serial_number', 1102)->value('department_id'));
-        $this->assertSame([[107, 362, null]], $this->valueRows(1102), 'saved as the option of that department');
+        $this->assertSame([[107, 362, 'שיר ביטר מזרחי']], $this->valueRows(1102), 'saved as the option of that department, with the officer chosen');
         $this->assertSame(3, (int) Booking::where('serial_number', 1103)->value('department_id'));
     }
 

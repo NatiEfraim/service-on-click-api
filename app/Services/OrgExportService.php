@@ -3,16 +3,22 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
+use App\Models\BookingType;
 use App\Models\Department;
+use App\Models\DepartmentHasBookingType;
 use App\Models\Unit;
+use App\Models\UnitHasBookingType;
 use App\Traits\GuardsDigitalHatchRuns;
 use App\Traits\HatchExportable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it. Built the
+ * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it, and on
+ * each unit and each department the application's booking types linked to it (2026-12-13). Built the
  * same way as the users and the system references files - a FLAG-DRIVEN DELTA (units.is_exported /
  * departments.is_exported), one file per day that later rounds add to, and the same two ways out:
  *
@@ -112,26 +118,27 @@ class OrgExportService
         $directory ??= DigitalHatchFileEnum::ORG->bucketDirectory();
         $existing = $this->storageService->bucketFileContents($fileName, $directory);
 
-        // Keyed by unit_id - the unit's application id, what the application knows the unit by. An object already in
-        // the day's file stays only while some unit still answers to its unit_id: one written before a unit's
-        // application id was changed, or in the shape the file had before 2026-12-10 (no unit_id at all), is dropped,
-        // so the application never reads a stale copy of a unit beside the current one.
+        // Keyed by application_id - the unit's application id, what the application knows the unit by. An object already
+        // in the day's file stays only while some unit still answers to its application_id: one written before a unit's
+        // application id was changed, or in a shape the file had before (code_num until 2026-12-10, unit_id until the
+        // evening of 2026-12-13 - neither has application_id), is dropped, so the application never reads a stale copy
+        // of a unit beside the current one.
         $answering = Unit::query()->get()->map(fn (Unit $unit): int => $unit->applicationId())->all();
 
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['units'] ?? []) as $row) {
-            if (is_array($row) && isset($row['unit_id']) && in_array((int) $row['unit_id'], $answering, true)) {
-                $inFile[(int) $row['unit_id']] = $row;
+            if (is_array($row) && isset($row['application_id']) && in_array((int) $row['application_id'], $answering, true)) {
+                $inFile[(int) $row['application_id']] = $row;
             }
         }
 
         // A unit that changed again - or whose departments did - replaces its whole object.
         foreach ($rows as $row) {
-            $inFile[(int) $row['unit_id']] = $row;
+            $inFile[(int) $row['application_id']] = $row;
         }
 
         $units = array_values($inFile);
-        usort($units, fn (array $first, array $second): int => ((int) $first['unit_id']) <=> ((int) $second['unit_id']));
+        usort($units, fn (array $first, array $second): int => ((int) $first['application_id']) <=> ((int) $second['application_id']));
 
         $json = json_encode(['units' => $units], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         $result = [
@@ -156,14 +163,19 @@ class OrgExportService
      * ALL its departments - the other side mirrors the tree from one object, so a single department change sends its
      * whole unit again.
      *
-     * The file speaks the application's language only (2026-12-10) - nothing of this system's own names leaves it:
-     *   - a unit:       unit_id          = units.application_id (the row id until the super admin sets another)
-     *                   application_name = units.application_name (the unit's letter until the super admin sets another)
-     *   - a department: department_id    = departments.application_id (the row id until the super admin sets another)
-     *                   application_name = departments.application_name, null until the super admin gives it one
-     * unit_id and department_id are the very numbers the users file carries as each person's unit_id / department_id,
-     * and what the application keeps as web_id. A department without an application name still goes out (its
-     * is_deleted and its unit matter to the other side) and is counted in a warning.
+     * The file speaks the application's language only (2026-12-10) - nothing of this system's own names leaves it - and
+     * since 2026-12-13 every unit, department and booking type in it answers to the same two keys, application_id and
+     * application_name (until then: unit_id, department_id, booking_type_id, booking_type_name):
+     *   - a unit:         application_id   = units.application_id (the row id until the super admin sets another)
+     *                     application_name = units.application_name (the unit's letter until the super admin sets another)
+     *   - a department:   application_id   = departments.application_id (the row id until the super admin sets another)
+     *                     application_name = departments.application_name, null until the super admin gives it one
+     *   - a booking type: application_id   = booking_types.application_id (the row id; nothing on the web sets another yet)
+     *                     application_name = booking_types.name (e.g. "car_booking"), the same on both sides
+     * The application keeps every application_id as its web_id. A unit's and a department's are the very numbers the
+     * users file carries as each person's unit_id / department_id (that file's keys did not change). A department
+     * without an application name still goes out (its is_deleted and its unit matter to the other side) and is counted
+     * in a warning.
      *
      * Every unit and every department carries is_deleted (2026-12-09), so the other side's import can see what is
      * gone instead of guessing from a missing object:
@@ -171,6 +183,17 @@ class OrgExportService
      *   - a department: true when departments.is_deleted = 1 OR it is switched off (is_active = 0, the org screen's
      *     archive). A switched-off department stays in its unit's object, flagged; switched on again, it goes out as
      *     false. It is marked as sent like any other, so it never drags its unit into every later round.
+     *
+     * Every unit and every department carries booking_types (2026-12-13): which of the application's booking types
+     * (BookingTypeEnum::mobileSyncedIds(), the nine מפקדת מחנה types - ביטחון מידע and תקשוב never leave the web) the
+     * super admin linked to it on the organization screen. The list is WHOLE every time - each of the nine, in id order,
+     * as {application_id, application_name, is_deleted} - and is_deleted is true for a type that is not linked. So the
+     * other side needs no memory of earlier files: whatever arrives last is the full truth.
+     *   - a unit:       linked when unit_has_booking_types holds the pair.
+     *   - a department: linked when department_has_booking_types holds the pair AND its unit has the type, so the file
+     *     never gives a department a type its own unit does not have.
+     * A link added or taken away makes the unit (or the department) wait again - OrgService and UnitHasBookingTypeSeeder
+     * call markWaiting() - so the change travels like any other.
      *
      * @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting
      */
@@ -186,11 +209,24 @@ class OrgExportService
             ->orderBy('id')
             ->get();
 
+        if ($units->isEmpty()) {
+            return [];
+        }
+
+        $bookingTypes = $this->fileBookingTypes();
+        $unitLinks = $this->links(UnitHasBookingType::query()->whereIn('unit_id', $units->modelKeys()), 'unit_id', array_keys($bookingTypes));
+        $departmentLinks = $this->links(
+            DepartmentHasBookingType::query()->whereIn('department_id', $units->flatMap(fn (Unit $unit) => $unit->departments->modelKeys())->all()),
+            'department_id',
+            array_keys($bookingTypes),
+        );
+
         $rows = [];
         $withoutName = 0;
 
         foreach ($units as $unit) {
             $departments = [];
+            $unitTypeIds = $unitLinks[$unit->id] ?? [];
 
             foreach ($unit->departments as $department) {
                 $waiting['departments'][$department->id] = $department->getRawOriginal('updated_at');
@@ -202,16 +238,18 @@ class OrgExportService
                 }
 
                 $departments[] = [
-                    'department_id' => $department->applicationId(),
+                    'application_id' => $department->applicationId(),
                     'application_name' => $applicationName,
                     'is_deleted' => (bool) $department->is_deleted || !$department->is_active,
+                    'booking_types' => $this->bookingTypeRows($bookingTypes, array_intersect($departmentLinks[$department->id] ?? [], $unitTypeIds)),
                 ];
             }
 
             $rows[] = [
-                'unit_id' => $unit->applicationId(),
+                'application_id' => $unit->applicationId(),
                 'application_name' => $unit->applicationName(),
                 'is_deleted' => (bool) $unit->is_deleted,
+                'booking_types' => $this->bookingTypeRows($bookingTypes, $unitTypeIds),
                 'departments' => $departments,
             ];
             $waiting['units'][$unit->id] = $unit->getRawOriginal('updated_at');
@@ -219,6 +257,64 @@ class OrgExportService
 
         if ($withoutName > 0) {
             Log::warning("OrgExportService: {$withoutName} department(s) go out with application_name null - give them an application name on the organization screen.");
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The booking types the application has, in id order, as the file names them. Every column is read on purpose:
+     * applicationId() falls back to the row id on a database that has no application_id column yet.
+     *
+     * @return array<int, array{application_id: int, application_name: string}> booking_types.id => its two keys
+     */
+    private function fileBookingTypes(): array
+    {
+        return BookingType::query()
+            ->whereIn('id', BookingTypeEnum::mobileSyncedIds())
+            ->orderBy('id')
+            ->get()
+            ->mapWithKeys(fn (BookingType $type): array => [(int) $type->id => [
+                'application_id' => $type->applicationId(),
+                'application_name' => (string) $type->name,
+            ]])
+            ->all();
+    }
+
+    /**
+     * The linked booking types of each row of a link table, only those the file carries.
+     *
+     * @param array<int, int> $bookingTypeIds
+     * @return array<int, array<int, int>> owner id => booking type ids
+     */
+    private function links(Builder $query, string $ownerColumn, array $bookingTypeIds): array
+    {
+        $links = [];
+
+        foreach ($query->whereIn('booking_type_id', $bookingTypeIds)->get([$ownerColumn, 'booking_type_id']) as $link) {
+            $links[(int) $link->{$ownerColumn}][] = (int) $link->booking_type_id;
+        }
+
+        return $links;
+    }
+
+    /**
+     * The whole list, one row per booking type the application has: is_deleted is true for a type not linked.
+     *
+     * @param array<int, array{application_id: int, application_name: string}> $bookingTypes booking_types.id => its two keys
+     * @param array<int, int>                                                  $linkedIds    booking_types.id of the linked ones
+     * @return array<int, array{application_id: int, application_name: string, is_deleted: bool}>
+     */
+    private function bookingTypeRows(array $bookingTypes, array $linkedIds): array
+    {
+        $rows = [];
+
+        foreach ($bookingTypes as $id => $keys) {
+            $rows[] = [
+                'application_id' => $keys['application_id'],
+                'application_name' => $keys['application_name'],
+                'is_deleted' => !in_array($id, $linkedIds, true),
+            ];
         }
 
         return $rows;

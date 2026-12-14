@@ -65,6 +65,11 @@ class BookingQueryService
             }
         }
 
+        // ?departments= (2026-12-13): the bookings of those departments, by the rule the service-areas cards count with.
+        if ($departmentIds = $this->ids($filters['departments'] ?? null)) {
+            $query->ofDepartments($departmentIds);
+        }
+
         if (filled($filters['stage'] ?? null)) {
             $stages = array_map(BookingStageEnum::tryFrom(...), explode(',', (string) $filters['stage']));
             $this->limitToStages($query, $scope->workflow(), $stages);

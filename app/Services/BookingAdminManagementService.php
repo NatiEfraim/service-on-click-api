@@ -23,6 +23,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use App\Http\Resources\UserWithPermissionIconResource;
 use App\Models\User;
+use App\Support\PeopleSearch;
 
 
 
@@ -98,12 +99,8 @@ class BookingAdminManagementService
         })
             ->manageableBy(Auth::user())
             ->when(!$this->isSuperAdmin(), fn ($query) => $query->where('unit_id', Auth::user()->unit_id))
-            ->when($identifier, function ($query, $identifier) {
-                $query->where(function ($q) use ($identifier) {
-                    $q->where('personal_number', 'like', $identifier . '%')
-                        ->orWhere('full_name', 'like', $identifier . '%');
-                });
-            });
+            // Any part of the name or of the numbers, best matches first (2026-12-13) - the rule of /users and get-admins.
+            ->when(trim((string) $identifier) !== '', fn ($query) => PeopleSearch::apply($query, (string) $identifier));
     }
 
     public function getApproverPermissions(string $userUuid): array|HttpStatusCodeEnum

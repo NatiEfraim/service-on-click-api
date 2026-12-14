@@ -138,13 +138,13 @@ class OrgService
         return DB::transaction(function () use ($scope, $id, $code, $name, $data): array {
             $unit = $id ? Unit::query()->where('is_deleted', false)->findOrFail($id) : new Unit(['name' => $code]);
 
-            if ($unit->exists && $unit->name !== $code) {
-                throw new DomainError('האות של יחידה קיימת אינה ניתנת לשינוי', 422);
-            }
-
             $before = $unit->exists ? $this->unitRow($unit) : null;
             $previousApplicationId = $unit->exists ? $unit->applicationId() : null;
 
+            // The letter is the super admin's to change too (2026-12-13): validateUnit() above already refused one that
+            // another unit - a deleted one included - answers to, and nothing finds a unit by its letter any more
+            // (UnitEnum goes by the pinned ids, the application by application_id).
+            $unit->name = $code;
             $unit->internal_name = $name;
             $this->fillApplicationFields($unit, $data);
             $unit->save();
@@ -389,6 +389,13 @@ class OrgService
                 }
             }
 
+            // The org file carries the application's booking types of the unit and of each of its departments
+            // (2026-12-13): one of them given or taken away sends the unit's whole object again. A web-only type
+            // (ביטחון מידע, תקשוב) is not in that file, so it changes nothing there.
+            if ($this->touchesTheApplication([...array_diff($ids, $before), ...array_diff($before, $ids)])) {
+                Unit::markWaiting([$unit->id]);
+            }
+
             $this->audit->record([
                 'action' => 'org.unit.booking_types',
                 'entity_type' => 'unit',
@@ -446,6 +453,11 @@ class OrgService
                 DepartmentHasBookingType::query()->firstOrCreate(['department_id' => $department->id, 'booking_type_id' => $bookingTypeId]);
             }
 
+            // The department's list in the org file changed: it goes out again, inside its unit's object.
+            if ($this->touchesTheApplication([...array_diff($ids, $before), ...array_diff($before, $ids)])) {
+                Department::markWaiting([$department->id]);
+            }
+
             $this->audit->record([
                 'action' => 'org.department.booking_types',
                 'entity_type' => 'department',
@@ -457,6 +469,12 @@ class OrgService
 
             return ['department_id' => (int) $department->id, 'booking_type_ids' => $ids];
         });
+    }
+
+    /** @param array<int, int> $changedBookingTypeIds true when one of them is a booking type the application has (the org file carries those) */
+    private function touchesTheApplication(array $changedBookingTypeIds): bool
+    {
+        return array_intersect($changedBookingTypeIds, BookingTypeEnum::mobileSyncedIds()) !== [];
     }
 
     private function cleanBookingTypeIds(array $raw): array
