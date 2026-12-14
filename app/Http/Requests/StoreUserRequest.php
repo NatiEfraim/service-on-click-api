@@ -35,7 +35,7 @@ class StoreUserRequest extends FormRequest
             'personal_number' => ['required', 'regex:/^\d{7,8}$/', 'unique:users,personal_number'],
             'full_name' => ['required', 'max:30', "regex:/^[א-ת'\-\s]+$/u"],
             'phone' => ['nullable', PhoneNumber::RULE],
-            'unit_id' => ['required', 'integer', 'exists:units,id'],
+            'unit_id' => ['required', 'integer', Rule::exists('units', 'id')->where('in_system', true)],
             // Optional: an active department of the person's unit.
             'department_id' => [
                 'nullable',

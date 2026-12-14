@@ -32,6 +32,9 @@ return [
     'vatican' => [
         'url' => env('VATICAN_URL'),
         'token' => env('VATICAN_TOKEN'),
+        // The Vatican unit whose people vatican:sync-users brings in, by its name in Vatican's unit list.
+        // Vatican's full name, number included, as its unit list spells it.
+        'hatal_unit_name' => env('VATICAN_HATAL_UNIT_NAME', 'חט"ל 99'),
     ],
 
     'ict' => [

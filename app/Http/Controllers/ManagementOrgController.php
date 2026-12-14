@@ -29,7 +29,7 @@ class ManagementOrgController extends Controller
     /** Add a unit (code = its letter, name = what people see). */
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name', 'name_en', 'application_id', 'application_name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'vatican_id', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
@@ -40,6 +40,12 @@ class ManagementOrgController extends Controller
         $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'name_en', 'application_id', 'application_name']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
+    }
+
+    /** Vatican's units, for the new-unit select. */
+    public function vaticanUnits(): JsonResponse
+    {
+        return response()->json(['data' => $this->orgService->vaticanUnits($this->accessScope())], Response::HTTP_OK);
     }
 
     public function departments(int $unitId): JsonResponse

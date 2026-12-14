@@ -192,6 +192,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::get('/org', 'listing');
             // Super admin: a user's unit (and the department within it).
             Route::put('/users/{uuid}/unit', 'setUserUnit')->whereUuid('uuid');
+            Route::get('/org/vatican-units', 'vaticanUnits');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
             Route::delete('/org/units/{id}', 'archiveUnit')->whereNumber('id');
