@@ -8,8 +8,8 @@ use App\Enums\StatusBookingEnum;
 use App\Jobs\ImportApplicationLogJsonChunkJob;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Support\JsonTimestamp;
 use App\Traits\ReadsImportJsonFiles;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -146,10 +146,11 @@ class ImportApplicationLogService
             return 'missing or invalid personal_id';
         }
 
-        $createdAt = $logData['created_at'] ?? null;
+        // Unix seconds or "Y-m-d H:i:s" Israel time - both schemas take either since 2026-12-14.
+        $createdAt = JsonTimestamp::parse($logData['created_at'] ?? null);
 
-        if ((!is_int($createdAt) && !is_string($createdAt)) || !is_numeric($createdAt) || (int) $createdAt <= 0) {
-            return 'missing or invalid created_at';
+        if ($createdAt === null) {
+            return 'missing or invalid created_at ' . json_encode($logData['created_at'] ?? null);
         }
 
         $statusId = is_numeric($logData['status_id'] ?? null) && StatusBookingEnum::tryFrom((int) $logData['status_id']) !== null
@@ -161,7 +162,7 @@ class ImportApplicationLogService
             'action_type_id' => (int) $logData['action_type_id'],
             'status_id' => $statusId,
             'personal_id' => $personalId,
-            'created_at' => Carbon::createFromTimestamp((int) $createdAt, config('app.timezone')),
+            'created_at' => $createdAt,
         ];
     }
 

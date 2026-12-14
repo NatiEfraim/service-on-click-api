@@ -10,6 +10,7 @@ use App\Enums\DigitalHatchFileEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\User;
+use App\Support\JsonTimestamp;
 use App\Support\PhoneNumber;
 use App\Traits\GuardsDigitalHatchRuns;
 use App\Traits\HatchExportable;
@@ -204,8 +205,8 @@ class UsersExportService
 
             $personalId = UserService::normalizePersonalId($user->personal_id);
             $phone = PhoneNumber::clean($user->phone);
-            $createdAt = $user->created_at?->getTimestamp();
-            $updatedAt = $user->updated_at?->getTimestamp();
+            $createdAt = $user->created_at ? JsonTimestamp::format($user->created_at) : null;
+            $updatedAt = $user->updated_at ? JsonTimestamp::format($user->updated_at) : null;
 
             $missing = [];
 
@@ -253,8 +254,8 @@ class UsersExportService
                 'unit_id' => $unitId,
                 'booking_type_roles' => $bookingTypeRoles,
                 'department_id' => $departmentId,
-                'created_at' => (string) $createdAt,
-                'updated_at' => (string) $updatedAt,
+                'created_at' => $createdAt,
+                'updated_at' => $updatedAt,
             ];
             $waiting[$user->id] = $user->getRawOriginal('updated_at');
         }

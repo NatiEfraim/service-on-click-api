@@ -25,6 +25,7 @@ use App\Models\OptionField;
 use App\Models\SyncConflict;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
+use App\Support\JsonTimestamp;
 use App\Traits\ReadsImportJsonFiles;
 use App\Traits\ResolvesBarberSchedule;
 use Carbon\Carbon;
@@ -246,8 +247,8 @@ class ImportBookingService
             $bookingTypeId = (int) $booking->booking_type_id;
         }
 
-        $createdAt = $this->timeFromUnix($bookingData['created_at'] ?? null);
-        $updatedAt = $this->timeFromUnix($bookingData['updated_at'] ?? null) ?? $createdAt ?? now();
+        $createdAt = $this->timeOf($bookingData, 'created_at', $serialNumber);
+        $updatedAt = $this->timeOf($bookingData, 'updated_at', $serialNumber) ?? $createdAt ?? now();
         $createdAt ??= $updatedAt;
 
         $recordDepartmentId = is_numeric($bookingData['department_id'] ?? null)
@@ -982,12 +983,16 @@ class ImportBookingService
         return array_values(array_filter(array_is_list($value) ? $value : [$value], 'is_array'));
     }
 
-    private function timeFromUnix(mixed $value): ?Carbon
+    /** A time of the row - unix seconds or "Y-m-d H:i:s" Israel time; one in neither form is logged and read as missing. */
+    private function timeOf(array $bookingData, string $key, int $serialNumber): ?Carbon
     {
-        if ((!is_int($value) && !is_string($value)) || !is_numeric($value) || (int) $value <= 0) {
-            return null;
+        $value = $bookingData[$key] ?? null;
+        $time = JsonTimestamp::parse($value);
+
+        if ($time === null && $value !== null && $value !== '') {
+            Log::warning("ImportBookingService: booking {$serialNumber}: {$key} " . json_encode($value) . ' is neither unix seconds nor "Y-m-d H:i:s" - read as missing.');
         }
 
-        return Carbon::createFromTimestamp((int) $value, config('app.timezone'));
+        return $time;
     }
 }

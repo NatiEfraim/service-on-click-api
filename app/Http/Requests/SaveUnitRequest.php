@@ -16,8 +16,9 @@ class SaveUnitRequest extends FormRequest
     {
         return [
             'code' => ['required', 'string', 'max:10'],
-            // A new unit is picked from Vatican's list: its vatican_id, and the name comes from there. A rename sends the name.
-            'vatican_id' => [$this->isMethod('post') ? 'required' : 'prohibited', 'string', 'max:64'],
+            // A new unit is picked from Vatican's list: its vatican_id, and the name comes from there. A rename sends the
+            // name; a unit not linked to Vatican yet may send a vatican_id, once (OrgService::vaticanUnitToLink()).
+            'vatican_id' => $this->isMethod('post') ? ['required', 'string', 'max:64'] : ['sometimes', 'nullable', 'string', 'max:64'],
             'name' => [$this->isMethod('post') ? 'prohibited' : 'required', 'string', 'max:100'],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
             // What the mobile application knows the unit by; OrgRules checks the characters and that nobody else has them.
@@ -34,7 +35,8 @@ class SaveUnitRequest extends FormRequest
             'code.string' => 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית',
             'code.max' => 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית',
             'vatican_id.required' => 'יש לבחור יחידה מתוך רשימת Vatican',
-            'vatican_id.prohibited' => 'אי אפשר לשנות את היחידה ב-Vatican של יחידה קיימת',
+            'vatican_id.string' => 'יש לבחור יחידה מתוך רשימת Vatican',
+            'vatican_id.max' => 'יש לבחור יחידה מתוך רשימת Vatican',
             'name.prohibited' => 'שם של יחידה חדשה נלקח מ-Vatican',
             'name.required' => 'השם חייב להכיל בין 2 ל-40 תווים',
             'name.string' => 'השם חייב להכיל בין 2 ל-40 תווים',
