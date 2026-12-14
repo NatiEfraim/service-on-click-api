@@ -287,7 +287,7 @@ class VaticanSyncTest extends ManagementTestCase
         $this->assertSame($before, Unit::query()->count());
         $wing = Unit::withVatican()->where('vatican_id', '9002')->first();
         $this->assertFalse($wing->in_system);
-        $this->assertNull($wing->application_id, 'unknown to the application');
+        $this->assertSame((int) $wing->id, (int) $wing->application_id, 'never sent to the application, yet it answers to its own id - never null (2026-12-14)');
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->getJson('/api/bookings-super-admin-management/org')->assertJsonMissing(['vatican_id' => '9002']);
 
         // Created from the list: that very row joins the system.
@@ -296,7 +296,7 @@ class VaticanSyncTest extends ManagementTestCase
         $wing->refresh();
         $this->assertTrue($wing->in_system);
         $this->assertSame('W', $wing->name);
-        $this->assertNotNull($wing->application_id);
+        $this->assertSame((int) $wing->id, (int) $wing->application_id, 'joins the system with the number it had on the list: its own id');
         $this->assertFalse($wing->is_exported, 'waits for the next org file');
         $this->assertSame(1, Unit::withVatican()->where('vatican_id', '9002')->count());
         $this->assertSame($before + 1, Unit::query()->count());

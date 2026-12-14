@@ -55,6 +55,40 @@ class Unit extends Model
         return static::query()->withoutGlobalScope(self::IN_SYSTEM);
     }
 
+    /**
+     * HasApplicationId: a unit only on Vatican's list is never sent to the application. It still answers to a number -
+     * its own id by default, never null (2026-12-14) - but only until a unit of the system wants it. A unit made in code
+     * without in_system is one of the system (the column's default).
+     */
+    protected function isKnownToTheApplication(): bool
+    {
+        return $this->getAttribute('in_system') !== false;
+    }
+
+    /** HasApplicationId: the numbers the application knows are those of the units of the system. */
+    protected static function rowsOfTheApplication(): Builder
+    {
+        return static::query()->withoutGlobalScopes()->where('in_system', true);
+    }
+
+    /**
+     * HasApplicationId: a unit only on Vatican's list that answers to $number gives it up to a unit of the system
+     * (units.application_id is unique) and moves on to the first number above everything in use - never to null.
+     * The query builder: no event, so the row does not start waiting for an org file it is never in.
+     */
+    protected static function releaseApplicationId(int $number, int $exceptId): void
+    {
+        $holder = static::query()->withoutGlobalScopes()
+            ->where('in_system', false)
+            ->where('application_id', $number)
+            ->whereKeyNot($exceptId)
+            ->value('id');
+
+        if ($holder !== null) {
+            static::query()->withoutGlobalScopes()->whereKey($holder)->toBase()->update(['application_id' => static::numberAboveEverything()]);
+        }
+    }
+
     protected static function booted(): void
     {
         // units also holds Vatican's whole unit list (in_system false, 2026-12-14). The system - screens, exports,
@@ -67,6 +101,14 @@ class Unit extends Model
         static::creating(function (Unit $unit): void {
             if (trim((string) $unit->application_name) === '') {
                 $unit->application_name = mb_substr((string) $unit->name, 0, 40);
+            }
+        });
+
+        // A unit of the system that takes a number one of Vatican's rows answers to - typed on the organization screen,
+        // or given when the unit is made from the list - gets it: that row moves on first (releaseApplicationId()).
+        static::saving(function (Unit $unit): void {
+            if ($unit->isDirty('application_id') && $unit->application_id !== null && $unit->isKnownToTheApplication()) {
+                static::releaseApplicationId((int) $unit->application_id, (int) $unit->getKey());
             }
         });
 

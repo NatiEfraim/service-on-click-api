@@ -222,15 +222,13 @@ class JsonSchemaRangesTest extends ImportJsonTestCase
     public function test_a_unit_taken_from_far_down_vaticans_list_gets_a_number_within_range(): void
     {
         // Vatican's list lives in `units` too (in_system false), and a unit picked from it keeps its row - whose id is
-        // past 9,999 once the list is long. This one came after twelve thousand others.
+        // past 9,999 once the list is long. This one came after twelve thousand others, and - like every row of the
+        // list since 2026-12-14 - answers to its own id.
         $vaticanId = $this->vaticanUnit('יחידה מרשימת Vatican');
-        Unit::withVatican()->where('vatican_id', $vaticanId)->toBase()->update(['id' => 12000]);
+        Unit::withVatican()->where('vatican_id', $vaticanId)->toBase()->update(['id' => 12000, 'application_id' => 12000]);
 
-        // What the units of this system answer to; a unit only on Vatican's list answers to nothing.
-        $taken = array_merge(
-            Unit::withVatican()->whereNotNull('application_id')->pluck('application_id')->map(fn ($id): int => (int) $id)->all(),
-            Unit::query()->whereNull('application_id')->pluck('id')->map(fn ($id): int => (int) $id)->all(),
-        );
+        // What the units of this system answer to; a row only on Vatican's list gives its number up to them.
+        $taken = Unit::query()->get()->map(fn (Unit $unit): int => $unit->applicationId())->all();
         $lowestFree = 1;
 
         while (in_array($lowestFree, $taken, true)) {

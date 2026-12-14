@@ -197,8 +197,10 @@ class OrgService
             $unit->internal_name = $name;
             $this->fillApplicationFields($unit, $data);
 
-            // The row existed before (Vatican's), so HasApplicationId's on-create default does not run: same default here.
-            if ($unit->application_id === null) {
+            // A row of Vatican's list joins the system with the number it has had there - its own id by default
+            // (2026-12-14) - while that number is in the application's range. Outside it, or with none, it takes the
+            // default a new unit gets, and a row of Vatican's list holding that number moves on (Unit::saving).
+            if ($unit->application_id === null || (int) $unit->application_id > OrgRules::APPLICATION_ID_MAX) {
                 $unit->application_id = Unit::freeApplicationId((int) $unit->id);
             }
 
