@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\RoleEnum;
+use App\Enums\PermissionEnum;
 use App\Models\BookingTypeHasRole;
 
 /**
@@ -166,6 +167,7 @@ final class ViewAs
         }
 
         return [
+            ...self::domainOffers($real),
             [[
                 RoleEnum::APPROVER,
                 RoleEnum::VICE_APPROVER,
@@ -185,6 +187,34 @@ final class ViewAs
                 RoleEnum::USER,
             ], $real->infosecAdminOfBookingTypeIds()],
         ];
+    }
+
+    /** Domain staff can narrow to roles they hold; owners can inspect their own route's staff. */
+    private static function domainOffers(AccessScope $real): array
+    {
+        $offers = [];
+        foreach ($real->permissions as $name) {
+            $parsed = PermissionEnum::parsePermissionName($name);
+            if ($parsed === null) {
+                continue;
+            }
+            $role = RoleEnum::fromSpatieRole($parsed['permission']->trimSuffix());
+            $typeId = $parsed['booking_type_id'];
+            $ictDesk = $role === RoleEnum::VICE_APPROVER
+                && $real->workflow()->hasRoute($typeId)
+                && $real->workflow()->routeFor($typeId)->ownerRole() === RoleEnum::ADMIN_ICT;
+            if ($ictDesk || in_array($role, [RoleEnum::ADMIN_ICT, RoleEnum::ADMIN_INFOSEC, RoleEnum::INFOSEC_OFFICER, RoleEnum::ICT_HANDLER, RoleEnum::INTERVIEW_COORDINATOR], true)) {
+                $offers[] = [[$role], [$typeId]];
+            }
+        }
+        foreach ($real->routeOwnerBookingTypeIds() as $typeId) {
+            $roles = array_values(array_filter(
+                $real->workflow()->routeFor($typeId)->roles(),
+                fn (RoleEnum $role): bool => !in_array($role, RoleEnum::commanderRoles(), true),
+            ));
+            $offers[] = [$roles, [$typeId]];
+        }
+        return $offers;
     }
 
     /** The types the role is handed out on at all, read where the rest of the system reads it. @return array<int, int> */
