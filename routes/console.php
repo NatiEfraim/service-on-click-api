@@ -35,21 +35,11 @@ Schedule::command(ExportBookingStatusJsonFtpCommand::class)
     ->onOneServer()
     ->withoutOverlapping(15);
 
-// Schedule::command(ExportSysRefJsonFtpCommand::class)
-//     ->everyFifteenMinutes()
-//     ->timezone(config('app.timezone'))
-//     ->onOneServer()
-//     ->withoutOverlapping(15);
-
-// r2b: the organization file (every unit with its departments) through the hatch - the tree changes rarely, so once an
-// hour at minute 5 is enough. ONLY FOR THE PROD BRANCH: keep it commented here and uncomment it on prod, and only ONE
-// of the two org lines (this one or the :bucket one below) - they share the units.is_exported / departments.is_exported
-// flag, so whichever runs first takes the delta.
-// Schedule::command(ExportOrgJsonFtpCommand::class)
-//     ->hourlyAt(5)
-//     ->timezone(config('app.timezone'))
-//     ->onOneServer()
-//     ->withoutOverlapping(15);
+Schedule::command(ExportSysRefJsonFtpCommand::class)
+    ->everyFifteenMinutes()
+    ->timezone(config('app.timezone'))
+    ->onOneServer()
+    ->withoutOverlapping(15);
 
 
 // r2b: the users file to the bucket - every 10 minutes.
