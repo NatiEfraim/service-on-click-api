@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Unit extends Model
@@ -16,6 +17,11 @@ class Unit extends Model
         'name_en',
         'application_id',
         'application_name',
+        'vatican_id',
+        'in_system',
+        'vatican_name',
+        'is_active',
+        'synced_at',
         'is_exported',
         'is_deleted',
         'created_at',
@@ -32,10 +38,31 @@ class Unit extends Model
     protected $casts = [
         'is_exported' => 'boolean',
         'is_deleted' => 'boolean',
+        'in_system' => 'boolean',
+        'is_active' => 'boolean',
+        'synced_at' => 'datetime',
     ];
+
+    /** The global scope that hides Vatican-only rows (in_system false). */
+    public const IN_SYSTEM = 'in_system';
+
+    /**
+     * Every row, Vatican's list included - for the Vatican sync and the "new unit" picker only. Everything else uses
+     * Unit::query(), which sees this system's units alone.
+     */
+    public static function withVatican(): Builder
+    {
+        return static::query()->withoutGlobalScope(self::IN_SYSTEM);
+    }
 
     protected static function booted(): void
     {
+        // units also holds Vatican's whole unit list (in_system false, 2026-12-14). The system - screens, exports,
+        // permissions, relations - sees its own units only, exactly as before.
+        static::addGlobalScope(self::IN_SYSTEM, function (Builder $query): void {
+            $query->where($query->getModel()->qualifyColumn('in_system'), true);
+        });
+
         // A new unit is known to the application by its letter until the super admin gives it another name there.
         static::creating(function (Unit $unit): void {
             if (trim((string) $unit->application_name) === '') {

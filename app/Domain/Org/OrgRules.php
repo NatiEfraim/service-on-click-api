@@ -4,7 +4,11 @@ namespace App\Domain\Org;
 
 final class OrgRules
 {
-    public static function validateUnit(array $data, array $others): ?string
+    /** A unit name taken from Vatican: units.internal_name holds up to this many characters. */
+    public const VATICAN_NAME_MAX = 100;
+
+    /** @param bool $fromVatican the name is Vatican's own (picked from its list, not typed): only its length is checked */
+    public static function validateUnit(array $data, array $others, bool $fromVatican = false): ?string
     {
         $code = strtoupper(trim((string) ($data['code'] ?? '')));
         $name = trim((string) ($data['name'] ?? ''));
@@ -13,7 +17,11 @@ final class OrgRules
             return 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית';
         }
 
-        if ($error = self::validateName($name)) {
+        if ($fromVatican) {
+            if ($name === '' || mb_strlen($name) > self::VATICAN_NAME_MAX) {
+                return 'שם היחידה מ-Vatican ריק או ארוך מדי';
+            }
+        } elseif ($error = self::validateName($name)) {
             return $error;
         }
 

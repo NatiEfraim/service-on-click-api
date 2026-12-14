@@ -40,7 +40,7 @@ class AssignAdminRoleRequest extends FormRequest
                 'nullable',
                 'integer',
                 Rule::in(array_column(UnitEnum::cases(), 'value')),
-                'exists:units,id',
+                Rule::exists('units', 'id')->where('in_system', true),
             ],
             // Optional; kept in the audit log.
             'reason' => 'nullable|string|max:500',

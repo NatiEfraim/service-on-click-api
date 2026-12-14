@@ -44,11 +44,31 @@ class OrgService
             // What the mobile application knows the unit by (the org file's unit_id / application_name).
             'application_id' => $unit->applicationId(),
             'application_name' => $unit->applicationName(),
+            // The Vatican unit it was made from (null for a unit made before the list).
+            'vatican_id' => $unit->vatican_id,
             'users' => (int) ($usersByUnit[$unit->id] ?? 0),
             'booking_type_ids' => ($unitTypes[$unit->id] ?? collect())->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->values()->all(),
             'departments' => ($departments[$unit->id] ?? collect())
                 ->map(fn (Department $department): array => $this->departmentRow($department, $usersByDepartment, $departmentTypes))->values()->all(),
         ])->all();
+    }
+
+    /**
+     * Vatican's units, for the new-unit select (vatican:sync-units keeps them in `units` every night): the active ones
+     * by name, each saying whether it is already a unit of this system.
+     * @return array<int, array{vatican_id: string, name: string, used: bool}>
+     */
+    public function vaticanUnits(AccessScope $scope): array
+    {
+        $this->need($scope, 'org.unit.create');
+
+        return Unit::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->orderBy('vatican_name')->get()
+            ->map(fn (Unit $unit): array => [
+                'vatican_id' => (string) $unit->vatican_id,
+                'name' => (string) $unit->vatican_name,
+                'used' => $unit->in_system && !$unit->is_deleted,
+            ])
+            ->all();
     }
 
     private function departmentTypeIds()
@@ -106,11 +126,32 @@ class OrgService
 
         $otherUnits = Unit::query()->when($id, fn ($query) => $query->where('id', '!=', $id))->get();
 
+        // A new unit is picked from Vatican's list (the units rows with in_system false), never typed: its name is
+        // Vatican's, and that very row becomes the unit. An existing unit keeps its link; one made before the list
+        // existed is edited as before.
+        $vaticanUnit = null;
+
+        if (!$id) {
+            $vaticanUnit = Unit::withVatican()->where('is_active', true)->where('vatican_id', (string) ($data['vatican_id'] ?? ''))->first();
+
+            if ($vaticanUnit === null) {
+                throw new DomainError('יש לבחור יחידה מתוך רשימת Vatican', 422);
+            }
+
+            if ($vaticanUnit->in_system) {
+                throw new DomainError('היחידה הזו מ-Vatican כבר קיימת במערכת', 422);
+            }
+
+            $data['name'] = (string) $vaticanUnit->vatican_name;
+        }
+
+        $fromVatican = $vaticanUnit !== null || ($id && filled(Unit::query()->whereKey($id)->value('vatican_id')));
+
         $others = $otherUnits
             ->map(fn (Unit $unit): array => ['code' => $unit->name, 'name' => $unit->displayName()])
             ->all();
 
-        if ($error = OrgRules::validateUnit($data, $others)) {
+        if ($error = OrgRules::validateUnit($data, $others, $fromVatican)) {
             throw new DomainError($error, 422);
         }
 
@@ -135,11 +176,19 @@ class OrgService
             throw new DomainError($error, 422);
         }
 
-        return DB::transaction(function () use ($scope, $id, $code, $name, $data): array {
-            $unit = $id ? Unit::query()->where('is_deleted', false)->findOrFail($id) : new Unit(['name' => $code]);
+        return DB::transaction(function () use ($scope, $id, $code, $name, $data, $vaticanUnit): array {
+            // A new unit: Vatican's row of it joins the system (it waits for the next org file like any new unit).
+            $unit = $id ? Unit::query()->where('is_deleted', false)->findOrFail($id) : $vaticanUnit;
+            $isNew = !$id;
 
-            $before = $unit->exists ? $this->unitRow($unit) : null;
-            $previousApplicationId = $unit->exists ? $unit->applicationId() : null;
+            if ($isNew) {
+                $unit->in_system = true;
+                $unit->is_deleted = false;
+                $unit->is_exported = false;
+            }
+
+            $before = $isNew ? null : $this->unitRow($unit);
+            $previousApplicationId = $isNew ? null : $unit->applicationId();
 
             // The letter is the super admin's to change too (2026-12-13): validateUnit() above already refused one that
             // another unit - a deleted one included - answers to, and nothing finds a unit by its letter any more
@@ -147,6 +196,12 @@ class OrgService
             $unit->name = $code;
             $unit->internal_name = $name;
             $this->fillApplicationFields($unit, $data);
+
+            // The row existed before (Vatican's), so HasApplicationId's on-create default does not run: same default here.
+            if ($unit->application_id === null) {
+                $unit->application_id = Unit::freeApplicationId((int) $unit->id);
+            }
+
             $unit->save();
 
             // The users file carries the unit's application id as every person's unit_id: a new one is news for all of them.
