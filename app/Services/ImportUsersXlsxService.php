@@ -8,6 +8,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
 use App\Models\Department;
+use App\Models\Rank;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -486,11 +487,25 @@ class ImportUsersXlsxService
 
     private function revokeMissing(Collection $filePermissions): void
     {
+        $carBooking = PermissionEnum::USER->keyForBooking(BookingTypeEnum::CAR_BOOKING);
+
         foreach ($filePermissions->keys() as $name) {
             $users = User::query()
                 ->whereHas('permissions', fn ($query) => $query->where('name', $name))
                 ->whereNotIn('id', array_keys($this->userIdsInFile))
+                ->with('rank')
                 ->get();
+
+            // Car booking comes with the rank too (asked 2026-12-15): a סגן or a סרן has it from vatican:sync-users, so
+            // the file leaves theirs alone - or they would lose it until that night and go to the application twice.
+            if ($name === $carBooking) {
+                [$kept, $users] = $users->partition(fn (User $user): bool => $user->rank?->grantsCarBooking() === true);
+
+                if ($kept->isNotEmpty()) {
+                    $this->messages[] = $message = "{$name} kept by {$kept->count()} people not in the file, whose rank grants it (" . implode(', ', Rank::CAR_BOOKING_NAMES) . ').';
+                    Log::info('ImportUsersXlsxService: ' . $message);
+                }
+            }
 
             foreach ($users as $user) {
                 $user->revokePermissionTo($name);

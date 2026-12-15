@@ -31,6 +31,7 @@ class User extends Authenticatable
         'phone',
         'unit_id',
         'department_id',
+        'rank_id',
         'is_deleted',
     ];
 
@@ -82,6 +83,12 @@ class User extends Authenticatable
     public function department()
     {
         return $this->belongsTo(Department::class, 'department_id');
+    }
+
+    /** The person's rank, one of Vatican's (vatican:sync-users fills rank_id); null while Vatican gives none. */
+    public function rank()
+    {
+        return $this->belongsTo(Rank::class, 'rank_id');
     }
 
     public function actorId(): ?string
