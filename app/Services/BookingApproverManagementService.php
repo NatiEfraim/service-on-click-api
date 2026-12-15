@@ -15,6 +15,7 @@ use App\Exceptions\DomainError;
 use App\Http\Resources\DashboardStatusResource;
 use App\Http\Resources\GetSystemReferencesResource;
 use App\Models\BarberBooking;
+use App\Support\AccessScope;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingTypeHasStatus;
 use App\Models\SystemReference;
@@ -63,6 +64,7 @@ class BookingApproverManagementService
             $dashboardQuery = Booking::with('status:id,display_name', 'bookingValue', 'viceApprovers')
                 ->where('booking_type_id', $bookingType->id)
                 ->where('unit_id', $this->authUser->unit_id);
+            AccessScope::forRequest($this->authUser)->applyToBookings($dashboardQuery);
 
             if (!empty($viceApproversUuids)) {
                 $viceApproversIds = User::whereIn('uuid', $viceApproversUuids)->pluck('id')->toArray();
@@ -228,6 +230,7 @@ class BookingApproverManagementService
             ])
                 ->where('booking_type_id', $bookingTypeId)
                 ->where('unit_id', $this->authUser->unit_id);
+            AccessScope::forRequest($this->authUser)->applyToBookings($bookingQuery);
             if (!is_null($serialNumber)) {
                 $bookingQuery->where('serial_number', 'like', '%' . $serialNumber . '%');
             }
@@ -340,6 +343,11 @@ class BookingApproverManagementService
             $haircutTime = $this->barberHaircutTime();
 
             $takenPerDate = BarberBooking::query()
+                ->whereHas('booking', function (Builder $bookingQuery): void {
+                    $bookingQuery->where('unit_id', $this->authUser->unit_id)
+                        ->where('booking_type_id', BookingTypeEnum::BARBER_BOOKING->getBookingTypeId());
+                    AccessScope::forRequest($this->authUser)->applyToBookings($bookingQuery);
+                })
                 ->where('is_deleted', false)
                 ->selectRaw('date, COUNT(*) as taken')
                 ->groupBy('date')
@@ -401,7 +409,9 @@ class BookingApproverManagementService
                 ->whereHas('booking', function ($bookingQuery) use ($statusIds) {
                     $bookingQuery
                         ->where('booking_type_id', BookingTypeEnum::BARBER_BOOKING->getBookingTypeId())
-                        ->whereIn('status_id', $statusIds);
+                        ->whereIn('status_id', $statusIds)
+                        ->where('unit_id', $this->authUser->unit_id);
+                    AccessScope::forRequest($this->authUser)->applyToBookings($bookingQuery);
                 })
                 ->when($dateQuery, function ($query) use ($dateQuery) {
                     $query->whereDate('date', $dateQuery);
@@ -574,7 +584,8 @@ class BookingApproverManagementService
 
         $q = Booking::query()
             ->where('booking_type_id', $bookingTypeId)
-            ->where('unit_id', Auth::user()->unit_id);
+            ->where('unit_id', $this->authUser->unit_id);
+        AccessScope::forRequest($this->authUser)->applyToBookings($q);
 
         if (!empty($viceApproversUuids)) {
             $viceApproversIds = User::whereIn('uuid', $viceApproversUuids)->pluck('id')->toArray();

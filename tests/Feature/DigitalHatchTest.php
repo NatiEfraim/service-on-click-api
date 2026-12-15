@@ -13,6 +13,7 @@ use App\Services\StorageService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 
 /**
@@ -45,21 +46,13 @@ class DigitalHatchTest extends HatchTestCase
 
         $service = app(DigitalHatchService::class);
 
-        $taken = $service->importBookings(sync: true);
-
-        $this->assertSame([], $taken['errors']);
-        $this->assertSame('FTP folder /' . self::BLACK_TO_RED, $taken['source']);
-        $this->assertSame([self::BOOKINGS_ON_FTP], $taken['fetched']);
-        $this->assertSame([], $taken['imported']['errors']);
-        $this->assertSame(['file' => self::BOOKINGS_ON_FTP, 'rows' => 1, 'chunks' => 1, 'moved_to' => 'loaded-json/' . self::BOOKINGS_ON_FTP], array_intersect_key(
-            $taken['imported']['files'][0], array_flip(['file', 'rows', 'chunks', 'moved_to'])
-        ));
+        $this->assertTrue($service->importBookings(sync: true));
+        $this->assertSame($bookings, $this->bucket()->get('loaded-json/' . self::BOOKINGS_ON_FTP));
         $this->assertTrue(Booking::where('serial_number', 5101)->exists());
 
         // The logs belong to a booking, so they come second.
-        $taken = $service->importApplicationLogs(sync: true);
-
-        $this->assertSame([self::LOGS_ON_FTP], $taken['fetched']);
+        $this->assertTrue($service->importApplicationLogs(sync: true));
+        $this->assertSame($logs, $this->bucket()->get('loaded-json/' . self::LOGS_ON_FTP));
         $this->assertSame(1, ApplicationLog::count());
 
         // The folder the importers read is empty again, the files are in loaded-json under the names they had on the FTP.
@@ -77,9 +70,16 @@ class DigitalHatchTest extends HatchTestCase
         $this->assertTrue($this->ftp()->exists(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP));
 
         // Taken once: the second run finds nothing new.
-        $again = $service->importBookings(sync: true);
-        $this->assertSame([], $again['fetched']);
-        $this->assertSame([], $again['imported']['files']);
+        $before = Booking::where('serial_number', 5101)->firstOrFail()->getAttributes();
+        $this->assertTrue($service->importBookings(sync: true));
+        $this->assertTrue($service->importApplicationLogs(sync: true));
+        $this->assertSame($before, Booking::where('serial_number', 5101)->firstOrFail()->getAttributes());
+        $this->assertSame(1, Booking::where('serial_number', 5101)->count());
+        $this->assertSame(1, ApplicationLog::count());
+        $this->assertSame(2, DigitalHatchFetchedFile::count());
+        $this->assertCount(2, $this->bucket()->files('loaded-json'));
+        $this->assertSame([], $this->bucket()->files('import-json'));
+        $this->assertCount(6, $this->ftp()->files(self::BLACK_TO_RED), 'the FTP is never cleaned');
     }
 
     public function test_a_file_still_being_uploaded_waits_for_the_next_run(): void
@@ -87,18 +87,19 @@ class DigitalHatchTest extends HatchTestCase
         $partial = 'SrvOnClick_b2r_export_bookings_2026-11-02_09-00-00.json';
         $this->ftp()->put(self::BLACK_TO_RED . $partial, '{"bookings": [');
 
-        $first = app(DigitalHatchService::class)->importBookings(sync: true);
-
-        $this->assertSame([], $first['fetched']);
-        $this->assertStringContainsString($partial, $first['errors'][0]);
+        Log::spy();
+        $this->assertImportFails(fn () => app(DigitalHatchService::class)->importBookings(sync: true), '1 export_bookings files could not be taken from the hatch');
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message): bool => str_contains($message, $partial) && str_contains($message, 'not valid json'))->once();
+        $this->assertSame('{"bookings": [', $this->ftp()->get(self::BLACK_TO_RED . $partial));
+        $this->assertSame([], $this->bucket()->files('loaded-json'));
+        $this->assertSame(0, Booking::count());
         $this->assertSame([], $this->bucket()->files('import-json'));
         $this->assertSame(0, DigitalHatchFetchedFile::count(), 'not marked, so it is tried again');
 
         $this->ftp()->put(self::BLACK_TO_RED . $partial, json_encode(['bookings' => []]));
-        $second = app(DigitalHatchService::class)->importBookings(sync: true);
-
-        $this->assertSame([], $second['errors']);
-        $this->assertSame([$partial], $second['fetched']);
+        $this->assertTrue(app(DigitalHatchService::class)->importBookings(sync: true));
+        $this->assertSame([], $this->bucket()->files('import-json'));
+        $this->assertSame([['file_name' => $partial, 'stream' => 'export_bookings', 'source' => 'ftp']], DigitalHatchFetchedFile::get(['file_name', 'stream', 'source'])->toArray());
         $this->assertTrue($this->bucket()->exists('loaded-json/' . $partial));
     }
 
@@ -107,13 +108,13 @@ class DigitalHatchTest extends HatchTestCase
         $this->ftp()->put(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP, json_encode(['bookings' => [$this->foodBooking(5201)]]));
         $service = app(DigitalHatchService::class);
 
-        $this->assertSame([self::BOOKINGS_ON_FTP], $service->importBookings(sync: true)['fetched']);
-        $this->assertSame([], $service->importBookings(sync: true)['fetched']);
-
-        $again = $service->importBookings(force: true, sync: true);
-
-        $this->assertSame([self::BOOKINGS_ON_FTP], $again['fetched']);
-        $this->assertSame(1, $again['imported']['files'][0]['stats']['unchanged'], 'the booking is found by its serial number');
+        $this->assertTrue($service->importBookings(sync: true));
+        $before = Booking::where('serial_number', 5201)->firstOrFail()->getAttributes();
+        $this->assertTrue($service->importBookings(sync: true));
+        $this->assertCount(1, $this->bucket()->files('loaded-json'), 'ordinary repeat takes no second copy');
+        $this->assertTrue($service->importBookings(force: true, sync: true));
+        $this->assertSame($before, Booking::where('serial_number', 5201)->firstOrFail()->getAttributes(), 'the booking is found by its serial number and remains unchanged');
+        $this->assertSame([], $this->bucket()->files('import-json'));
         $this->assertSame(1, Booking::where('serial_number', 5201)->count());
         $this->assertSame(1, DigitalHatchFetchedFile::count(), 'one row per file name');
         $this->assertCount(2, $this->bucket()->files('loaded-json'), 'the second copy got the time in its name');
@@ -136,9 +137,16 @@ class DigitalHatchTest extends HatchTestCase
         $this->ftp()->put(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP, json_encode(['bookings' => [$this->foodBooking(5701)]]));
         $service = app(DigitalHatchService::class);
 
-        $this->assertSame([], $service->importBookings(sync: true)['fetched']);
-
-        $this->assertSame([self::BOOKINGS_ON_FTP], $service->importBookings(force: true, sync: true)['fetched']);
+        $before = Booking::where('serial_number', 5701)->firstOrFail()->getAttributes();
+        $this->assertTrue($service->importBookings(sync: true));
+        $this->assertCount(2, $this->bucket()->files('loaded-json'), 'no extra copy without force');
+        $this->assertSame('bucket', DigitalHatchFetchedFile::where('file_name', self::BOOKINGS_ON_FTP)->value('source'));
+        $this->assertTrue($service->importBookings(force: true, sync: true));
+        $this->assertCount(3, $this->bucket()->files('loaded-json'), 'force takes another copy');
+        $this->assertSame($before, Booking::where('serial_number', 5701)->firstOrFail()->getAttributes());
+        $this->assertSame(1, Booking::where('serial_number', 5701)->count());
+        $this->assertSame(1, ApplicationLog::count());
+        $this->assertSame([], $this->bucket()->files('import-json'));
         $this->assertSame('ftp', DigitalHatchFetchedFile::where('file_name', self::BOOKINGS_ON_FTP)->value('source'), 'taken again on purpose: the row says how it came now');
         $this->assertSame(2, DigitalHatchFetchedFile::count());
     }
@@ -148,10 +156,10 @@ class DigitalHatchTest extends HatchTestCase
         $this->putBookingFile([$this->foodBooking(5301)]);
         $this->useUnreachableFtp();
 
-        $result = app(DigitalHatchService::class)->importBookings(sync: true);
-
-        $this->assertNotSame([], $result['errors'], 'the FTP error is not hidden');
-        $this->assertSame([], $result['fetched']);
+        $this->assertImportFails(fn () => app(DigitalHatchService::class)->importBookings(sync: true), '1 export_bookings files could not be taken from the hatch');
+        $this->assertSame([], $this->bucket()->files('import-json'));
+        $this->assertTrue($this->bucket()->exists('loaded-json/' . self::BOOKINGS_FILE));
+        $this->assertSame('bucket', DigitalHatchFetchedFile::where('file_name', self::BOOKINGS_FILE)->value('source'));
         $this->assertTrue(Booking::where('serial_number', 5301)->exists(), 'what already waits in the bucket is imported anyway');
     }
 
@@ -165,18 +173,20 @@ class DigitalHatchTest extends HatchTestCase
             $table->dropColumn('stream');
         });
 
+        Log::spy();
         try {
-            $result = app(DigitalHatchService::class)->importBookings(sync: true);
+            $this->assertImportFails(fn () => app(DigitalHatchService::class)->importBookings(sync: true), '1 export_bookings files could not be taken from the hatch');
         } finally {
             Schema::table('digital_hatch_fetched_files', function (Blueprint $table): void {
                 $table->string('stream', 30)->default('')->index();
             });
         }
 
-        $this->assertSame([], $result['fetched']);
-        $this->assertStringContainsString('digital_hatch_fetched_files cannot be written', $result['errors'][0]);
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'digital_hatch_fetched_files cannot be written'))->once();
+        $this->assertSame(0, DigitalHatchFetchedFile::count());
+        $this->assertTrue($this->ftp()->exists(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP));
         $this->assertSame([], $this->bucket()->files('import-json'), 'nothing landed, so nothing is taken twice');
-        $this->assertSame([], $result['imported']['files']);
+        $this->assertSame([], $this->bucket()->files('loaded-json'));
         $this->assertSame(0, Booking::count());
     }
 
@@ -185,13 +195,23 @@ class DigitalHatchTest extends HatchTestCase
         $this->ftp()->put(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP, json_encode(['bookings' => [$this->foodBooking(5601)]]));
         $this->partialMock(StorageService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('putJsonToBucket')->once()->andThrow(new \RuntimeException('bucket full'));
+            $mock->shouldReceive('putJsonToBucket')->once()->passthru();
         });
 
-        $result = app(DigitalHatchService::class)->importBookings(sync: true);
-
-        $this->assertSame([], $result['fetched']);
-        $this->assertStringContainsString('bucket full', $result['errors'][0]);
+        Log::spy();
+        $this->assertImportFails(fn () => app(DigitalHatchService::class)->importBookings(sync: true), '1 export_bookings files could not be taken from the hatch');
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message): bool => str_contains($message, 'bucket full'))->once();
         $this->assertSame(0, DigitalHatchFetchedFile::count());
+        $this->assertSame(0, Booking::count());
+        $this->assertSame([], $this->bucket()->files('import-json'));
+        $this->assertSame([], $this->bucket()->files('loaded-json'));
+        $this->assertTrue($this->ftp()->exists(self::BLACK_TO_RED . self::BOOKINGS_ON_FTP));
+
+        // The one-shot storage failure is gone; the same name must be retried successfully.
+        $this->assertTrue(app(DigitalHatchService::class)->importBookings(sync: true));
+        $this->assertSame(1, Booking::where('serial_number', 5601)->count());
+        $this->assertSame(1, DigitalHatchFetchedFile::count());
+        $this->assertTrue($this->bucket()->exists('loaded-json/' . self::BOOKINGS_ON_FTP));
     }
 
     //----------------------------- The files and images ------------------------------------//
@@ -208,22 +228,16 @@ class DigitalHatchTest extends HatchTestCase
         $this->ftp()->put(self::ATTACHMENTS . 'Other_abc.pdf', 'x');
         $this->ftp()->put(self::ATTACHMENTS . 'srvonclickfiles_abc.pdf', 'x');
 
-        $result = app(DigitalHatchService::class)->importFiles();
-
-        $this->assertSame([], $result['errors']);
-        $this->assertSame('FTP folder /' . self::ATTACHMENTS, $result['source']);
-        $this->assertSame([self::DOC . '.docx', self::PDF . '.pdf'], $result['fetched']);
+        // Unknown extensions are inspected by bytes. Invalid executable bytes are reported,
+        // while the valid attachments are still landed and imported.
+        $this->assertImportFails(fn () => app(DigitalHatchService::class)->importFiles(), '1 attachment files could not be taken from the hatch');
 
         // The file a booking names is saved: copied to files, the received one moved to loaded-files, the row knows where its bytes are.
         $this->assertSame('%PDF-1.4 a', $this->bucket()->get('files/' . self::PDF . '.pdf'));
         $this->assertSame('%PDF-1.4 a', $this->bucket()->get('loaded-files/' . self::PDF . '.pdf'));
         $this->assertSame('files/' . self::PDF . '.pdf', File::where('name', self::PDF)->value('path'));
-        $this->assertSame(1, $result['imported']['linked']);
-        $this->assertSame(1, $result['imported']['moved']);
-        $this->assertSame(2, $result['imported']['in_bucket']);
 
         // The document no booking names yet waits in the inbox, copied nowhere.
-        $this->assertSame(1, $result['imported']['unclaimed']);
         $this->assertSame(['import-files/' . self::DOC . '.docx'], $this->bucket()->files('import-files'));
         $this->assertSame(['files/' . self::PDF . '.pdf'], $this->bucket()->files('files'));
 
@@ -236,10 +250,14 @@ class DigitalHatchTest extends HatchTestCase
         $this->putBookingFile([$this->foodBooking(5402, ['files' => [['file_id' => 8, 'path' => self::DOC]]])]);
         app(ImportBookingService::class)->importFromBucket(sync: true);
 
-        $again = app(DigitalHatchService::class)->importFiles();
-
-        $this->assertSame([], $again['fetched'], 'taken once');
-        $this->assertSame(1, $again['imported']['moved']);
+        $loadedBefore = $this->bucket()->files('loaded-files');
+        $this->assertImportFails(fn () => app(DigitalHatchService::class)->importFiles(), '1 attachment files could not be taken from the hatch');
+        $this->assertSame(2, DigitalHatchFetchedFile::where('stream', 'attachments')->count());
+        $this->assertCount(count($loadedBefore) + 1, $this->bucket()->files('loaded-files'), 'only the newly claimed document is moved');
+        $this->assertSame('%PDF-1.4 a', $this->bucket()->get('files/' . self::PDF . '.pdf'));
+        $this->assertTrue($this->ftp()->exists(self::ATTACHMENTS . self::PDF . '.exe'));
+        $this->assertFalse($this->bucket()->exists('import-files/' . self::PDF . '.exe'));
+        $this->assertFalse($this->bucket()->exists('files/' . self::PDF . '.exe'));
         $this->assertSame('files/' . self::DOC . '.docx', File::where('name', self::DOC)->value('path'));
         $this->assertSame([], $this->bucket()->files('import-files'));
         $this->assertSame('PK docx', $this->bucket()->get('loaded-files/' . self::DOC . '.docx'));
@@ -255,39 +273,44 @@ class DigitalHatchTest extends HatchTestCase
         $this->ftp()->put(self::ATTACHMENTS . self::PDF . '.pdf', 'x');
 
         $service = app(DigitalHatchService::class);
-        $this->assertSame(['enabled' => false], $service->importBookings());
-        $this->assertSame(['enabled' => false], $service->importApplicationLogs());
-        $this->assertSame(['enabled' => false], $service->importFiles());
+        $this->assertFalse($service->importBookings());
+        $this->assertFalse($service->importApplicationLogs());
+        $this->assertFalse($service->importFiles());
         $this->assertSame([], $this->bucket()->allFiles());
 
         foreach (['importBookingJson:ftp', 'importApplicationLogJson:ftp', 'importFile:ftp'] as $command) {
             $this->assertSame(0, Artisan::call($command, ['--sync' => true]));
-            $this->assertStringContainsString('switched off (HATCH_ENABLED=false)', Artisan::output());
+            $this->assertSame([], $this->bucket()->files('import-json'));
+            $this->assertSame([], $this->bucket()->files('import-files'));
+            $this->assertSame(0, DigitalHatchFetchedFile::count());
         }
     }
 
-    public function test_the_ftp_commands_report_what_they_took_and_what_became_of_it(): void
+    public function test_the_ftp_commands_log_what_they_took_and_what_became_of_it(): void
     {
         $this->ftp()->put(self::BLACK_TO_RED . self::LOGS_ON_FTP, json_encode(['application_logs' => []]));
         $this->ftp()->put(self::ATTACHMENTS . self::PDF . '.pdf', 'x');
 
+        Log::spy();
         $this->assertSame(0, Artisan::call('importApplicationLogJson:ftp', ['--sync' => true]));
-        $output = Artisan::output();
-        $this->assertStringContainsString('Source: FTP folder /' . self::BLACK_TO_RED, $output);
-        $this->assertStringContainsString('Taken into the bucket: ' . self::LOGS_ON_FTP, $output);
-        $this->assertStringContainsString(self::LOGS_ON_FTP . ': 0 logs in 0 chunks saved, file moved to loaded-json/' . self::LOGS_ON_FTP, $output);
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, '1 files landed from FTP folder /' . self::BLACK_TO_RED))->once();
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, self::LOGS_ON_FTP . ': 0 rows in 0 chunks saved, file moved to loaded-json/' . self::LOGS_ON_FTP))->once();
+        $this->assertSame('{"application_logs":[]}', $this->bucket()->get('loaded-json/' . self::LOGS_ON_FTP));
 
         $this->assertSame(0, Artisan::call('importFile:ftp', ['--sync' => true]));
-        $output = Artisan::output();
-        $this->assertStringContainsString('Taken into the bucket: ' . self::PDF . '.pdf', $output);
-        $this->assertStringContainsString('Files received in import-files: 1.', $output);
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, 'Digital hatch attachments: 1 files landed'))->once();
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, 'Import of the files: 1 received'))->once();
+        $this->assertSame('x', $this->bucket()->get('import-files/' . self::PDF . '.pdf'));
 
+        $loaded = $this->bucket()->files('loaded-json');
         $this->assertSame(0, Artisan::call('importApplicationLogJson:ftp', ['--sync' => true]));
-        $output = Artisan::output();
-        $this->assertStringContainsString('No new file in the source', $output);
-        $this->assertStringContainsString('no file is waiting in import-json', $output);
         $this->assertSame(0, Artisan::call('importFile:ftp', ['--sync' => true]));
-        $this->assertStringContainsString('No new file in the source', Artisan::output());
+        $this->assertSame($loaded, $this->bucket()->files('loaded-json'));
+        $this->assertSame([], $this->bucket()->files('import-json'));
+        $this->assertSame(['import-files/' . self::PDF . '.pdf'], $this->bucket()->files('import-files'));
+        $this->assertSame(2, DigitalHatchFetchedFile::count());
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, 'Digital hatch application_logs: 0 files landed'))->once();
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, 'Digital hatch attachments: 0 files landed'))->once();
     }
 
     public function test_an_unreachable_ftp_fails_the_import_instead_of_looking_like_an_empty_folder(): void
@@ -295,12 +318,29 @@ class DigitalHatchTest extends HatchTestCase
         $this->useUnreachableFtp();
 
         $service = app(DigitalHatchService::class);
-        $this->assertNotSame([], $service->importBookings(sync: true)['errors']);
-        $this->assertNotSame([], $service->importApplicationLogs(sync: true)['errors']);
-        $this->assertNotSame([], $service->importFiles()['errors']);
+        $this->assertImportFails(fn () => $service->importBookings(sync: true), '1 export_bookings files could not be taken from the hatch');
+        $this->assertImportFails(fn () => $service->importApplicationLogs(sync: true), '1 application_logs files could not be taken from the hatch');
+        $this->assertImportFails(fn () => $service->importFiles(), '1 attachment files could not be taken from the hatch');
+        $this->assertSame(0, DigitalHatchFetchedFile::count());
+        $this->assertSame(0, Booking::count());
 
         foreach (['importBookingJson:ftp', 'importApplicationLogJson:ftp', 'importFile:ftp'] as $command) {
             $this->assertSame(1, Artisan::call($command, ['--sync' => true]));
+            $this->assertStringContainsString('could not be taken from the hatch', Artisan::output());
         }
+    }
+
+    /** Check the exception while allowing assertions about partial progress and retry safety. */
+    private function assertImportFails(callable $run, string $message): void
+    {
+        try {
+            $run();
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString($message, $error->getMessage());
+
+            return;
+        }
+
+        $this->fail('Expected the import to report a failure: ' . $message);
     }
 }
