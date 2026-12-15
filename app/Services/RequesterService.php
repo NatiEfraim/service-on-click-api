@@ -11,6 +11,7 @@ use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
+use App\Http\Middleware\ApplyViewAs;
 use App\Http\Requests\StoreBookingRequest;
 use App\Http\Resources\RequesterFormResource;
 use App\Models\ApplicationLog;
@@ -234,11 +235,20 @@ class RequesterService
     public function availableBookingTypeIds(User $user): array
     {
         $unitIds = UnitHasBookingType::where('unit_id', $user->unit_id)->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->all();
-        $permissionNames = $user->validPermissionNames();
         $requesterRolesByType = $this->requesterRolesByType();
 
-        $isSuperAdmin = $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
-        $hasSpecialRole = $user->getRoleNames()->contains(fn (string $name): bool => $name !== RoleEnum::USER->toSpatieRoleName());
+        // "תצוגה כ...": the signed-in commander looking through a role sees what that role may open, not their own.
+        $viewAs = $user->is(Auth::user()) ? ApplyViewAs::of(request()) : null;
+
+        if ($viewAs !== null) {
+            $permissionNames = $viewAs->permissionNames();
+            $isSuperAdmin = $viewAs->isSuperAdmin();
+            $hasSpecialRole = $viewAs->role !== RoleEnum::USER;
+        } else {
+            $permissionNames = $user->validPermissionNames();
+            $isSuperAdmin = $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
+            $hasSpecialRole = $user->getRoleNames()->contains(fn (string $name): bool => $name !== RoleEnum::USER->toSpatieRoleName());
+        }
 
         $topicTypeIds = ($hasSpecialRole || $isSuperAdmin)
             ? GroupBookingType::whereNotNull('topic')->with('bookingTypes:id')->get()->flatMap(fn ($group) => $group->bookingTypes->pluck('id'))->map(fn ($id): int => (int) $id)->all()
