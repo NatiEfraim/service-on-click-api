@@ -21,6 +21,13 @@ class UsersExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
 
+    /**
+     * For each person in the file being built: whether the application holds their access once it is sent (a row with
+     * access) or not (the empty row). Written to users.in_app only after the file went out - see markSent().
+     * @var array<int, bool>
+     */
+    private array $inAppAfterSend = [];
+
     public function __construct(private readonly StorageService $storageService)
     {
     }
@@ -51,7 +58,7 @@ class UsersExportService
                 }
             }
 
-            $marked = $errors === [] ? User::markRolesExported($waiting) : 0;
+            $marked = $errors === [] ? $this->markSent($waiting) : 0;
 
             return ['destination' => $this->exportDestination(), 'built' => $built, 'file' => $sentFile, 'marked' => $marked, 'errors' => $errors];
         });
@@ -86,7 +93,7 @@ class UsersExportService
                 return ['built' => ['written' => false, 'reason' => 'error'], 'marked' => 0, 'errors' => [$e->getMessage()]];
             }
 
-            $marked = User::markRolesExported($waiting);
+            $marked = $this->markSent($waiting);
 
             return ['built' => $built, 'marked' => $marked, 'errors' => []];
         } finally {
@@ -136,6 +143,27 @@ class UsersExportService
     }
 
     /**
+     * The people of the file went out: their roles are exported, and users.in_app follows what the application now holds.
+     * in_app is written before the flag, on the same version check, so a person changed meanwhile is left for the next run.
+     * @param array<int, mixed> $waiting id => updated_at, from payload()
+     */
+    private function markSent(array $waiting): int
+    {
+        foreach ($waiting as $id => $updatedAt) {
+            if (!array_key_exists($id, $this->inAppAfterSend)) {
+                continue;
+            }
+
+            User::query()->whereKey($id)->where('is_exported_role', false)
+                ->when((string) $updatedAt === '', fn ($query) => $query->whereNull('updated_at'), fn ($query) => $query->where('updated_at', $updatedAt))
+                ->toBase()
+                ->update(['in_app' => $this->inAppAfterSend[$id]]);
+        }
+
+        return User::markRolesExported($waiting);
+    }
+
+    /**
      * One row per person whose access changed (is_exported_role = 0), carrying everything they have now on the booking
      * types of the mobile app - the app cleans the person's roles and permissions and gives them again from this row.
      * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged; they stay
@@ -156,12 +184,14 @@ class UsersExportService
         $users = User::query()
             ->where('is_deleted', false)
             ->where('is_exported_role', false)
-            ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin)))
+            // ...and the people the application holds (in_app) even with nothing left: they get the empty row that clears them
+            ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin))->orWhere('in_app', true))
             ->with(['permissions:id,name', 'roles:id,name', 'unit', 'department'])
             ->get();
 
         $rows = [];
         $waiting = [];
+        $this->inAppAfterSend = [];
         $unknownDepartments = [];
 
         foreach ($users as $user) {
@@ -198,8 +228,9 @@ class UsersExportService
                 $bookingTypeRoles[] = ['role_id' => $roleId, 'booking_type_ids' => $ids];
             }
 
-            // Nothing on the booking types of the mobile app (only ICT / ביטחון מידע roles): there is no row to send.
-            if ($bookingTypeRoles === []) {
+            // Nothing on the booking types of the mobile app (only ICT / ביטחון מידע roles, or nothing at all): a person the
+            // application never held gets no row; one it holds gets an empty booking_type_roles, which clears them there.
+            if ($bookingTypeRoles === [] && !$user->in_app) {
                 continue;
             }
 
@@ -258,6 +289,7 @@ class UsersExportService
                 'updated_at' => $updatedAt,
             ];
             $waiting[$user->id] = $user->getRawOriginal('updated_at');
+            $this->inAppAfterSend[$user->id] = $bookingTypeRoles !== [];
         }
 
         if ($unknownDepartments !== []) {

@@ -46,6 +46,7 @@ class User extends Authenticatable
     protected $casts = [
         'is_deleted' => 'boolean',
         'is_exported_role' => 'boolean',
+        'in_app' => 'boolean',
         'is_rank_from_vatican' => 'boolean',
     ];
 
