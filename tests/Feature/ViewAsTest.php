@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\RoleEnum;
+use App\Enums\UnitEnum;
 use App\Models\Booking;
 use App\Models\User;
 use App\Support\ViewAs;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,6 +22,19 @@ class ViewAsTest extends ManagementTestCase
 
     /** A real approver of the car booking alone - the person the view is supposed to look exactly like. */
     private const REAL_CAR_APPROVER = '1000050';
+
+    /** The commanders of the two web-only systems, each holding the commander's permission on every type of the system. */
+    private const ICT_COMMANDER = '1000060';
+    private const INFOSEC_COMMANDER = '1000061';
+
+    /** Real holders of one role on one system's types alone - what a commander's view of that role must look like. */
+    private const REAL_DESK_REPRESENTATIVE = '1000062';
+    private const REAL_INFOSEC_OFFICER = '1000063';
+    private const REAL_INTERVIEW_COORDINATOR = '1000064';
+
+    private const CAMP_TYPES = [1, 2, 3, 4, 5, 8, 10, 11, 13];
+    private const INFOSEC_TYPES = [14, 15, 16];
+    private const ICT_TYPES = [20, 21, 22, 23, 24, 25, 26];
 
     protected function setUp(): void
     {
@@ -41,6 +56,28 @@ class ViewAsTest extends ManagementTestCase
     private function viewing(string $role, array $typeIds): array
     {
         return [ViewAs::HEADER => "role={$role};types=" . implode(',', $typeIds)];
+    }
+
+    private function domainCommanders(): void
+    {
+        $this->createPerson(self::ICT_COMMANDER, RoleEnum::ADMIN_ICT);
+        $this->createPerson(self::INFOSEC_COMMANDER, RoleEnum::ADMIN_INFOSEC);
+    }
+
+    /** @return Collection<string, array{role: string, label: string, types: array<int, int>}> */
+    private function optionsOf(string $personalNumber): Collection
+    {
+        return collect($this->as($personalNumber)->getJson(self::ME)->assertOk()->json('data.view_as_options'))->keyBy('role');
+    }
+
+    /** @param array<int, int> $typeIds */
+    private function realHolder(string $personalNumber, RoleEnum $role, array $typeIds): User
+    {
+        $user = User::factory()->create(['personal_number' => $personalNumber, 'unit_id' => UnitEnum::H->value]);
+        $user->assignRole($role->value);
+        $user->givePermissionTo(array_map(fn (int $id): string => $role->toPermissionEnum()->keyForId($id), $typeIds));
+
+        return $user;
     }
 
     private function carApprover(): User
@@ -124,6 +161,143 @@ class ViewAsTest extends ManagementTestCase
 
         $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], $options['approver']['types'], 'the nine types of the camp');
         $this->assertSame('מפקד תחום', $options['approver']['label']);
+
+        // Each רמ"ד תו"ב on the one type whose route starts at them, and no מש"ק תחום on the barber's.
+        $this->assertSame([8], $options['transportation_control_officer']['types']);
+        $this->assertSame([10], $options['out_unit_food_control_officer']['types']);
+        $this->assertSame([1, 2, 3, 4, 8, 10, 11, 13], $options['vice_approver']['types']);
+        $this->assertSame(self::CAMP_TYPES, $options['user']['types']);
+    }
+
+    public function test_the_super_admin_is_offered_every_role_beneath_them(): void
+    {
+        $options = $this->optionsOf(self::SUPER_ADMIN);
+
+        $this->assertSame(
+            [
+                'admin', 'approver', 'vice_approver', 'user', 'transportation_control_officer', 'out_unit_food_control_officer',
+                'infosec_officer', 'admin_infosec', 'department_security_officer', 'interview_coordinator', 'admin_ict',
+            ],
+            $options->keys()->all(),
+            'every role but their own - and not ict_handler, which ict:migrate-handlers left on no type',
+        );
+
+        $this->assertSame(self::CAMP_TYPES, $options['admin']['types']);
+        $this->assertSame(self::INFOSEC_TYPES, $options['admin_infosec']['types']);
+        $this->assertSame(self::ICT_TYPES, $options['admin_ict']['types']);
+        $this->assertSame([1, 2, 3, 4, 8, 10, 11, 13, ...self::ICT_TYPES], $options['vice_approver']['types'], 'the camp\'s מש"ק תחום and the desk\'s נציג מוקד');
+    }
+
+    public function test_the_infosec_commander_is_offered_the_roles_of_infosec_on_its_three_types(): void
+    {
+        $this->domainCommanders();
+
+        $options = $this->optionsOf(self::INFOSEC_COMMANDER);
+
+        $this->assertSame(['user', 'infosec_officer', 'department_security_officer', 'interview_coordinator'], $options->keys()->all());
+        $this->assertSame(self::INFOSEC_TYPES, $options['infosec_officer']['types']);
+        $this->assertSame([14], $options['department_security_officer']['types'], 'the קב"ט opens the clearance grant');
+        $this->assertSame([14], $options['interview_coordinator']['types']);
+        $this->assertSame([15, 16], $options['user']['types'], 'the clearance grant has no plain requester');
+    }
+
+    public function test_the_ict_commander_is_offered_the_service_desk_on_its_seven_types(): void
+    {
+        $this->domainCommanders();
+
+        $options = $this->optionsOf(self::ICT_COMMANDER);
+
+        // The desk's handler is its representative (נציג מוקד): vice_approver on the ICT types.
+        $this->assertSame(['vice_approver', 'user'], $options->keys()->all());
+        $this->assertSame(self::ICT_TYPES, $options['vice_approver']['types']);
+        $this->assertSame(self::ICT_TYPES, $options['user']['types']);
+    }
+
+    public function test_a_domain_commander_does_not_look_into_another_system(): void
+    {
+        $this->domainCommanders();
+
+        $refused = [
+            [self::ICT_COMMANDER, 'vice_approver', [1]],
+            [self::ICT_COMMANDER, 'infosec_officer', [24]],
+            [self::ICT_COMMANDER, 'ict_handler', [20]],
+            [self::ICT_COMMANDER, 'admin_ict', [20]],
+            [self::INFOSEC_COMMANDER, 'vice_approver', [20]],
+            [self::INFOSEC_COMMANDER, 'infosec_officer', [24]],
+            [self::INFOSEC_COMMANDER, 'admin_infosec', [14]],
+            [self::ADMIN, 'infosec_officer', [15]],
+            [self::ADMIN, 'vice_approver', [20]],
+            [self::ADMIN, 'admin', [1]],
+        ];
+
+        foreach ($refused as [$commander, $role, $types]) {
+            $this->as($commander)->getJson(self::ME, $this->viewing($role, $types))
+                ->assertForbidden()->assertJsonPath('code', ViewAs::INVALID);
+        }
+    }
+
+    public function test_every_role_offered_to_a_commander_can_be_looked_through(): void
+    {
+        $this->domainCommanders();
+
+        foreach ([self::SUPER_ADMIN, self::ADMIN, self::INFOSEC_COMMANDER, self::ICT_COMMANDER] as $commander) {
+            foreach ($this->optionsOf($commander) as $option) {
+                $header = $this->viewing($option['role'], $option['types']);
+                $where = "{$commander} as {$option['role']}";
+
+                $me = $this->as($commander)->getJson(self::ME, $header)->assertOk()->json('data');
+
+                $this->assertSame($option['role'], $me['view_as']['role'], $where);
+                $this->assertSame($option['types'], $me['view_as']['types'], $where);
+                $this->assertFalse($me['is_super_admin'], $where);
+                $this->assertSame([], array_values(array_diff($me['managed_booking_types'], $option['types'])), "{$where} manages none of the other types");
+
+                $status = $this->as($commander)->getJson(self::BOOKINGS, $header)->getStatusCode();
+                $this->assertLessThan(500, $status, "{$where}: the list answers");
+            }
+        }
+    }
+
+    public function test_a_domain_commander_sees_what_a_real_holder_of_the_role_sees(): void
+    {
+        $this->domainCommanders();
+
+        // A request waiting in each system, so the lists have something to agree on.
+        foreach ([20 => 800000901, 24 => 800000902, 15 => 800000903] as $typeId => $serial) {
+            Booking::create([
+                'serial_number' => $serial,
+                'unit_id' => UnitEnum::H->value,
+                'booking_type_id' => $typeId,
+                'user_id' => User::where('personal_number', self::PLAIN_USER)->value('id'),
+                'status_id' => 1,
+                'status_source' => 'web',
+                'status_changed_at' => now(),
+                'version' => 1,
+                'is_status_exported' => true,
+            ]);
+        }
+
+        foreach ([
+            [self::ICT_COMMANDER, self::REAL_DESK_REPRESENTATIVE, RoleEnum::VICE_APPROVER, self::ICT_TYPES, [800000901, 800000902]],
+            [self::INFOSEC_COMMANDER, self::REAL_INFOSEC_OFFICER, RoleEnum::INFOSEC_OFFICER, self::INFOSEC_TYPES, [800000903]],
+            [self::INFOSEC_COMMANDER, self::REAL_INTERVIEW_COORDINATOR, RoleEnum::INTERVIEW_COORDINATOR, [14], []],
+        ] as [$commander, $holder, $role, $types, $waiting]) {
+            $this->realHolder($holder, $role, $types);
+
+            $header = $this->viewing($role->toSpatieRoleName(), $types);
+            $real = $this->as($holder)->getJson(self::ME)->assertOk()->json('data');
+            $viewed = $this->as($commander)->getJson(self::ME, $header)->assertOk()->json('data');
+
+            foreach (['permissions', 'capabilities', 'is_super_admin', 'is_admin', 'is_ict_admin', 'is_infosec_admin', 'is_handler_only', 'managed_booking_types', 'dashboard_booking_types', 'route_booking_types'] as $field) {
+                $this->assertSame($real[$field], $viewed[$field], "{$field} of {$role->toSpatieRoleName()}");
+            }
+
+            $serials = fn (array $rows): array => collect($rows)->pluck('serial_number')->map(fn ($serial): int => (int) $serial)->sort()->values()->all();
+            $realRows = $serials($this->as($holder)->getJson(self::BOOKINGS)->assertOk()->json('data'));
+
+            $this->assertSame($realRows, $serials($this->as($commander)->getJson(self::BOOKINGS, $header)->assertOk()->json('data')), "the list of {$role->toSpatieRoleName()}");
+            $this->assertSame($waiting, array_values(array_intersect($realRows, [800000901, 800000902, 800000903])), "the requests {$role->toSpatieRoleName()} is shown");
+        }
     }
 
     public function test_a_commander_is_refused_a_role_or_a_type_that_is_not_theirs(): void
