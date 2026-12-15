@@ -280,6 +280,7 @@ class VaticanSyncService
                 'phone' => $person['phone'],
                 'unit_id' => $unit->id,
                 'rank_id' => $rank?->id,
+                'is_rank_from_vatican' => $rank !== null,
                 'is_deleted' => false,
             ]);
             $user->assignRole(RoleEnum::USER->value);
@@ -309,6 +310,7 @@ class VaticanSyncService
 
         if ($rank !== null) {
             $user->rank_id = $rank->id;
+            $user->is_rank_from_vatican = true;
         }
 
         $user->is_deleted = false;

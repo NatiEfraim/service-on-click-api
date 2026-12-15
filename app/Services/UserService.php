@@ -49,7 +49,7 @@ class UserService
     public function index(?string $identifier = null): mixed
     {
         try {
-            $query = User::with(['roles', 'permissions', 'unit', 'department'])->where('is_deleted', false);
+            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
 
             $actor = Auth::user();
             $query->manageableBy($actor);

@@ -32,6 +32,7 @@ class User extends Authenticatable
         'unit_id',
         'department_id',
         'rank_id',
+        'is_rank_from_vatican',
         'is_deleted',
     ];
 
@@ -45,6 +46,7 @@ class User extends Authenticatable
     protected $casts = [
         'is_deleted' => 'boolean',
         'is_exported_role' => 'boolean',
+        'is_rank_from_vatican' => 'boolean',
     ];
 
     protected static function booted(): void

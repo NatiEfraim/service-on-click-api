@@ -12,6 +12,7 @@ use App\Models\Department;
 use App\Models\DepartmentHasBookingType;
 use App\Models\Unit;
 use App\Models\UnitHasBookingType;
+use App\Models\Rank;
 use App\Models\User;
 use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
@@ -623,6 +624,32 @@ class OrgService
             'domain' => in_array((int) $type->id, $ictIds, true) ? 'ict' : (in_array((int) $type->id, $infosecIds, true) ? 'infosec' : 'camp'),
             'assigned' => in_array((int) $type->id, $assigned, true),
         ])->all();
+    }
+
+    /** Vatican's ranks (vatican:sync-ranks, nightly), each with its people and what the application knows it by. */
+    public function ranks(AccessScope $scope): array
+    {
+        $this->need($scope, 'org.view');
+
+        return Rank::query()->withCount(['users' => fn ($query) => $query->where('is_deleted', false)])->orderBy('id')->get()
+            ->map(fn (Rank $rank): array => $this->rankRow($rank))
+            ->values()
+            ->all();
+    }
+
+    private function rankRow(Rank $rank): array
+    {
+        return [
+            'id' => $rank->id,
+            'vatican_id' => $rank->vatican_id,
+            'name' => $rank->name,
+            'sap_id' => $rank->sap_id,
+            'application_id' => $rank->applicationId(),
+            'is_active' => (bool) $rank->is_active,
+            'synced_at' => $rank->synced_at?->toIso8601String(),
+            'users_count' => (int) ($rank->users_count ?? 0),
+            'grants_car_booking' => $rank->grantsCarBooking(),
+        ];
     }
 
     private function need(AccessScope $scope, string $action): void

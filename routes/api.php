@@ -46,6 +46,7 @@ Route::controller(RequesterController::class)
             // The blank form of a type, for the requester to fill in by hand and scan back as an attachment.
             Route::get('/form-template/{bookingTypeId}', 'formTemplate')->whereNumber('bookingTypeId');
             Route::get('/counters', 'counters');
+            Route::get('/ranks', 'ranks');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');
     });
@@ -142,6 +143,9 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                 });
 
             Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
+            // A person's phone, and their rank while Vatican gives none; the ranks to pick from.
+            Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
+            Route::get('/users/ranks', [ManagementOrgController::class, 'userRanks']);
         });
     });
 
@@ -193,6 +197,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             // Super admin: a user's unit (and the department within it).
             Route::put('/users/{uuid}/unit', 'setUserUnit')->whereUuid('uuid');
             Route::get('/org/vatican-units', 'vaticanUnits');
+            Route::get('/org/ranks', 'ranks');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
             Route::delete('/org/units/{id}', 'archiveUnit')->whereNumber('id');

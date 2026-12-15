@@ -19,6 +19,10 @@ class UserResource extends JsonResource
             'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
             'department_id' => $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,
+            'rank_id' => $this->rank_id,
+            'rank_name' => $this->relationLoaded('rank') ? $this->rank?->name : null,
+            // A rank from Vatican is locked; without one, the web console may set it by hand.
+            'is_rank_from_vatican' => (bool) $this->is_rank_from_vatican,
             'roles' => $this->formatRoles(),
             'permissions' => $this->formatPermissions(),
         ];
