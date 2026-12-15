@@ -18,7 +18,6 @@ class ImportApplicationLogJsonChunkJob implements ShouldQueue
 
     public int $tries;
 
-    /** Seconds before retrying, or before looking again for a booking that is not saved yet. */
     public int $backoff;
 
     public int $timeout;
@@ -34,21 +33,26 @@ class ImportApplicationLogJsonChunkJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.import_application_log_json.timeout');
     }
 
-    /** A log whose booking is not saved yet (its chunk may still be queued) makes the job wait and retry; saved logs are skipped next time. @return array<string, int> */
     public function handle(): array
     {
         try {
             $stats = app(\App\Services\ImportApplicationLogService::class)
                 ->importChunk($this->logsChunk, $this->chunkIndex);
 
-            if ($stats['booking_not_found'] > 0 && $this->attempts() < $this->tries) {
+            if ($stats['booking_not_found'] > 0) {
+                if ($this->attempts() >= $this->tries) {
+                    throw new \RuntimeException(
+                        "{$stats['booking_not_found']} logs of chunk {$this->chunkIndex} still have no booking after {$this->tries} tries: import the bookings, then run `php artisan queue:retry all`."
+                    );
+                }
+
                 Log::info("ImportApplicationLogJsonChunkJob: chunk {$this->chunkIndex} has {$stats['booking_not_found']} logs whose booking is not saved yet, looking again in {$this->backoff} seconds.");
                 $this->release($this->backoff);
             }
 
             return $stats;
         } catch (\Exception $e) {
-            Log::error("ImportApplicationLogJsonChunkJob: chunk {$this->chunkIndex} failed, will retry: " . $e->getMessage());
+            Log::error("ImportApplicationLogJsonChunkJob: chunk {$this->chunkIndex} failed: " . $e->getMessage());
             throw $e;
         } finally {
             app(\App\Services\StorageService::class)->logToS3();

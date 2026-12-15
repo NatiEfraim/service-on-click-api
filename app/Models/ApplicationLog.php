@@ -18,6 +18,8 @@ class ApplicationLog extends Model
 
     protected $casts = [
         'is_exported' => 'boolean',
+        'created_at' => 'datetime',
+        'updated_at' => 'datetime',
     ];
 
     protected $hidden = [
@@ -26,7 +28,6 @@ class ApplicationLog extends Model
     ];
 
 
-    /** Flags only the given logs as exported; logs written mid-export stay pending. */
     public static function markAsExported(array $applicationLogIds): void
     {
         foreach (array_chunk($applicationLogIds, 1000) as $chunk) {

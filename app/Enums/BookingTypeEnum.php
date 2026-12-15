@@ -37,7 +37,20 @@ enum BookingTypeEnum
     case TECH_HAMAMA_FIRST_BOOKING;
     case TECH_HAMAMA_SECOND_BOOKING;
 
-    /** The booking type's DB id, memoized per request. */
+    // ביטחון מידע (Infosec)
+    case CLEARANCE_GRANT_BOOKING;
+    case REMOVABLE_MEDIA_BOOKING;
+    case SECURITY_INCIDENT_BOOKING;
+
+    // תקשוב (ICT): installations, faults, user management
+    case SOFTWARE_INSTALL_BOOKING;
+    case PRINTER_INSTALL_BOOKING;
+    case EMAIL_FAULT_BOOKING;
+    case USER_RENAME_BOOKING;
+    case USER_OPEN_BOOKING;
+    case USER_MOVE_BOOKING;
+    case NETWORK_FOLDERS_BOOKING;
+
     public function getBookingTypeId(): ?int
     {
         static $cache = [];
@@ -48,7 +61,7 @@ enum BookingTypeEnum
             return null;
         }
 
-        if (!array_key_exists($name, $cache)) {
+        if (!isset($cache[$name])) {
             $cache[$name] = BookingType::query()
                 ->where('name', $name)
                 ->value('id');
@@ -127,6 +140,18 @@ enum BookingTypeEnum
             self::LECTURE_ROOM_BOOKING => 'lecture_room_booking',
             self::TECH_HAMAMA_FIRST_BOOKING => 'tech_hamama_first_booking',
             self::TECH_HAMAMA_SECOND_BOOKING => 'tech_hamama_second_booking',
+
+            self::CLEARANCE_GRANT_BOOKING => 'clearance_grant',
+            self::REMOVABLE_MEDIA_BOOKING => 'removable_media',
+            self::SECURITY_INCIDENT_BOOKING => 'security_incident',
+            self::SOFTWARE_INSTALL_BOOKING => 'software_install',
+            self::PRINTER_INSTALL_BOOKING => 'printer_install',
+            self::EMAIL_FAULT_BOOKING => 'email_fault',
+            self::USER_RENAME_BOOKING => 'user_rename',
+            self::USER_OPEN_BOOKING => 'user_open',
+            self::USER_MOVE_BOOKING => 'user_move',
+            self::NETWORK_FOLDERS_BOOKING => 'network_folders',
+
             default => null,
         };
     }
@@ -168,6 +193,18 @@ enum BookingTypeEnum
             'lecture_room_booking' => self::LECTURE_ROOM_BOOKING,
             'tech_hamama_first_booking' => self::TECH_HAMAMA_FIRST_BOOKING,
             'tech_hamama_second_booking' => self::TECH_HAMAMA_SECOND_BOOKING,
+
+            'clearance_grant' => self::CLEARANCE_GRANT_BOOKING,
+            'removable_media' => self::REMOVABLE_MEDIA_BOOKING,
+            'security_incident' => self::SECURITY_INCIDENT_BOOKING,
+            'software_install' => self::SOFTWARE_INSTALL_BOOKING,
+            'printer_install' => self::PRINTER_INSTALL_BOOKING,
+            'email_fault' => self::EMAIL_FAULT_BOOKING,
+            'user_rename' => self::USER_RENAME_BOOKING,
+            'user_open' => self::USER_OPEN_BOOKING,
+            'user_move' => self::USER_MOVE_BOOKING,
+            'network_folders' => self::NETWORK_FOLDERS_BOOKING,
+
             default => null,
         };
     }
@@ -175,6 +212,9 @@ enum BookingTypeEnum
     /** Display name, with per-unit overrides. */
     public function getCustomDisplayName(int $unitId): string|bool
     {
+        /** @var BookingType|null $bookingType */
+        $bookingType = null;
+
         try {
             $bookingTypeId = $this->getBookingTypeId();
             $bookingType = BookingType::where('id', $bookingTypeId)->first();
@@ -255,7 +295,7 @@ enum BookingTypeEnum
             };
         } catch (\Exception $e) {
             Log::error('Error in BookingTypeEnum: getCustomDisplayName function: ' . $e->getMessage());
-            return $bookingType->display_name;
+            return $bookingType?->display_name ?? false;
         }
     }
 
@@ -323,7 +363,6 @@ enum BookingTypeEnum
         };
     }
 
-    /** Expected form field count (exact or max) for a booking type id. */
     public static function getExpectedFieldCountById(int $bookingTypeId): ?array
     {
 
@@ -348,6 +387,18 @@ enum BookingTypeEnum
         return $mapping[$bookingTypeId] ?? null;
     }
 
+    public static function hasRestrictionDates(int $bookingTypeId): bool
+    {
+        return in_array($bookingTypeId, array_filter([
+            self::CAR_BOOKING->getBookingTypeId(),
+            self::BARBER_BOOKING->getBookingTypeId(),
+            self::IN_UNIT_FOOD_BOOKING->getBookingTypeId(),
+            self::OUT_UNIT_FOOD_BOOKING->getBookingTypeId(),
+            self::TRANSPORTATION_BOOKING->getBookingTypeId(),
+            self::CAR_MAINTENANCE_BOOKING->getBookingTypeId(),
+        ]), true);
+    }
+
     public static function getCancelStatusForRestrictionDates(int $bookingTypeId): StatusBookingEnum
     {
         return match ($bookingTypeId) {
@@ -356,5 +407,146 @@ enum BookingTypeEnum
             default =>
                 StatusBookingEnum::CANCELED_BY_APPROVER,
         };
+    }
+
+    public static function ictCases(): array
+    {
+        return [
+            self::SOFTWARE_INSTALL_BOOKING,
+            self::PRINTER_INSTALL_BOOKING,
+            self::EMAIL_FAULT_BOOKING,
+            self::USER_RENAME_BOOKING,
+            self::USER_OPEN_BOOKING,
+            self::USER_MOVE_BOOKING,
+            self::NETWORK_FOLDERS_BOOKING,
+        ];
+    }
+
+    /** ICT types whose requests may wait for ביטחון מידע before they reach the service desk (InfosecGate decides). */
+    public static function infosecGatedCases(): array
+    {
+        return [
+            self::USER_OPEN_BOOKING,
+            self::NETWORK_FOLDERS_BOOKING,
+        ];
+    }
+
+    /** @return array<int, int> */
+    public static function infosecGatedIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::infosecGatedCases())));
+    }
+
+    public static function allowsRequesterAttachments(int $bookingTypeId): bool
+    {
+        foreach (self::ictCases() as $case) {
+            if ($case->getBookingTypeId() === $bookingTypeId) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static function controlOfficerCases(): array
+    {
+        return array_values(array_filter(array_map(
+            fn (RoleEnum $role): ?self => $role->controlOfficerBookingType(),
+            RoleEnum::controlOfficerRoles()
+        )));
+    }
+
+    public static function controlOfficerBookingTypeIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::controlOfficerCases())));
+    }
+
+    public static function waitingForExternalPartyCases(): array
+    {
+        return [
+            self::EQUIPMENT_BOOKING_MALE,
+            self::EQUIPMENT_BOOKING_FEMALE,
+            self::TRANSPORTATION_BOOKING,
+            self::OUT_UNIT_FOOD_BOOKING,
+            self::IN_UNIT_FOOD_BOOKING,
+            self::CONSTRUCTION_BOOKING,
+        ];
+    }
+
+    public static function waitingForExternalPartyBookingTypeIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::waitingForExternalPartyCases())));
+    }
+
+    public static function campCommandCases(): array
+    {
+        return [
+            self::CAR_BOOKING,
+            self::CAR_MAINTENANCE_BOOKING,
+            self::EQUIPMENT_BOOKING_MALE,
+            self::EQUIPMENT_BOOKING_FEMALE,
+            self::BARBER_BOOKING,
+            self::TRANSPORTATION_BOOKING,
+            self::OUT_UNIT_FOOD_BOOKING,
+            self::IN_UNIT_FOOD_BOOKING,
+            self::CONSTRUCTION_BOOKING,
+        ];
+    }
+
+    /**
+     * The ids of the booking types the mobile app has (the מפקדת מחנה ones). Only they travel to the app: their
+     * booking statuses, the user permissions on them and their system references. ICT and ביטחון מידע never leave the web.
+     *
+     * @return array<int, int>
+     */
+    public static function mobileSyncedIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::campCommandCases())));
+    }
+
+    public static function isMobileSyncedId(?int $bookingTypeId): bool
+    {
+        return $bookingTypeId !== null && in_array($bookingTypeId, self::mobileSyncedIds(), true);
+    }
+
+    public static function infosecCases(): array
+    {
+        return [
+            self::CLEARANCE_GRANT_BOOKING,
+            self::REMOVABLE_MEDIA_BOOKING,
+            self::SECURITY_INCIDENT_BOOKING,
+        ];
+    }
+
+    public static function webOnlyCases(): array
+    {
+        return [...self::infosecCases(), ...self::ictCases()];
+    }
+
+    public function isWebOnly(): bool
+    {
+        return in_array($this, self::webOnlyCases(), true);
+    }
+
+    public static function webOnlyIds(): array
+    {
+        static $cache = null;
+
+        if ($cache !== null) {
+            return $cache;
+        }
+
+        $ids = array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::webOnlyCases())));
+
+        if (count($ids) === count(self::webOnlyCases())) {
+            $cache = $ids;
+        }
+
+        return $ids;
+    }
+
+    public static function isWebOnlyId(?int $bookingTypeId): bool
+    {
+        return $bookingTypeId !== null && in_array($bookingTypeId, self::webOnlyIds(), true);
     }
 }

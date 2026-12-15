@@ -10,28 +10,52 @@ enum PermissionEnum: string
     case VICE_APPROVER = 'vice_approver_';
     case USER = 'user_';
 
-    // Only seeded for TRANSPORTATION_BOOKING.
     case TRANSPORTATION_CONTROL_OFFICER = 'transportation_control_officer_';
+    case OUT_UNIT_FOOD_CONTROL_OFFICER = 'out_unit_food_control_officer_';
+
+    case INFOSEC_OFFICER = 'infosec_officer_';
+    case ICT_HANDLER = 'ict_handler_';
+
+    case DEPARTMENT_SECURITY_OFFICER = 'department_security_officer_';
+    case INTERVIEW_COORDINATOR = 'interview_coordinator_';
+
+    case ADMIN_ICT = 'admin_ict_';
+    case ADMIN_INFOSEC = 'admin_infosec_';
+
+    /**
+     * The three commander prefixes. parsePermissionName() walks the cases longest-first, so "admin_infosec_14" is read
+     * as the infosec commander and never as ADMIN of a booking type called "infosec_14".
+     *
+     * @return array<int, self>
+     */
+    public static function commanderCases(): array
+    {
+        return array_map(fn (RoleEnum $role): self => $role->toPermissionEnum(), RoleEnum::commanderRoles());
+    }
+
+    /** @return array<int, string> ["admin_", "admin_ict_", "admin_infosec_"] */
+    public static function commanderPrefixes(): array
+    {
+        return array_map(fn (self $permission): string => $permission->value, self::commanderCases());
+    }
 
     public function trimSuffix(): string
     {
         return rtrim(string: $this->value, characters: '_');
     }
 
-    /** Builds "admin_17", "approver_3", etc. */
+    /** Builds "admin_1", "approver_3", etc. */
     public function keyForId(int $bookingTypeId): ?string
     {
         return $this->value . $bookingTypeId;
     }
 
-    /** Same as keyForId(), or null when the booking type has no DB id. */
     public function keyForBooking(BookingTypeEnum $bookingType): ?string
     {
         $id = $bookingType->getBookingTypeId();
         return $id ? $this->keyForId($id) : null;
     }
 
-    /** @return array<int, self> Longest prefix first, so "vice_approver_" is tried before "approver_". */
     public static function casesByPrefixLength(): array
     {
         $cases = self::cases();
@@ -44,7 +68,6 @@ enum PermissionEnum: string
         return $cases;
     }
 
-    /** @return array{permission: self, booking_type_id: int}|null Splits "admin_1" into [ADMIN, 1]. */
     public static function parsePermissionName(string $permissionName): ?array
     {
         $permissionName = trim($permissionName);
@@ -78,10 +101,16 @@ enum PermissionEnum: string
             self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
             self::USER => RoleEnum::USER,
             self::TRANSPORTATION_CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
+            self::OUT_UNIT_FOOD_CONTROL_OFFICER => RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
+            self::INFOSEC_OFFICER => RoleEnum::INFOSEC_OFFICER,
+            self::ICT_HANDLER => RoleEnum::ICT_HANDLER,
+            self::DEPARTMENT_SECURITY_OFFICER => RoleEnum::DEPARTMENT_SECURITY_OFFICER,
+            self::INTERVIEW_COORDINATOR => RoleEnum::INTERVIEW_COORDINATOR,
+            self::ADMIN_ICT => RoleEnum::ADMIN_ICT,
+            self::ADMIN_INFOSEC => RoleEnum::ADMIN_INFOSEC,
         };
     }
 
-    /** Hebrew display name; the seeded permissions.display_name wins. */
     public static function displayNameFromPermissionName(string $permissionName): ?string
     {
         $parsed = self::parsePermissionName($permissionName);
@@ -104,7 +133,6 @@ enum PermissionEnum: string
         );
     }
 
-    /** Builds "<role name> <booking type name>", as the seeder does. */
     public static function buildDisplayName(self $permission, int $bookingTypeId): ?string
     {
         $bookingTypeDisplayName = \App\Models\BookingType::query()

@@ -8,32 +8,131 @@ use App\Enums\StatusBookingEnum as Status;
 
 /**
  * The booking route rules, shared by the UI buttons (BookingResource::next_actions) and the server checks (BookingWorkflowService).
- * Turn-based: only the role whose turn it is may act; the admin acts in the domain commander's turns. Status ids are the mobile app's - never renumber.
+ * Turn-based: only the role whose turn it is may act; the admin never acts. Status ids are the mobile app's - never renumber.
  */
 final class Workflow
 {
     public const COMMENT_MAX_LENGTH = 100;
-    public const COMMENT_REGEX = '~^[א-ת ]+$~u';
 
-    /** @param array<int, int> $controlOfficerBookingTypeIds types whose route starts at the control officer (none by default, or nobody could act) */
+    public const COMMENT_CHARACTERS = 'א-תA-Za-z0-9 !@#$\'"_.,:/()+-';
+    public const COMMENT_REGEX = '~^[' . self::COMMENT_CHARACTERS . ']+$~u';
+
+    public const COMMENT_CHARACTERS_ERROR = 'ההערה יכולה להכיל אותיות בעברית ובאנגלית, ספרות, רווח והסימנים ! @ # $ \' " _ . , : / ( ) + - בלבד';
+
     public function __construct(
         private readonly array $controlOfficerBookingTypeIds = [],
         private readonly ?int $transportationBookingTypeId = null,
         private readonly ?int $barberBookingTypeId = null,
+        private readonly array $waitingForExternalPartyBookingTypeIds = [],
+        private readonly array $routes = [],
     ) {
     }
 
-    /** @param iterable<string> $permissionNames the user's permission names @return array{isControlOfficer: bool, isViceApprover: bool, isApprover: bool, isAdmin: bool} */
+
+    public function routeFor(int $bookingTypeId): ?TypeRoute
+    {
+        return $this->routes[$bookingTypeId] ?? null;
+    }
+
+    public function hasRoute(int $bookingTypeId): bool
+    {
+        return isset($this->routes[$bookingTypeId]);
+    }
+
+    /** @return array<int, int> */
+    public function routeTypeIds(): array
+    {
+        return array_keys($this->routes);
+    }
+
+    public function completedStatusIds(): array
+    {
+        $ids = [Status::COMPLETED->value];
+
+        foreach ($this->routes as $route) {
+            $ids[] = $route->successStatus();
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** The status a new booking of the type is created in; a gated ICT request starts one step earlier. */
+    public function initialStatus(int $bookingTypeId, bool $needsInfosecApproval = false): Status
+    {
+        $route = $this->routeFor($bookingTypeId);
+
+        if ($route === null) {
+            return Status::RECEIVED;
+        }
+
+        if ($needsInfosecApproval && $route instanceof Routes\IctServiceDeskRoute && $route->hasInfosecGate()) {
+            return Status::from($route->gatedInitialStatus());
+        }
+
+        return Status::from($route->initialStatus());
+    }
+
+    public function transitionFor(int $bookingTypeId, Status $from, Status $to): ?Transition
+    {
+        $route = $this->routeFor($bookingTypeId);
+
+        if ($route === null) {
+            return null;
+        }
+
+        foreach ($route->transitionsFrom($from->value) as $transition) {
+            if ($transition->isManual() && $transition->to === $to->value) {
+                return $transition;
+            }
+        }
+
+        return null;
+    }
+
+    public function holdsRouteRole(iterable $permissionNames, array $roles, int $bookingTypeId): bool
+    {
+        $names = is_array($permissionNames) ? $permissionNames : iterator_to_array($permissionNames, false);
+
+        // The commander of the system the type belongs to (מפקד מחנה / מפקד תקשוב / מפקד ביטחון מידע) stands in every
+        // role of its route: no step of a type under their command needs anybody else.
+        foreach (PermissionEnum::commanderPrefixes() as $commanderPrefix) {
+            if (in_array($commanderPrefix . $bookingTypeId, $names, true)) {
+                return true;
+            }
+        }
+
+        foreach ($roles as $role) {
+            if (in_array($role->toPermissionEnum()->value . $bookingTypeId, $names, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function routeActions(TypeRoute $route, Status $current, iterable $permissionNames, int $bookingTypeId): array
+    {
+        $actions = [];
+
+        foreach ($route->transitionsFrom($current->value) as $transition) {
+            if ($transition->isManual() && $this->holdsRouteRole($permissionNames, $transition->roles, $bookingTypeId)) {
+                $actions[] = ['status' => Status::from($transition->to), 'label' => $transition->label, 'transition' => $transition];
+            }
+        }
+
+        return $actions;
+    }
+
     public static function roleFlags(iterable $permissionNames, int $bookingTypeId): array
     {
         $names = is_array($permissionNames) ? $permissionNames : iterator_to_array($permissionNames, false);
         $has = fn (PermissionEnum $permission): bool => in_array($permission->value . $bookingTypeId, $names, true);
 
         return [
-            'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER),
+            'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER) || $has(PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
-            // The camp commander decides wherever the domain commander does (final approval / rejection, completion / cancellation).
+            // View and manage only - an admin never acts on a booking.
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
     }
@@ -43,9 +142,32 @@ final class Workflow
         return in_array($bookingTypeId, $this->controlOfficerBookingTypeIds, true);
     }
 
+    public function hasWaitingForExternalParty(int $bookingTypeId): bool
+    {
+        return in_array($bookingTypeId, $this->waitingForExternalPartyBookingTypeIds, true);
+    }
+
+    private function isBarberBooking(int $bookingTypeId): bool
+    {
+        return $this->barberBookingTypeId !== null && $bookingTypeId === $this->barberBookingTypeId;
+    }
+
+    private function barberStageOf(Status $status): BookingStageEnum
+    {
+        return $status->isTerminal() || $status === Status::APPROVED_BY_BARBER ? BookingStageEnum::CLOSED : BookingStageEnum::BARBER;
+    }
+
     /** Who or what a booking in this status is waiting for. */
     public function stageOf(Status $status, int $bookingTypeId): BookingStageEnum
     {
+        if (($route = $this->routeFor($bookingTypeId)) !== null) {
+            return $route->stageOf($status->value);
+        }
+
+        if ($this->isBarberBooking($bookingTypeId)) {
+            return $this->barberStageOf($status);
+        }
+
         return match (true) {
             $status->isTerminal() => BookingStageEnum::CLOSED,
             $status === Status::RECEIVED => $this->hasControlOfficerStage($bookingTypeId) ? BookingStageEnum::CONTROL_OFFICER : BookingStageEnum::VICE_APPROVER,
@@ -54,21 +176,15 @@ final class Workflow
             $status === Status::PENDING_FILE => BookingStageEnum::SUPPLIER_FILES,
             $status === Status::PENDING_PROCESSING => BookingStageEnum::SUPPLIER_APPROVAL,
             $status === Status::PENDING_APPROVED => BookingStageEnum::SUPPLIER_NUMBER,
+            $status === Status::WAITING_FOR_EXTERNAL_PARTY => BookingStageEnum::EXTERNAL_PARTY,
             $status === Status::APPROVED => BookingStageEnum::REALIZATION,
-            $status === Status::APPROVED_BY_BARBER => BookingStageEnum::BARBER_DONE,
             default => BookingStageEnum::CLOSED,
         };
     }
 
-    /**
-     * @param array{isControlOfficer?: bool, isViceApprover?: bool, isApprover?: bool, isAdmin?: bool} $flags
-     * @return array<int, array{status: Status, label: string}>
-     */
-    public function allowedTransitions(Status $current, array $flags, int $bookingTypeId): array
+    public function allowedTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
     {
         $transitions = [];
-        // the domain commander's turns are also the camp commander's
-        $decides = !empty($flags['isApprover']) || !empty($flags['isAdmin']);
         $isTransportation = $this->transportationBookingTypeId !== null && $bookingTypeId === $this->transportationBookingTypeId;
 
         $holds = function (array &$transitions) use ($current, $isTransportation): void {
@@ -76,11 +192,12 @@ final class Workflow
                 return;
             }
 
-            $labels = [
-                Status::PENDING_FILE->value => 'העבר לממתין לקבצים מהלקוח',
-                Status::PENDING_PROCESSING->value => 'העבר לממתין לאישור ספק',
-                Status::PENDING_APPROVED->value => 'העבר לממתין למספר ספק',
-            ];
+        $labels = [
+            Status::PENDING_FILE->value => 'העבר לממתין לקבצים מהלקוח',
+            Status::PENDING_PROCESSING->value => 'העבר לממתין לאישור ספק',
+            Status::PENDING_APPROVED->value => 'העבר לממתין למספר ספק',
+        ];
+        $moves = [];
 
             foreach ([Status::PENDING_FILE, Status::PENDING_PROCESSING, Status::PENDING_APPROVED] as $hold) {
                 if ($hold !== $current) {
@@ -110,7 +227,7 @@ final class Workflow
             case BookingStageEnum::SUPPLIER_FILES:
             case BookingStageEnum::SUPPLIER_APPROVAL:
             case BookingStageEnum::SUPPLIER_NUMBER:
-                if ($decides) {
+                if (!empty($flags['isApprover'])) {
                     $transitions[] = ['status' => Status::APPROVED, 'label' => 'אישור סופי'];
                     $transitions[] = ['status' => Status::REJECTED, 'label' => 'דחייה סופית'];
                     $holds($transitions);
@@ -122,7 +239,7 @@ final class Workflow
                     $transitions[] = ['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור על ידי הספר'];
                 }
 
-                if ($decides) {
+                if (!empty($flags['isApprover'])) {
                     if ($bookingTypeId !== $this->barberBookingTypeId) {
                         $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
                     }
@@ -132,7 +249,7 @@ final class Workflow
                 break;
 
             case BookingStageEnum::BARBER_DONE:
-                if ($decides) {
+                if (!empty($flags['isApprover'])) {
                     $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
                     $transitions[] = ['status' => Status::CANCELED_BY_APPROVER, 'label' => 'ביטול קריאה'];
                 }
@@ -152,9 +269,9 @@ final class Workflow
     }
 
     /** @param iterable<string> $permissionNames */
-    public function canChangeTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId): bool
+    public function canChangeTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): bool
     {
-        foreach ($this->availableActions($current, $permissionNames, $bookingTypeId) as $action) {
+        foreach ($this->availableActions($current, $permissionNames, $bookingTypeId, $hold) as $action) {
             if ($action['status'] === $target) {
                 return true;
             }
@@ -163,17 +280,28 @@ final class Workflow
         return false;
     }
 
-    /**
-     * Date/time value correction: whoever's turn it is, until the final approval.
-     * @param iterable<string> $permissionNames
-     */
     public function canEditValues(Status $current, iterable $permissionNames, int $bookingTypeId): bool
     {
+        if (($route = $this->routeFor($bookingTypeId)) !== null) {
+            $roles = $route->handlerFieldStatuses()[$this->routePosition($route, $current)] ?? null;
+
+            return $roles !== null && $this->holdsRouteRole($permissionNames, $roles, $bookingTypeId);
+        }
+
         if ($current->isTerminal() || $current === Status::APPROVED || $current === Status::APPROVED_BY_BARBER) {
             return false;
         }
 
-        return $this->availableActions($current, $permissionNames, $bookingTypeId) !== [];
+        return $this->turnTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId) !== [];
+    }
+
+    public function routePosition(TypeRoute $route, Status $current): int
+    {
+        if (in_array($current->value, $route->statusIds(), true) || $current->isTerminal()) {
+            return $current->value;
+        }
+
+        return $route->initialStatus();
     }
 
     /** Statuses only the requester may set (mobile app only). */
@@ -182,11 +310,10 @@ final class Workflow
         return $target === Status::CANCELED_BY_USER;
     }
 
-    /** @return ?string Hebrew error, or null when the comment is fine */
-    public static function validateComment(Status $target, ?string $comment): ?string
+    public static function validateComment(Status $target, ?string $comment, ?bool $required = null): ?string
     {
-        $comment = trim((string) $comment);
-        $required = in_array($target, [Status::CONTROL_OFFICER_REJECTED, Status::VICE_APPROVER_REJECTED, Status::REJECTED, Status::CANCELED_BY_APPROVER], true);
+        $comment = self::normalizeComment($comment);
+        $required ??= in_array($target, [Status::CONTROL_OFFICER_REJECTED, Status::VICE_APPROVER_REJECTED, Status::REJECTED, Status::CANCELED_BY_APPROVER, Status::CANCELED_BY_BARBER], true);
 
         if ($required && $comment === '') {
             return 'יש לצרף הערה לביצוע פעולה זו';
@@ -201,13 +328,25 @@ final class Workflow
         }
 
         if (!preg_match(self::COMMENT_REGEX, $comment)) {
-            return 'ההערה יכולה להכיל אותיות בעברית ורווחים בלבד';
+            return self::COMMENT_CHARACTERS_ERROR;
         }
 
         return null;
     }
 
-    /** Supply date minus N business days (Sunday to Thursday), end of that day. */
+    public static function normalizeComment(?string $comment): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', (string) $comment));
+    }
+
+    public static function sanitizeComment(?string $comment): ?string
+    {
+        $comment = (string) preg_replace('~[^' . self::COMMENT_CHARACTERS . ']+~u', '', self::normalizeComment($comment));
+        $comment = trim(mb_substr($comment, 0, self::COMMENT_MAX_LENGTH));
+
+        return $comment === '' ? null : $comment;
+    }
+
     public static function lastAllowedCancellation(\DateTimeImmutable $supplyDate, int $businessDays): \DateTimeImmutable
     {
         $day = $supplyDate->setTime(0, 0);

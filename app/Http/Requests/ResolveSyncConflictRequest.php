@@ -18,7 +18,6 @@ class ResolveSyncConflictRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // accept_external: the mobile app's status stands. keep_internal: our decision stands and is sent again.
             'resolution' => ['required', Rule::in([SyncConflict::ACCEPT_EXTERNAL, SyncConflict::KEEP_INTERNAL])],
             'reason' => ['required', 'string', 'max:500'],
         ];

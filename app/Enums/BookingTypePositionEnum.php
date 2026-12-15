@@ -34,7 +34,17 @@ enum BookingTypePositionEnum:string
     case WEAPON_FORM_BOOKING = '28';
     case ENTRY_PERMISSION_BOOKING = '29';
 
+    // ביטחון מידע (Infosec)
+    case CLEARANCE_GRANT_BOOKING = '30';
+    case REMOVABLE_MEDIA_BOOKING = '31';
+    case SECURITY_INCIDENT_BOOKING = '32';
 
-    
-
+    // תקשוב (ICT): installations, faults, user management
+    case SOFTWARE_INSTALL_BOOKING = '36';
+    case PRINTER_INSTALL_BOOKING = '37';
+    case EMAIL_FAULT_BOOKING = '38';
+    case USER_RENAME_BOOKING = '39';
+    case USER_OPEN_BOOKING = '40';
+    case USER_MOVE_BOOKING = '41';
+    case NETWORK_FOLDERS_BOOKING = '42';
 }

@@ -55,7 +55,6 @@ class UpdateStatementRequest extends FormRequest
                     },
                 ],
                 'is_active' => ['required', 'boolean'],
-                // StatementShowTimeEnum: 0 = right after the form opens, 1 = when the user submits. Omitted keeps the current value.
                 'show_time' => ['sometimes', 'integer', Rule::enum(StatementShowTimeEnum::class)],
             ];
         } catch (ValidationException $ve) {

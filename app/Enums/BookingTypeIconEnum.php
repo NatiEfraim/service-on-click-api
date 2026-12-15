@@ -35,4 +35,21 @@ enum BookingTypeIconEnum: string
     case WE_WORK_BOOKING = '27'; // we-work
     case TECH_HAMAMA_FIRST_BOOKING = '28'; // חממה טכנולוגית 1
     case TECH_HAMAMA_SECOND_BOOKING = '29'; // חממה טכנולוגית 2
+
+    // ביטחון מידע (Infosec)
+    case INFOSEC_GROUP = '30';
+    case CLEARANCE_GRANT_BOOKING = '31';
+    case REMOVABLE_MEDIA_BOOKING = '32';
+    case SECURITY_INCIDENT_BOOKING = '33';
+
+    case ICT_INSTALL_GROUP = '38';
+    case ICT_FAULT_GROUP = '39';
+    case ICT_USERS_GROUP = '40';
+    case SOFTWARE_INSTALL_BOOKING = '41';
+    case PRINTER_INSTALL_BOOKING = '42';
+    case EMAIL_FAULT_BOOKING = '43';
+    case USER_RENAME_BOOKING = '44';
+    case USER_OPEN_BOOKING = '45';
+    case USER_MOVE_BOOKING = '46';
+    case NETWORK_FOLDERS_BOOKING = '47';
 }

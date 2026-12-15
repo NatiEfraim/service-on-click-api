@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Shape only: whether the move is allowed, and the comment rules, belong to BookingWorkflowService. */
 class ChangeBookingStatusRequest extends FormRequest
 {
     public function authorize(): bool
@@ -23,10 +22,11 @@ class ChangeBookingStatusRequest extends FormRequest
     {
         return [
             'status_id' => ['required', 'integer'],
-            // A change is refused when the booking moved on since the user saw this version.
             'version' => ['required', 'integer', 'min:1'],
             'comment' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:80'],
+            'values' => ['nullable', 'array', 'max:20'],
+            'values.*' => ['nullable', 'string', 'max:1000'],
         ];
     }
 
@@ -42,6 +42,10 @@ class ChangeBookingStatusRequest extends FormRequest
             'comment.string' => 'ההערה אינה תקינה.',
             'comment.max' => 'ההערה ארוכה מדי.',
             'idempotency_key.max' => 'מפתח הפעולה ארוך מדי.',
+            'values.array' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'values.max' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'values.*.string' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'values.*.max' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
         ];
     }
 }

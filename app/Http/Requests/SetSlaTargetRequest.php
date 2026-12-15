@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Sets the handling target of a booking type, or removes it with target_hours = null. */
 class SetSlaTargetRequest extends FormRequest
 {
     public function authorize(): bool
@@ -17,7 +16,6 @@ class SetSlaTargetRequest extends FormRequest
     {
         return [
             'booking_type_id' => ['required', 'integer', 'exists:booking_types,id'],
-            // Hours from opening to closing; null removes the target. SlaTargetService checks the range.
             'target_hours' => ['present', 'nullable', 'numeric'],
             'warn_ratio' => ['nullable', 'numeric'],
         ];

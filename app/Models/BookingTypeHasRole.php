@@ -29,13 +29,14 @@ class BookingTypeHasRole extends Model
         return $this->belongsTo(Role::class, 'role_id');
     }
 
-    /** Role enums used for approver management (excludes SUPER_ADMIN, ADMIN, USER). */
     public static function approverManagementRoleEnums(): Collection
     {
+        // Commanders are appointed on the super admin's screen, never handed out from the roles screen; the plain
+        // requester flag (USER) has its own switch there.
         $excludedRoleIds = [
             RoleEnum::SUPER_ADMIN->value,
-            RoleEnum::ADMIN->value,
             RoleEnum::USER->value,
+            ...array_map(fn (RoleEnum $commander): int => $commander->value, RoleEnum::commanderRoles()),
         ];
 
         return static::query()

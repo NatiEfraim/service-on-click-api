@@ -2,14 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Models\ApplicationLog;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
+use App\Models\BookingType;
 use App\Models\BookingValue;
 use App\Models\SystemReference;
 use App\Models\User;
+use App\Services\BookingQueryService;
+use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
 
 /** What a screen opens with, the figures, the settings view, and what blocking a date does - by role. */
@@ -65,7 +69,9 @@ class ManagementInsightTest extends ManagementTestCase
         $this->assertTrue($super['is_super_admin']);
         $this->assertTrue($super['capabilities']['audit.view']);
         $this->assertTrue($super['capabilities']['config.global']);
-        $this->assertCount(9, $super['managed_booking_types']);
+        // Every booking type there is: the mobile app's 9 and the web-only infosec / ICT ones.
+        $this->assertCount(\App\Models\BookingType::query()->count(), $super['managed_booking_types']);
+        $this->assertSame(app(\App\Domain\Workflow\Workflow::class)->routeTypeIds(), $super['route_booking_types']);
 
         $admin = $this->as(self::ADMIN)->getJson(self::BASE . '/me')->assertOk()->json('data');
         $this->assertTrue($admin['is_admin']);
@@ -76,19 +82,36 @@ class ManagementInsightTest extends ManagementTestCase
 
         $vice = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/me')->assertOk()->json('data');
         $this->assertTrue($vice['is_handler_only']);
-        $this->assertFalse($vice['capabilities']['dashboard.view']);
+        // A vice approver sees the dashboard of their own types (limited to their stage).
+        $this->assertTrue($vice['capabilities']['dashboard.view']);
         $this->assertContains('vice_approver_1', $vice['permissions']);
     }
 
     public function test_the_catalog_has_the_lists_of_the_dropdowns_and_each_role_sees_only_its_own_unit(): void
     {
         $super = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
-        $this->assertCount(18, $super['statuses']);
-        $this->assertCount(9, $super['stages']);
+        // 19 statuses shared with the mobile app (the external wait included) + the 5 of the clearance grant route
+        // + the ICT desk's two (151 and the ביטחון מידע gate 152); 10 stages of the approver chains (external_party
+        // included) + the clearance route's 4 + the desk's 2 + the gate's one.
+        $this->assertCount(26, $super['statuses']);
+        $this->assertCount(17, $super['stages']);
+        $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
+        $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);
-        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'H'], $super['units'][0]);
+        $this->assertSame(['id' => 1, 'code' => 'H', 'name' => 'חט"ל'], array_diff_key($super['units'][0], ['booking_type_ids' => true]));
+        // 2026-12-13: the unit's booking types - the service-areas screen shows a card for each; חט"ל has them all.
+        $this->assertSame(BookingType::query()->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all(), $super['units'][0]['booking_type_ids']);
         $this->assertNotEmpty($super['booking_type_statuses'][1]);
-        $this->assertNotEmpty($super['action_types']);
+
+        // What no screen reads is not sent: the role, group and action type lists, a route's assignment rules and the two type columns.
+        foreach (['roles', 'groups', 'action_types'] as $unread) {
+            $this->assertArrayNotHasKey($unread, $super);
+        }
+
+        $this->assertSame(['id', 'name', 'display_name', 'icon', 'position'], array_keys($super['booking_types'][0]));
+        $this->assertArrayNotHasKey('assignment', $super['routes']['14']);
+        $this->assertArrayNotHasKey('handler_field_statuses', $super['routes']['14']);
+        $this->assertNotEmpty($super['routes']['14']['roles'], 'the route keeps what the progress bar and the role labels read');
 
         $admin = $this->as(self::ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
         $this->assertCount(1, $admin['units'], 'the unit of the admin only');
@@ -104,8 +127,11 @@ class ManagementInsightTest extends ManagementTestCase
         $this->assertCount(9, $home['domains']);
         $this->assertSame(1, $home['domains'][0]['booking_type_id']);
 
-        $this->as(self::ADMIN)->getJson(self::ADMIN_BASE . '/reports?types=1')->assertOk()
-            ->assertJsonPath('data.truncated', false);
+        $report = $this->as(self::ADMIN)->getJson(self::ADMIN_BASE . '/reports?types=1')->assertOk()->json('data');
+        $this->assertSame(['rows', 'total'], array_keys($report));
+        $this->assertNotEmpty($report['rows']);
+        $this->assertArrayNotHasKey('group_id', $report['rows'][0]);
+        $this->assertArrayHasKey('group_label', $report['rows'][0]);
 
         // The approver (domain commander) and the vice approver (handler) get neither - the route stops them or the service does.
         $this->as(self::APPROVER)->getJson(self::ADMIN_BASE . '/home')->assertForbidden();
@@ -126,24 +152,159 @@ class ManagementInsightTest extends ManagementTestCase
 
         $this->as(self::ADMIN)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk();
         $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk();
-        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/domain-dashboard')->assertForbidden();
+        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/domain-dashboard')->assertOk();
+    }
+
+    public function test_the_camp_commander_sees_when_the_approver_and_vice_approver_last_viewed_and_acted(): void
+    {
+        $vice = User::where('personal_number', self::VICE_APPROVER)->first();
+
+        // nobody has looked yet
+        $this->as(self::ADMIN)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk()
+            ->assertJsonPath('data.last_activity.vice_approver.last_view', null);
+
+        // the vice approver opens the dashboard twice: one view is recorded (5 minute window)
+        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk()
+            ->assertJsonPath('data.last_activity', null);
+        $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk();
+        $this->assertSame(1, AuditLog::where('action', 'dashboard.view')->where('actor_id', $vice->actorId())->count());
+
+        // an action of the vice approver on a booking of the type
+        app(\App\Services\AuditService::class)->record([
+            'action' => 'booking.status_change', 'entity_type' => 'booking', 'entity_id' => 800000001,
+            'booking_serial' => 800000001, 'booking_type_id' => 1, 'after' => ['status_id' => 16],
+        ], $vice);
+
+        $this->as(self::ADMIN)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk()
+            ->assertJsonPath('data.last_activity.vice_approver.last_view.name', $vice->full_name)
+            ->assertJsonPath('data.last_activity.vice_approver.last_action.serial', 800000001)
+            ->assertJsonPath('data.last_activity.vice_approver.last_action.status_id', 16);
+
+        // the admin's own visits are not recorded, and only the camp commander gets the block
+        $this->assertSame(1, AuditLog::where('action', 'dashboard.view')->count());
+        $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk()
+            ->assertJsonPath('data.last_activity', null);
+        $this->as(self::APPROVER)->getJson(self::BASE . '/domain-dashboard?types=1')->assertOk()
+            ->assertJsonPath('data.last_activity', null);
+    }
+
+    /** The overview as the list rows give it: every open booking built into a full row, then counted (what the endpoint did before it counted in the database). @return array<string, mixed> */
+    private function overviewFromRows(string $personalNumber): array
+    {
+        $scope = new AccessScope(User::where('personal_number', $personalNumber)->firstOrFail());
+        $rows = $scope->applyToBookings(Booking::query())
+            ->whereNotIn('status_id', StatusBookingEnum::terminalIds())
+            ->with(['user:id,uuid,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name', 'handler:id,uuid,full_name'])
+            ->get()
+            ->map(fn (Booking $booking): array => app(BookingQueryService::class)->row($booking, $scope));
+
+        return json_decode(json_encode([
+            'awaiting_me' => ['count' => $rows->filter(fn (array $row): bool => $row['actions'] !== [])->count()],
+            'by_type' => $rows->countBy('booking_type_id')->all(),
+            'by_type_stage' => $rows->groupBy('booking_type_id')->map(fn ($group) => $group->countBy('stage'))->all(),
+        ]), true);
     }
 
     public function test_the_overview_counts_what_waits_for_the_user(): void
     {
+        $approverBefore = $this->as(self::APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
+        $viceBefore = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
+
         $this->booking(['serial_number' => 800000001, 'status_id' => 15]);
         $this->booking(['serial_number' => 800000002, 'status_id' => 1]);
 
         $approver = $this->as(self::APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
-
-        $this->assertGreaterThanOrEqual(2, $approver['open_total']);
-        $this->assertContains(800000001, $approver['awaiting_me']['serials'], 'at the approver stage');
-        $this->assertNotContains(800000002, $approver['awaiting_me']['serials'], 'still with the vice approver');
-        $this->assertCount(30, $approver['trend']);
-
         $vice = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
-        $this->assertContains(800000002, $vice['awaiting_me']['serials']);
-        $this->assertNotContains(800000001, $vice['awaiting_me']['serials']);
+
+        // Only the three figures the screens read.
+        $this->assertSame(['awaiting_me', 'by_type', 'by_type_stage'], array_keys($approver));
+        $this->assertSame(['count'], array_keys($approver['awaiting_me']));
+
+        // The approver acts on the booking at their stage and, finally, on the one still with the vice approver ...
+        $this->assertSame($approverBefore['awaiting_me']['count'] + 2, $approver['awaiting_me']['count']);
+        $this->assertSame(($approverBefore['by_type']['1'] ?? 0) + 2, $approver['by_type']['1']);
+        $this->assertSame(($approverBefore['by_type_stage']['1']['approver'] ?? 0) + 1, $approver['by_type_stage']['1']['approver']);
+        $this->assertSame(($approverBefore['by_type_stage']['1']['vice_approver'] ?? 0) + 1, $approver['by_type_stage']['1']['vice_approver']);
+
+        // ... the vice approver only on the one at their own stage.
+        $this->assertSame($viceBefore['awaiting_me']['count'] + 1, $vice['awaiting_me']['count']);
+    }
+
+    public function test_the_overview_counted_in_the_database_equals_the_one_built_from_the_rows_for_every_role(): void
+    {
+        $this->createDomainPeople();
+
+        // Open bookings of several types, stages and holds (a hold keeps the stage it was put on hold from), and a closed one.
+        foreach ([
+            [1, 1, null], [1, 15, null], [1, 2, null], [1, 8, 15], [1, 9, 1], [1, 10, 15], [1, 5, null],
+            [2, 1, null], [2, 15, null], [2, 8, null], [3, 1, null], [3, 14, null],
+            [14, 101, null], [14, 102, null], [14, 105, null],
+        ] as $index => [$typeId, $statusId, $parked]) {
+            $this->booking(['serial_number' => 800000100 + $index, 'booking_type_id' => $typeId, 'status_id' => $statusId, 'parked_status_id' => $parked]);
+        }
+
+        foreach ([self::SUPER_ADMIN, self::ADMIN, self::APPROVER, self::VICE_APPROVER, self::INFOSEC_OFFICER, self::INTERVIEW_COORDINATOR] as $personalNumber) {
+            // The order of the keys of a map means nothing: only what is counted does.
+            $this->assertEquals(
+                $this->overviewFromRows($personalNumber),
+                $this->as($personalNumber)->getJson(self::BASE . '/overview')->assertOk()->json('data'),
+                "overview of {$personalNumber}",
+            );
+        }
+
+        // No management role: the route stops the request.
+        $this->as(self::NO_ROLE)->getJson(self::BASE . '/overview')->assertForbidden();
+    }
+
+    public function test_a_control_officer_gets_their_own_types_on_the_main_screen(): void
+    {
+        // A person whose ONLY role is רמ"ד תו"ב, for each of the two control-officer types (out-unit food since the flow switch).
+        $this->createPerson('1000033', RoleEnum::TRANSPORTATION_CONTROL_OFFICER);
+        $this->createPerson('1000034', RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER);
+
+        foreach (['1000033' => 8, '1000034' => 10] as $personalNumber => $bookingTypeId) {
+            $me = $this->as((string) $personalNumber)->getJson(self::BASE . '/me')->assertOk()->json('data');
+
+            // The main screen is built from these two keys: the officer gets it, with their own type, like a vice approver.
+            $this->assertTrue($me['capabilities']['dashboard.view'], "dashboard.view of {$personalNumber}");
+            $this->assertSame([$bookingTypeId], $me['dashboard_booking_types'], "dashboard types of {$personalNumber}");
+            $this->assertTrue($me['is_handler_only'], 'still a handler: the queue stays scoped to their stage');
+
+            $this->as((string) $personalNumber)->getJson(self::BASE . '/overview')->assertOk();
+
+            // The dashboard does not open the settings of the type: a handler stays out of them.
+            $this->as((string) $personalNumber)->getJson(self::BASE . "/settings/1/{$bookingTypeId}")->assertForbidden();
+        }
+    }
+
+    public function test_an_admin_who_is_also_a_control_officer_gets_both_hats_on_the_main_screen(): void
+    {
+        // Camp commander of type 1 ONLY, and the transportation רמ"ד תו"ב - like the real מפקד מחנה the frontend reported.
+        $both = User::factory()->create(['personal_number' => '1000035', 'unit_id' => 1, 'full_name' => 'מפקד מחנה ורמ"ד']);
+        $both->assignRole('admin');
+        $both->givePermissionTo('admin_1');
+        $both->assignRole('transportation_control_officer');
+        $both->givePermissionTo('transportation_control_officer_8');
+
+        $before = $this->as('1000035')->getJson(self::BASE . '/overview')->assertOk()->json('data.by_type.8') ?? 0;
+
+        // One transport booking at the officer's stage and one past it, at the approver's.
+        $this->booking(['serial_number' => 800000201, 'booking_type_id' => 8, 'status_id' => 1]);
+        $this->booking(['serial_number' => 800000202, 'booking_type_id' => 8, 'status_id' => 15]);
+
+        $me = $this->as('1000035')->getJson(self::BASE . '/me')->assertOk()->json('data');
+
+        // The hats MERGE: the administered type AND the officer's type, not one or the other.
+        $this->assertTrue($me['is_admin']);
+        $this->assertSame([1, 8], $me['dashboard_booking_types']);
+
+        // On type 8 they are only its handler: the overview counts the new booking at the officer's stage, not the one beyond it.
+        $overview = $this->as('1000035')->getJson(self::BASE . '/overview')->assertOk()->json('data');
+        $this->assertSame($before + 1, $overview['by_type'][8] ?? 0);
+
+        // Admin of type 1: its settings open; only the רמ"ד of type 8: its settings stay closed.
+        $this->as('1000035')->getJson(self::BASE . '/settings/1/1')->assertOk();
+        $this->as('1000035')->getJson(self::BASE . '/settings/1/8')->assertForbidden();
     }
 
     public function test_the_bottlenecks_show_where_bookings_wait_and_how_long_they_took(): void
@@ -218,9 +379,17 @@ class ManagementInsightTest extends ManagementTestCase
 
         $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/settings/1/1')->assertOk()->assertJsonPath('data.can_edit_global', true);
 
-        // Another unit, and a handler, are refused.
+        // Another unit, and a handler, are refused. The admin too is bound to their own unit, and to the types of their admin_N permissions.
         $this->as(self::APPROVER)->getJson(self::BASE . '/settings/2/1')->assertForbidden();
         $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/settings/1/1')->assertForbidden();
+        $this->as(self::ADMIN)->getJson(self::BASE . '/settings/1/1')->assertOk();
+        $this->as(self::ADMIN)->getJson(self::BASE . '/settings/2/1')->assertForbidden();
+
+        // The infosec officer commands the ביטחון מידע system: the settings of their officer types open (view), own unit only.
+        $this->createDomainPeople();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/15')->assertOk();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/2/15')->assertForbidden();
+        $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/settings/1/1')->assertForbidden();
     }
 
     //----------------------------- Blocking dates ----------------------------//
@@ -264,9 +433,10 @@ class ManagementInsightTest extends ManagementTestCase
             ->assertOk()
             ->json('data');
 
+        // Only the two figures the screen shows: the new dates and how many bookings they would cancel.
+        $this->assertSame(['new_dates', 'affected_count'], array_keys($impact));
         $this->assertSame([$date], $impact['new_dates']);
-        $this->assertSame([800000001], $impact['affected_serials']);
-        $this->assertSame(7, $impact['cancel_status_id']);
+        $this->assertSame(1, $impact['affected_count']);
 
         // Nothing was saved or canceled by looking.
         $this->assertSame(0, BookingRestrictionDate::count());

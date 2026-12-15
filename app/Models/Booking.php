@@ -2,11 +2,12 @@
 
 namespace App\Models;
 
-use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
+use App\Support\AccessScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class Booking extends Model
@@ -16,15 +17,21 @@ class Booking extends Model
         'serial_number',
         'unit_id',
         'booking_type_id',
+        'department_id',
         'user_id',
         'status_id',
         'version',
         'ext_status_id',
+        'parked_status_id',
         'status_source',
         'status_changed_at',
         'is_exported',
         'is_status_exported',
         'is_updated_value',
+        'handler_user_id',
+        'handler_assigned_at',
+        'stage_due_at',
+        'needs_infosec_approval',
     ];
 
 
@@ -32,25 +39,77 @@ class Booking extends Model
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'status_changed_at' => 'datetime',
+        'handler_assigned_at' => 'datetime',
+        'stage_due_at' => 'datetime',
         'version' => 'integer',
+        'parked_status_id' => 'integer',
+        'handler_user_id' => 'integer',
         'is_exported' => 'boolean',
         'is_status_exported' => 'boolean',
         'is_updated_value' => 'boolean',
+        'needs_infosec_approval' => 'boolean',
     ];
 
-    /** Own bookings for plain users (no role counts as plain), the whole unit otherwise. */
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        $isPlainUser = $user->roles->every(
-            fn($role): bool => (int) $role->id === RoleEnum::USER->value
-        );
+        // Through the one place, so a list answers for the role being looked through and not the real one.
+        $scope = AccessScope::forRequest($user);
 
-        return $isPlainUser
-            ? $query->where('user_id', $user->id)
-            : $query->where('unit_id', $user->unit_id);
+        if ($scope->isSuperAdmin()) {
+            return $query;
+        }
+
+        $managed = $scope->managedBookingTypeIds();
+        // Reached only as the ביטחון מידע gate: those types open just the requests that actually waited for them.
+        $gateOnly = $scope->infosecGateOnlyBookingTypeIds();
+
+        return $query->where(fn (Builder $where) => $where
+            ->where('user_id', $user->id)
+            ->orWhere(fn (Builder $managedBookings) => $managedBookings
+                ->where('unit_id', $user->unit_id)
+                ->whereIn('booking_type_id', $managed ?: [-1])
+                ->when($gateOnly !== [], fn (Builder $gated) => $gated->where(fn (Builder $either) => $either
+                    ->whereNotIn('booking_type_id', $gateOnly)
+                    ->orWhere('needs_infosec_approval', true)))));
     }
 
-    /** Open bookings plus those whose status changed since the given time (legacy rows count from updated_at). */
+    /** The assigned handler (מטפל) of a route-type request. */
+    public function handler()
+    {
+        return $this->belongsTo(User::class, 'handler_user_id');
+    }
+
+    /** The department picked in "בחירת רמ"ד תו"ב". */
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'department_id');
+    }
+
+    public function isInDepartmentOf(User $user): bool
+    {
+        if ($this->department_id === null || !$user->isDepartmentScopedControlOfficer((int) $this->booking_type_id)) {
+            return true;
+        }
+
+        return (int) $this->department_id === (int) $user->department_id;
+    }
+
+    /**
+     * The bookings that belong to these departments (2026-12-13, the service-areas screen and the bookings list): a
+     * booking that names a department - "בחירת רמ"ד תו"ב" on types 8 and 10, the department of the officer chosen -
+     * belongs to that one; any other booking belongs to the department of its person (bookings.user_id).
+     *
+     * @param array<int, int> $departmentIds
+     */
+    public function scopeOfDepartments(Builder $query, array $departmentIds): Builder
+    {
+        return $query->where(fn (Builder $where) => $where
+            ->whereIn('department_id', $departmentIds)
+            ->orWhere(fn (Builder $own) => $own
+                ->whereNull('department_id')
+                ->whereHas('user', fn (Builder $user) => $user->whereIn('department_id', $departmentIds))));
+    }
+
     public function scopeOpenOrMovedSince(Builder $query, \DateTimeInterface $since): Builder
     {
         return $query->where(fn (Builder $where) => $where
@@ -107,19 +166,63 @@ class Booking extends Model
         return StatusBookingEnum::from((int) $this->status_id);
     }
 
-    /** Opening time with time of day (created_at reads as a date only). */
+    public function positionStatus(): StatusBookingEnum
+    {
+        $status = $this->statusEnum();
+
+        if (!$status->isPendingForSupplier() || $this->parked_status_id === null) {
+            return $status;
+        }
+
+        return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? $status;
+    }
+
+    /** The hold the booking is on, or null. */
+    public function holdStatus(): ?StatusBookingEnum
+    {
+        $status = $this->statusEnum();
+
+        return $status->isPendingForSupplier() ? $status : null;
+    }
+
+    public function parkedStatusFor(StatusBookingEnum $target): ?int
+    {
+        if (!$target->isPendingForSupplier() && $target !== StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY) {
+            return null;
+        }
+
+        $status = $this->statusEnum();
+
+        if ($status->isPendingForSupplier()) {
+            return $this->parked_status_id === null ? null : (int) $this->parked_status_id;
+        }
+
+        return $status->canBeParked() ? $status->value : null;
+    }
+
+    /** The SQL of positionStatus(), for queries over many bookings. */
+    public static function positionSql(): string
+    {
+        $holds = implode(', ', StatusBookingEnum::holdIds());
+
+        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id ELSE bookings.status_id END";
+    }
+
+    public function scopeAtPosition(Builder $query, array $statusIds): Builder
+    {
+        return $query->whereIn(DB::raw(self::positionSql()), $statusIds);
+    }
+
     public function openedAt(): Carbon
     {
         return Carbon::parse($this->getRawOriginal('created_at'));
     }
 
-    /** When the current status began; falls back to updated_at for legacy rows. */
     public function statusSince(): Carbon
     {
         return $this->status_changed_at ?? Carbon::parse($this->getRawOriginal('updated_at'));
     }
 
-    /** Timeline: application log entries that set a status, oldest first. */
     public function statusHistory()
     {
         return $this->hasMany(ApplicationLog::class)->whereNotNull('status_id')->orderBy('created_at')->orderBy('id');
@@ -130,7 +233,6 @@ class Booking extends Model
         return $this->hasMany(SyncConflict::class);
     }
 
-    /** Flags edited values so the next export resends DATE/TIME values. */
     public static function markValuesAsUpdated(int $bookingId): void
     {
         static::query()
@@ -138,7 +240,6 @@ class Booking extends Model
             ->update(['is_updated_value' => true]);
     }
 
-    /** Resets export flags; bookings changed after the export started stay pending. */
     public static function markAsExported(array $bookingIds, \DateTimeInterface $exportStartedAt): void
     {
         foreach (array_chunk($bookingIds, 1000) as $chunk) {

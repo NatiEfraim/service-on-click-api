@@ -10,14 +10,16 @@ use App\Services\StorageService;
 use App\Services\UserService;
 use App\Traits\ImportsApplicationLogJson;
 use App\Traits\ImportsBookingJson;
+use App\Traits\ImportsFile;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class UserController extends Controller
 {
     use ImportsApplicationLogJson;
     use ImportsBookingJson;
+    use ImportsFile;
 
     public function __construct(
         private readonly UserService $userService,
@@ -42,7 +44,6 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Paginated users, optionally filtered by personal number or name. */
     public function index(?string $identifier = null): JsonResponse
     {
         $result = $this->userService->index(
@@ -60,7 +61,27 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Create a user from personal_number, full_name, phone and unit_id. */
+    public function lookupVatican(Request $request): JsonResponse
+    {
+        $personalNumber = trim((string) $request->query('personal_number', ''));
+
+        if (preg_match('/^\d{7,8}$/', $personalNumber) !== 1) {
+            return response()->json(['message' => 'מספר אישי חייב להכיל 7 או 8 ספרות'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $result = $this->userService->lookupFromVatican($personalNumber);
+
+        if ($result === HttpStatusCodeEnum::NOT_FOUND) {
+            return response()->json(['message' => 'המשתמש לא נמצא'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($result instanceof HttpStatusCodeEnum) {
+            return response()->json(['message' => 'שגיאה בגישה לשירות הפנים'], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        return response()->json(['data' => $result], Response::HTTP_OK);
+    }
+
     public function store(StoreUserRequest $request): JsonResponse
     {
         $result = $this->userService->store($request->only([
@@ -81,38 +102,4 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_CREATED);
     }
 
-    /**
-     * Runs the scheduled import commands' work (bookings, then logs) inside this request, chunk jobs included, and returns the imported data.
-     * ?page, ?per_page (max 50), ?booking_type_id and ?serial_number (or its start) choose which bookings are shown.
-     */
-    public function testImport(TestImportRequest $request): JsonResponse
-    {
-        try {
-            // The bookings first: a log belongs to a booking.
-            $import = [
-                'bookings' => $this->importBookingJson(sync: true),
-                'application_logs' => $this->importApplicationLogJson(sync: true),
-            ];
-
-            $imported = $this->importBookingService->importedData(
-                perPage: (int) $request->query('per_page', 10),
-                bookingTypeId: $request->filled('booking_type_id') ? (int) $request->query('booking_type_id') : null,
-                serialNumber: $request->filled('serial_number') ? (string) $request->query('serial_number') : null,
-            );
-        } catch (\Exception $e) {
-            Log::error($e->getMessage());
-            $this->storageService->logToS3();
-
-            $body = ['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()];
-
-            // The reason (e.g. a missing bucket) is for developers only: never with APP_DEBUG=false.
-            if (config('app.debug')) {
-                $body['error'] = $e->getMessage();
-            }
-
-            return response()->json($body, Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
-
-        return response()->json(['data' => ['import' => $import] + $imported], Response::HTTP_OK);
-    }
 }

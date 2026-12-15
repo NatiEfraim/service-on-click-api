@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\SystemDomainEnum;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
@@ -19,6 +20,8 @@ class OptionField extends Model
         'is_input',
         'gender',
         'is_active',
+        'code',
+        'department_id',
     ];
 
 
@@ -34,6 +37,28 @@ class OptionField extends Model
         'updated_at',
     ];
 
+
+    public const MOBILE_SHARED_MAX = 10000;
+    public const WEB_CREATED_FLOOR = 50001;
+
+    public static function nextSeededIdFor(SystemDomainEnum $domain): int
+    {
+        [$floor, $ceiling] = $domain->optionRange();
+
+        $next = max($floor, 1 + (int) self::query()->whereBetween('id', [$floor, $ceiling])->max('id'));
+
+        if ($next > $ceiling) {
+            throw new \RuntimeException("OptionField: the {$domain->value} option block {$floor}-{$ceiling} is full.");
+        }
+
+        return $next;
+    }
+
+    public static function nextWebCreatedId(): int
+    {
+        return max(self::WEB_CREATED_FLOOR, 1 + (int) self::query()->max('id'));
+    }
+
     protected static function booted()
     {
         parent::boot();
@@ -48,6 +73,11 @@ class OptionField extends Model
     public function formField()
     {
         return $this->belongsTo(FormField::class, 'form_field_id');
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'department_id');
     }
 
     public function fieldType()

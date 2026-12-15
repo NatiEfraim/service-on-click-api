@@ -12,17 +12,11 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/**
- * Files and images of bookings. The booking json only names them ("SrvOnClickFiles_<stored name>", no extension) and the bytes arrive
- * separately in one bucket folder, so register() links them when the json is read and resolve() finds the object when it is wanted.
- * Served only through the API, to users who may see the booking, and only the types below.
- */
 class AttachmentService
 {
     public const KIND_FILE = 'file';
     public const KIND_IMAGE = 'image';
 
-    /** @var array<string, array{0: string, 1: bool}> extension => [served type, whether a browser may show it inline (else downloaded)] */
     public const TYPES = [
         'jpg' => ['image/jpeg', true],
         'jpeg' => ['image/jpeg', true],
@@ -45,7 +39,6 @@ class AttachmentService
     {
     }
 
-    /** Whether this can be a stored attachment name (letters, digits, "_", "-" and "." inside; never a path). */
     public static function isValidName(mixed $name): bool
     {
         return is_string($name)
@@ -53,11 +46,28 @@ class AttachmentService
             && !str_contains($name, '..');
     }
 
-    /**
-     * Links a booking to the files and images its json names; names and links already saved are kept, so a re-read changes nothing.
-     * @param array<int, string> $files stored names (without extension) @param array<int, string> $images
-     * @return int the links added
-     */
+    public static function servedExtension(string $key): ?string
+    {
+        $extension = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+
+        return isset(self::TYPES[$extension]) ? $extension : null;
+    }
+
+    public static function extensionsFor(File|Image $attachment): array
+    {
+        return self::EXTENSIONS[$attachment instanceof File ? self::KIND_FILE : self::KIND_IMAGE];
+    }
+
+    public static function isLinked(File|Image $attachment): bool
+    {
+        return self::servedExtension((string) $attachment->path) !== null;
+    }
+
+    public function link(File|Image $attachment, string $key): void
+    {
+        $attachment->forceFill(['path' => $key, 'file_name' => basename($key)])->save();
+    }
+
     public function register(Booking $booking, array $files, array $images): int
     {
         $added = 0;
@@ -80,10 +90,6 @@ class AttachmentService
         return $added;
     }
 
-    /**
-     * The bucket key of the object when its bytes are there (kept on the row, with extension, for later calls);
-     * null while they have not arrived or the bucket cannot be read.
-     */
     public function resolve(File|Image $attachment): ?string
     {
         try {
@@ -100,13 +106,18 @@ class AttachmentService
                 return null;
             }
 
-            $base = $this->storage->buildBucketKey((string) config('filesystems.folder_name.attachments'), $name);
+            foreach ([
+                (string) config('filesystems.folder_name.attachments'),
+                (string) config('filesystems.folder_name.loaded_files'),
+            ] as $folder) {
+                $base = $this->storage->buildBucketKey($folder, $name);
 
-            foreach (self::EXTENSIONS[$attachment instanceof File ? self::KIND_FILE : self::KIND_IMAGE] as $extension) {
-                if ($disk->exists("{$base}.{$extension}")) {
-                    $attachment->forceFill(['path' => "{$base}.{$extension}", 'file_name' => "{$name}.{$extension}"])->save();
+                foreach (self::extensionsFor($attachment) as $extension) {
+                    if ($disk->exists("{$base}.{$extension}")) {
+                        $this->link($attachment, "{$base}.{$extension}");
 
-                    return "{$base}.{$extension}";
+                        return "{$base}.{$extension}";
+                    }
                 }
             }
 
@@ -118,10 +129,6 @@ class AttachmentService
         }
     }
 
-    /**
-     * The attachments of a booking as a screen shows them; loaded relations cost no extra query.
-     * @return array<int, array{kind: string, id: int, name: string, mime: ?string, inline: bool, available: bool, url: ?string}>
-     */
     public function describe(Booking $booking): array
     {
         $rows = [];
@@ -136,10 +143,13 @@ class AttachmentService
                     'kind' => $kind,
                     'id' => (int) $attachment->id,
                     'name' => (string) $attachment->name,
+                    'display_name' => $attachment instanceof File && filled($attachment->display_name) && $attachment->display_name !== $attachment->name
+                        ? (string) $attachment->display_name
+                        : null,
                     'mime' => $available ? $type[0] : null,
                     'inline' => $available && $type[1],
                     'available' => $available,
-                    'url' => $available ? "/api/bookings-approver-management/bookings/{$booking->serial_number}/attachments/{$kind}/{$attachment->id}" : null,
+                    'url' => $available ? $this->signedUrl($key) : null,
                 ];
             }
         }
@@ -147,15 +157,11 @@ class AttachmentService
         return $rows;
     }
 
-    /**
-     * The stream of one attachment of a booking the user may see.
-     * @throws DomainError 404 for every miss, including a booking the user may not see (one answer for all)
-     */
     public function open(AccessScope $scope, int $serial, string $kind, int $id): StreamedResponse
     {
-        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'status_id']);
+        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id']);
 
-        if ($booking === null || !$scope->canSeeBooking($booking->unit_id, (int) $booking->booking_type_id, (int) $booking->status_id)) {
+        if ($booking === null || !$scope->canSee($booking)) {
             throw new DomainError('לא נמצא', 404);
         }
 
@@ -185,7 +191,6 @@ class AttachmentService
             }
         }, 200, [
             'Content-Type' => $type[0],
-            // The name was validated above, so it cannot break out of the header.
             'Content-Disposition' => ($type[1] ? 'inline' : 'attachment') . '; filename="' . $fileName . '"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, max-age=300',
@@ -200,7 +205,6 @@ class AttachmentService
 
     private function create(string $kind, string $name): File|Image
     {
-        // Key without extension: the bytes may not be there yet and the json carries no extension.
         $path = $this->storage->buildBucketKey((string) config('filesystems.folder_name.attachments'), $name);
 
         return $kind === self::KIND_FILE
@@ -211,8 +215,15 @@ class AttachmentService
     /** The extension of a key when it is a served type, else null. */
     private function extensionOf(string $key): ?string
     {
-        $extension = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+        return self::servedExtension($key);
+    }
 
-        return isset(self::TYPES[$extension]) ? $extension : null;
+    private function signedUrl(string $key): string
+    {
+        try {
+            return $this->storage->generateImageTemporaryUrl($key);
+        } catch (\Throwable) {
+            return '';
+        }
     }
 }

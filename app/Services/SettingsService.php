@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
-use App\Domain\Config\FormFieldRules;
+use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Enums\FieldTypeEnum;
+use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Exceptions\DomainError;
@@ -12,20 +15,16 @@ use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
-use App\Models\FieldType;
+use App\Models\Department;
 use App\Models\FormField;
 use App\Models\OptionField;
-use App\Models\Status;
 use App\Models\SystemReference;
 use App\Models\User;
 use App\Support\AccessScope;
+use App\Support\AttachmentGuidance;
 use App\Traits\CancelsBookingsOnRestrictionDates;
 use Carbon\Carbon;
 
-/**
- * What the settings screen of one booking type in one unit shows (references, fields and options, statement, managers)
- * and what blocking dates would do. Read-only; changes go through the approver / super admin endpoints.
- */
 class SettingsService
 {
     use CancelsBookingsOnRestrictionDates;
@@ -34,8 +33,22 @@ class SettingsService
     {
     }
 
-    /** @return array<string, mixed> system_references, form_fields (with used_by), options, statement, managers, open_count, can_edit_global */
-    public function view(AccessScope $scope, int $unitId, int $bookingTypeId): array
+    /** Mirrors BookingSuperAdminManagementService::refuseManagedField, so the screen offers only what the server accepts. */
+    private function canManageOptions(FormField $field): bool
+    {
+        return !$field->isMobileOwned()
+            && !BookingTypeEnum::isMobileSyncedId((int) $field->booking_type_id)
+            && !$field->isHandlerField()
+            && $field->options_source === null
+            && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
+    }
+
+    /**
+     * One booking type of one unit: its form, references and the people who run it. With a department of that unit
+     * (2026-12-13, the service-areas screen per department), `managers` and `open_count` are that department's - see
+     * managers() and Booking::scopeOfDepartments() - and everything else stays the unit's.
+     */
+    public function view(AccessScope $scope, int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
         if (!$scope->canManageSettings($unitId, $bookingTypeId)) {
             $this->audit->denied('config.view', 'settings', "{$unitId}:{$bookingTypeId}", 'no_permission', $scope->user, ['unit_id' => $unitId, 'booking_type_id' => $bookingTypeId]);
@@ -43,7 +56,10 @@ class SettingsService
             throw new DomainError('אין לך הרשאה לצפות בהגדרות תחום זה', 403);
         }
 
-        // Archived fields are out of the form; their values stay in the bookings.
+        if ($departmentId !== null && !Department::query()->whereKey($departmentId)->where('unit_id', $unitId)->exists()) {
+            throw new DomainError('המחלקה אינה שייכת ליחידה שנבחרה', 422);
+        }
+
         $fields = FormField::query()
             ->where('unit_id', $unitId)
             ->where('booking_type_id', $bookingTypeId)
@@ -58,8 +74,8 @@ class SettingsService
             ->groupBy('form_field_id')
             ->pluck('bookings', 'form_field_id');
 
-        $parentIds = $fields->pluck('form_field_id')->filter()->unique()->flip();
-        $standAlone = $fields->whereNull('form_field_id')->count();
+        // A camp form belongs to the mobile app: nothing of it is edited from the web.
+        $campType = BookingTypeEnum::isMobileSyncedId($bookingTypeId);
 
         return [
             'system_references' => SystemReference::query()
@@ -73,7 +89,9 @@ class SettingsService
                     'title' => $reference->title,
                     'description' => $reference->description,
                     'field_type_id' => $reference->field_type_id,
-                    'value' => $reference->decodedValue(),
+                    'value' => SystemReferenceEnum::isRestrictionDatesReference($bookingTypeId, (int) $reference->id)
+                        ? array_replace($reference->decodedValue(), ['dates' => SystemReferenceEnum::getBookingRestrictionDates($bookingTypeId)])
+                        : $reference->decodedValue(),
                 ])
                 ->all(),
             'form_fields' => $fields->map(fn (FormField $field): array => [
@@ -85,36 +103,41 @@ class SettingsService
                 'is_required' => $field->is_required,
                 'editable' => $field->editable,
                 'position' => (int) $field->position,
+                'section' => $field->sectionEnum()->value,
+                'col_span' => (int) ($field->col_span ?? 1),
+                'lookup_source' => $field->lookup_source,
+                'autofill_key' => $field->autofill_key,
+                'hint' => $field->hint,
+                'help_url' => $field->help_url,
+                'autofill_locked' => (bool) ($field->autofill_locked ?? true),
+                'depends_on' => $field->depends_on,
                 'version' => (int) $field->version,
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
-                // Custom fields only (not the mobile app's) can change type or be removed.
                 'is_custom' => $field->isCustom(),
-                'can_change_type' => $field->isCustom() && !isset($usedBy[$field->id]),
-                'can_remove' => $field->isCustom() && $field->form_field_id === null && !isset($parentIds[$field->id]) && $standAlone > 1,
+                'can_rename' => !$campType && !$field->isMobileOwned(),
+                // The same line as renaming: a field the mobile app owns keeps the shape both sides agreed on.
+                'can_edit_required' => !$campType && !$field->isMobileOwned(),
+                'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
-            // Types offered by the "add a field" form.
-            'field_types' => FieldType::query()
-                ->whereIn('id', FormFieldRules::CREATABLE_TYPES)
-                ->orderBy('id')
-                ->get(['id', 'name', 'display_name'])
-                ->map(fn (FieldType $type): array => [
-                    'id' => (int) $type->id,
-                    'name' => $type->name,
-                    'display_name' => $type->display_name,
-                    'has_options' => in_array((int) $type->id, FormFieldRules::OPTION_TYPES, true),
-                    'can_be_editable' => in_array((int) $type->id, FormFieldRules::EDITABLE_TYPES, true),
-                ])
-                ->all(),
+            'can_edit_guidelines' => BookingSuperAdminManagementService::mayEditGuidelines($scope->user),
+            'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
+            'attachments_required' => AttachmentGuidance::isRequiredFor($bookingTypeId),
+            'can_edit_attachments_required' => BookingSuperAdminManagementService::mayEditAttachmentsRequired($scope->user, $bookingTypeId),
+            // The blank form the requester downloads, fills by hand and scans back. A type with no note asks for none.
+            'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
+            'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
+            'sections' => FormSectionEnum::rows(),
             'options' => OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())
                 ->where('is_active', true)
                 ->orderBy('id')
-                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender'])
+                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender', 'code'])
                 ->map(fn (OptionField $option): array => [
                     'id' => $option->id,
                     'form_field_id' => $option->form_field_id,
                     'parent_id' => $option->option_field_id,
                     'name' => $option->name,
+                    'code' => $option->code,
                     'category_name' => $option->category_name,
                     'has_category' => $option->has_category,
                     'gender' => $option->gender,
@@ -124,21 +147,19 @@ class SettingsService
                 ->where('unit_id', $unitId)
                 ->where('booking_type_id', $bookingTypeId)
                 ->first(['id', 'statement', 'is_active', 'show_time']),
-            'managers' => $this->managers($unitId, $bookingTypeId),
+            'department_id' => $departmentId,
+            'managers' => $this->managers($unitId, $bookingTypeId, $departmentId),
             'open_count' => Booking::query()
                 ->where('unit_id', $unitId)
                 ->where('booking_type_id', $bookingTypeId)
                 ->whereNotIn('status_id', StatusBookingEnum::terminalIds())
+                ->when($departmentId !== null, fn ($query) => $query->ofDepartments([$departmentId]))
                 ->count(),
             'can_edit_global' => $scope->can('config.global'),
+            'has_blocking_dates' => BookingTypeEnum::hasRestrictionDates($bookingTypeId),
         ];
     }
 
-    /**
-     * The bookings that blocking these dates would cancel, shown before the list is saved; already blocked dates cancel nothing.
-     * @param array<int, string> $dates the full list of Y-m-d dates the reference would hold
-     * @return array{new_dates: array<int, string>, removed_dates: array<int, string>, affected_count: int, affected_serials: array<int, int>, affected_in_other_units: int, cancel_status_id: int, cancel_status_label: ?string}
-     */
     public function restrictionImpact(AccessScope $scope, int $systemReferenceId, array $dates): array
     {
         $reference = SystemReference::query()->findOrFail($systemReferenceId);
@@ -165,35 +186,34 @@ class SettingsService
             ->all();
 
         $newDates = array_values(array_diff($dates, $existing));
-        $bookingTypeId = (int) $reference->booking_type_id;
-        $cancelStatus = BookingTypeEnum::getCancelStatusForRestrictionDates($bookingTypeId);
-
-        // Blocked dates belong to the booking type, not a unit: a new date cancels EVERY unit's bookings on it.
-        // Serial numbers of other units' bookings are shown only to the super admin.
-        $affected = Booking::query()
-            ->whereIn('id', $this->findBookingIdsOnRestrictedDates($bookingTypeId, $newDates))
-            ->orderBy('serial_number')
-            ->get(['serial_number', 'unit_id']);
-
-        $listed = $scope->isSuperAdmin() ? $affected : $affected->where('unit_id', $reference->unit_id);
-        $serials = $listed->map(fn (Booking $booking): int => (int) $booking->serial_number)->values()->all();
 
         return [
             'new_dates' => $newDates,
-            'removed_dates' => array_values(array_diff($existing, $dates)),
-            'affected_count' => $affected->count(),
-            'affected_serials' => $serials,
-            'affected_in_other_units' => $affected->count() - count($serials),
-            'cancel_status_id' => $cancelStatus->value,
-            'cancel_status_label' => Status::query()->whereKey($cancelStatus->value)->value('display_name'),
+            'affected_count' => Booking::query()
+                ->whereIn('id', $this->findBookingIdsOnRestrictedDates((int) $reference->booking_type_id, $newDates))
+                ->count(),
         ];
     }
 
-    /** Unit members holding a managing permission on the type, with their roles on it. @return array<int, array<string, mixed>> */
-    private function managers(int $unitId, int $bookingTypeId): array
+    /**
+     * The people of the unit who hold a role on the booking type. With a department, a role held for ONE department
+     * only - the control officers (RoleEnum::controlOfficerRoles(), the רמ"ד תו"ב) - counts only for a person of that
+     * department; every other role serves the whole unit and is shown for each of its departments. A person left with
+     * no role there is not listed.
+     */
+    private function managers(int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
-        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER];
+        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];
+
+        foreach (app(Workflow::class)->routeFor($bookingTypeId)?->roles() ?? [] as $role) {
+            $prefixes[] = $role->toPermissionEnum();
+        }
+
         $names = array_map(fn (PermissionEnum $permission): string => $permission->value . $bookingTypeId, $prefixes);
+
+        $departmentOnly = $departmentId === null
+            ? []
+            : array_map(fn (RoleEnum $role): string => $role->toPermissionEnum()->value . $bookingTypeId, RoleEnum::controlOfficerRoles());
 
         return User::query()
             ->where('unit_id', $unitId)
@@ -209,10 +229,13 @@ class SettingsService
                 'roles' => $user->permissions
                     ->pluck('name')
                     ->filter(fn (string $name): bool => in_array($name, $names, true))
+                    ->reject(fn (string $name): bool => in_array($name, $departmentOnly, true) && (int) $user->department_id !== $departmentId)
                     ->map(fn (string $name): string => rtrim(substr($name, 0, -strlen((string) $bookingTypeId)), '_'))
                     ->values()
                     ->all(),
             ])
+            ->filter(fn (array $manager): bool => $manager['roles'] !== [])
+            ->values()
             ->all();
     }
 }

@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
+use App\Enums\UnitEnum;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingTypeHasStatement;
 use App\Models\BookingValue;
+use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\SystemReference;
 use App\Models\User;
@@ -90,9 +93,9 @@ class ManagementHardeningTest extends ManagementTestCase
     {
         $date = $this->workingDay(12);
         $booking = $this->carBookingOn(800000001, 1, $date);
-        $this->viceApproverOfOnly(5);
+        $this->viceApproverOfOnly(11);
 
-        // A vice approver of the barber blocks a date of the cars: nothing is saved, nothing is canceled, and the attempt is on record.
+        // A vice approver of the in-unit food booking blocks a date of the cars: nothing is saved, nothing is canceled, and the attempt is on record.
         $this->as('1000010')
             ->putJson(self::BASE . '/system-references', ['booking_type_id' => 1, 'details_values' => [$this->carRestrictionDatesReferenceId() => ['dates' => [$date]]]])
             ->assertForbidden();
@@ -137,7 +140,7 @@ class ManagementHardeningTest extends ManagementTestCase
         $this->assertSame([$date], $row->after['dates']);
     }
 
-    public function test_the_impact_counts_the_bookings_of_every_unit_but_names_only_the_users_own(): void
+    public function test_the_impact_counts_the_bookings_of_every_unit_and_names_none(): void
     {
         $date = $this->workingDay(12);
         $this->carBookingOn(800000001, 1, $date);
@@ -145,16 +148,14 @@ class ManagementHardeningTest extends ManagementTestCase
         $referenceId = $this->carRestrictionDatesReferenceId();
         $url = self::BASE . "/settings/references/{$referenceId}/impact";
 
-        // The list of blocked dates belongs to the booking type: the booking of the other unit is canceled too.
-        $own = $this->as(self::APPROVER)->postJson($url, ['dates' => [$date]])->assertOk()->json('data');
-        $this->assertSame(2, $own['affected_count']);
-        $this->assertSame([800000001], $own['affected_serials']);
-        $this->assertSame(1, $own['affected_in_other_units']);
+        // The list of blocked dates belongs to the booking type: the booking of the other unit is canceled too, so it is counted for everyone;
+        // no serial number is sent (a booking of another unit is not the approver's to see, and the screen shows only the count).
+        foreach ([self::APPROVER, self::SUPER_ADMIN] as $personalNumber) {
+            $impact = $this->as($personalNumber)->postJson($url, ['dates' => [$date]])->assertOk()->json('data');
 
-        $all = $this->as(self::SUPER_ADMIN)->postJson($url, ['dates' => [$date]])->assertOk()->json('data');
-        $this->assertSame(2, $all['affected_count']);
-        $this->assertSame([800000001, 800000002], $all['affected_serials']);
-        $this->assertSame(0, $all['affected_in_other_units']);
+            $this->assertSame(['new_dates', 'affected_count'], array_keys($impact), $personalNumber);
+            $this->assertSame(2, $impact['affected_count'], $personalNumber);
+        }
     }
 
     //----------------------------- Handler per booking type ------------------------//
@@ -231,20 +232,26 @@ class ManagementHardeningTest extends ManagementTestCase
 
     public function test_adding_and_removing_an_option_is_audited_with_what_changed(): void
     {
-        // Field 7 is the select of the in-unit food booking.
+        // The select of a web-only form (מתן סיווג ביטחוני) - a camp form is not edited from the web.
+        $fieldId = (int) FormField::query()
+            ->where('booking_type_id', BookingTypeEnum::CLEARANCE_GRANT_BOOKING->getBookingTypeId())
+            ->where('unit_id', UnitEnum::H->value)
+            ->where('field_name', 'preferred_interview_location')
+            ->value('id');
+
         $response = $this->as(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . '/update-option/7', ['option_name' => 'אפשרות חדשה', 'has_category' => 0])
+            ->putJson(self::SUPER . "/update-option/{$fieldId}", ['option_name' => 'אפשרות חדשה', 'code' => 'new_place', 'has_category' => 0])
             ->assertOk();
 
         $optionId = (int) $response->json('data.option_id');
         $added = AuditLog::where('action', 'config.options.update')->firstOrFail();
-        $this->assertSame('7', $added->entity_id);
+        $this->assertSame((string) $fieldId, $added->entity_id);
         $this->assertSame([], $added->before);
         $this->assertSame('אפשרות חדשה', $added->after[(string) $optionId]['name']);
         $this->assertCount(1, $added->after, 'only the option that was added, not the whole list');
 
         $this->as(self::SUPER_ADMIN)
-            ->deleteJson(self::SUPER . '/remove-option/7', ['option_id' => $optionId])
+            ->deleteJson(self::SUPER . "/remove-option/{$fieldId}", ['option_id' => $optionId])
             ->assertOk();
 
         $removed = AuditLog::where('action', 'config.options.remove')->firstOrFail();

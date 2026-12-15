@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\BookingApproverManagementService;
-use App\Http\Requests\UpdateSystemReferenceRequest;
-use Illuminate\Support\Facades\Validator;
+use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
+use App\Http\Requests\UpdateSystemReferenceRequest;
+use App\Services\BookingApproverManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\Response;
 
 
@@ -19,7 +20,6 @@ class BookingApproverManagementController extends Controller
     ) {
     }
 
-    /** Status counts, filtered by ?filter_<id> and ?vice_approver_uuid. */
     public function getBookingsDashboard(string $bookingType, Request $request): JsonResponse
     {
         $filters = [];
@@ -115,7 +115,6 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Bookings by status, vice approver, serial number and date range. */
     public function getBookings(int $bookingTypeId, Request $request): JsonResponse
     {
         
@@ -169,6 +168,12 @@ class BookingApproverManagementController extends Controller
     /** Fetch the system reference settings of a booking type. */
     public function getSystemReferences(string $bookingType): JsonResponse
     {
+        $scope = $this->accessScope();
+        $bookingTypeId = BookingTypeEnum::getBookingTypeIdFromRouteName($bookingType);
+
+        if ($bookingTypeId !== null && !$scope->canManageSettings((int) $scope->user->unit_id, $bookingTypeId)) {
+            return response()->json(['message' => 'אין לך הרשאה לנהל הגדרות בתחום זה'], Response::HTTP_FORBIDDEN);
+        }
 
         $result = $this->bookingApproverManagementService->getSystemReferences(
             bookingType: $bookingType
@@ -185,7 +190,6 @@ class BookingApproverManagementController extends Controller
     }
 
 
-    /** Update system reference details from details_values (id => fields). */
     public function updateSystemReferences(UpdateSystemReferenceRequest $request): JsonResponse
     {
        

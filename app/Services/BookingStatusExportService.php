@@ -3,24 +3,25 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
+use App\Domain\Sync\PayloadGuard;
+use App\Domain\Workflow\Workflow;
+use App\Enums\BookingTypeEnum;
 use App\Exceptions\DomainError;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Models\Comment;
 use App\Models\SyncConflict;
 use App\Models\SyncFile;
 use App\Support\AccessScope;
+use App\Support\JsonTimestamp;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Sends the decisions made here back to the mobile app as r2b files in the bucket (export-json/...):
- *  - booking_status: a cumulative daily snapshot of unconfirmed decisions (the mobile importer reads one file per day by exact name);
- *  - booking_values: corrected date/time values, one file per correction, in order (queued by BookingValueService);
- *  - system_config: configuration changes, one file per request, in order (queued by ConfigOutboxService).
- * Bookings with an open sync conflict are held back; failed files retry with a growing wait; every payload passes PayloadGuard.
- */
 class BookingStatusExportService
 {
+    private const COMMENT_WINDOW_SECONDS = 5;
+
     public function __construct(
         private readonly StorageService $storageService,
         private readonly AuditService $audit,
@@ -28,14 +29,12 @@ class BookingStatusExportService
     ) {
     }
 
-    /** Sends what is waiting. @return array{enabled: bool, busy?: bool, status?: array<string, mixed>, values?: array<string, mixed>, config?: array<string, mixed>} */
     public function run(): array
     {
         if (!config('app.export_json.enabled', true)) {
             return ['enabled' => false];
         }
 
-        // The scheduler and a manual "send now" may overlap: only one writes at a time.
         $lock = Cache::lock('export-json', 300);
 
         if (!$lock->get()) {
@@ -49,7 +48,6 @@ class BookingStatusExportService
         }
     }
 
-    /** Writes today's snapshot of the unconfirmed decisions. @return array{sent: bool, reason?: string, file_id?: int, error?: string} */
     public function exportStatus(): array
     {
         $decisions = $this->unconfirmedDecisions();
@@ -58,7 +56,6 @@ class BookingStatusExportService
             return ['sent' => false, 'reason' => 'no_decisions'];
         }
 
-        // The mobile importer reads the file of its own "today", so the day is counted in its timezone.
         $fileName = ExportFileNames::bookingStatusFile(now(config('app.export_json.timezone')), (string) config('app.export_json.booking_status_prefix'));
         $hasNew = $decisions->contains(fn (Booking $booking): bool => !$booking->is_status_exported);
         $sentToday = SyncFile::query()
@@ -66,27 +63,19 @@ class BookingStatusExportService
             ->where('file_name', $fileName)->where('state', SyncFile::STATE_SENT)
             ->exists();
 
-        // Nothing new and today's file is out already; it still holds every unconfirmed decision.
+        // Nothing new and today's file already went out.
         if (!$hasNew && $sentToday) {
             return ['sent' => false, 'reason' => 'nothing_new'];
         }
 
-        $deciders = $this->deciders($decisions->modelKeys());
+        $json = json_encode(['bookings' => array_values($this->statusRows($decisions))], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
-        $json = json_encode(['bookings' => $decisions->map(fn (Booking $booking): array => [
-            'serial_number' => (int) $booking->serial_number,
-            'status_id' => (int) $booking->status_id,
-            'personal_id' => isset($deciders[$booking->id]) ? preg_replace('/\D/', '', $deciders[$booking->id]) : null,
-            'updated_at' => (string) $booking->statusSince()->getTimestamp(),
-        ])->values()->all()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-
-        // The day in the name identifies the snapshot: decisions still waiting tomorrow go in a new file.
         $file = SyncFile::query()->firstOrCreate(
             ['direction' => 'outbound', 'sha256' => hash('sha256', $fileName . "\n" . $json)],
             ['kind' => SyncFile::KIND_BOOKING_STATUS, 'file_name' => $fileName, 'state' => SyncFile::STATE_QUEUED, 'record_count' => $decisions->count(), 'payload' => $json]
         );
 
-        // The same snapshot failed before: wait out the back-off; after the last attempt a person retries.
+        // Same snapshot failed before: respect back-off.
         if ($file->state === SyncFile::STATE_FAILED) {
             if ($file->next_attempt_at === null) {
                 return ['sent' => false, 'reason' => 'needs_manual_retry', 'file_id' => $file->id];
@@ -104,14 +93,12 @@ class BookingStatusExportService
                 return $result;
             }
 
-            // An older snapshot that never made it is replaced by this one, which holds every waiting decision.
             SyncFile::query()
                 ->where('direction', 'outbound')->where('kind', SyncFile::KIND_BOOKING_STATUS)
                 ->whereIn('state', [SyncFile::STATE_QUEUED, SyncFile::STATE_FAILED])->where('id', '!=', $file->id)
                 ->update(['state' => SyncFile::STATE_SUPERSEDED, 'next_attempt_at' => null]);
         }
 
-        // A booking changed while the file was written has a newer version than the file holds:
         // it stays pending and goes in the next file.
         foreach ($decisions->reject(fn (Booking $booking): bool => $booking->is_status_exported) as $booking) {
             Booking::query()->whereKey($booking->id)->where('version', $booking->version)->toBase()->update(['is_status_exported' => true]);
@@ -120,11 +107,6 @@ class BookingStatusExportService
         return ['sent' => true, 'file_id' => $file->id];
     }
 
-    /**
-     * Sends queued value corrections, oldest first. A failed file and the later files of its bookings wait out the back-off
-     * (or a person's retry), and the first write failure ends the round (the bucket is probably down).
-     * @return array{sent: int}
-     */
     public function exportValues(): array
     {
         $files = SyncFile::query()
@@ -157,14 +139,8 @@ class BookingStatusExportService
         return ['sent' => $sent];
     }
 
-    /**
-     * Sends queued configuration changes, oldest first, stopping at the first that cannot go (waiting to retry or blocked),
-     * so a later change never reaches the mobile app before an earlier one.
-     * @return array{sent: int, stopped_at?: int, reason?: string, error?: string} reason: waiting_to_retry | needs_manual_retry | blocked | failed
-     */
     public function exportConfig(): array
     {
-        // Changes kept while the channel was off go out once it is switched on.
         if (config('app.export_json.config_channel_enabled', true)) {
             SyncFile::query()
                 ->where('direction', 'outbound')->where('kind', SyncFile::KIND_SYSTEM_CONFIG)->where('state', SyncFile::STATE_AWAITING_SUPPORT)
@@ -182,7 +158,6 @@ class BookingStatusExportService
 
         foreach ($files as $file) {
             if ($file->state === SyncFile::STATE_FAILED && $file->next_attempt_at === null) {
-                // Out of attempts: a person retries it (POST /sync/files/{id}/retry).
                 return ['sent' => $sent, 'stopped_at' => (int) $file->id, 'reason' => 'needs_manual_retry'];
             }
 
@@ -202,7 +177,6 @@ class BookingStatusExportService
         return ['sent' => $sent];
     }
 
-    /** Writes one file to the bucket; a failure is kept on the file with the next try time. @return array{sent: bool, file_id?: int, error?: string} */
     public function attempt(SyncFile $file): array
     {
         // What leaves must not name a unit or a department.
@@ -233,9 +207,7 @@ class BookingStatusExportService
             return ['sent' => true, 'file_id' => $file->id];
         } catch (\Throwable $e) {
             $maxAttempts = (int) config('app.export_json.max_attempts', 8);
-            // 2, 4, 8 ... minutes, at most an hour.
             $delay = min(3600, 60 * (2 ** min((int) $file->attempts, 6)));
-            // A signed URL in the message would leak its signature.
             $error = mb_substr((string) preg_replace('/\?\S+/', '?<redacted>', $e->getMessage()), 0, 500);
 
             $file->update([
@@ -254,10 +226,6 @@ class BookingStatusExportService
         }
     }
 
-    /**
-     * Retries a failed file by hand.
-     * @return array{sent: bool, file_id?: int, error?: string}
-     */
     public function retry(AccessScope $scope, int $fileId): array
     {
         if (!$scope->can('sync.operate')) {
@@ -276,7 +244,6 @@ class BookingStatusExportService
             throw new DomainError('הקובץ הוחלף בקובץ עדכני יותר', 409);
         }
 
-        // A change kept while the config channel was off goes out when it is switched on, not by hand.
         if ($file->state === SyncFile::STATE_AWAITING_SUPPORT && !config('app.export_json.config_channel_enabled', true)) {
             throw new DomainError('ערוץ ההגדרות כבוי', 409);
         }
@@ -286,12 +253,6 @@ class BookingStatusExportService
         return $this->attempt($file);
     }
 
-    /**
-     * Keeps back a file that names a unit or a department until the name is gone or a person resends it;
-     * the audit log gets one row when it becomes blocked, not one per round.
-     * @param string[] $leaks where in the payload the names were found
-     * @return array{sent: bool, file_id: int, error: string}
-     */
     private function block(SyncFile $file, array $leaks): array
     {
         $error = 'internal name in ' . implode(', ', array_slice($leaks, 0, 5));
@@ -309,11 +270,12 @@ class BookingStatusExportService
         return ['sent' => false, 'file_id' => $file->id, 'error' => $error];
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, Booking> decisions not confirmed by the mobile app and not held by an open conflict */
     private function unconfirmedDecisions(): \Illuminate\Database\Eloquent\Collection
     {
         return Booking::query()
             ->whereNotNull('serial_number')
+            // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out.
+            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->where('status_source', 'internal')
             ->where(fn ($query) => $query->whereNull('ext_status_id')->orWhereColumn('ext_status_id', '!=', 'status_id'))
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
@@ -321,10 +283,37 @@ class BookingStatusExportService
             ->get();
     }
 
-    /** Personal ID of whoever made the latest decision on each booking. @return array<int, ?string> booking id => personal_id */
-    private function deciders(array $bookingIds): array
+    public function statusRows($bookings): array
     {
-        $deciders = [];
+        $decisions = $this->decisions($bookings->modelKeys());
+        $comments = $this->decisionComments($decisions);
+        // Read once per run, not once per booking: two queries.
+        $internalNames = $this->configOutbox->internalNames();
+        $rows = [];
+        $dropped = 0;
+
+        foreach ($bookings as $booking) {
+            $comment = $this->exportableComment($comments[$booking->id] ?? null, $internalNames, $dropped);
+
+            $rows[(int) $booking->serial_number] = [
+                'serial_number' => (int) $booking->serial_number,
+                'status_id' => (int) $booking->status_id,
+                'personal_id' => isset($decisions[$booking->id]['personal_id']) ? preg_replace('/\D/', '', $decisions[$booking->id]['personal_id']) : null,
+                'comment' => $comment,
+                'updated_at' => JsonTimestamp::format($booking->statusSince()),
+            ];
+        }
+
+        if ($dropped > 0) {
+            Log::warning("BookingStatusExportService: {$dropped} comment(s) left out of the booking status file - they name a unit or a department, which must not reach the mobile app.");
+        }
+
+        return $rows;
+    }
+
+    private function decisions(array $bookingIds): array
+    {
+        $decisions = [];
 
         $logs = ApplicationLog::query()
             ->whereIn('booking_id', $bookingIds)
@@ -335,19 +324,68 @@ class BookingStatusExportService
             ->get(['id', 'booking_id', 'user_id', 'created_at']);
 
         foreach ($logs as $log) {
-            $deciders[$log->booking_id] ??= $log->user?->personal_id;
+            $decisions[$log->booking_id] ??= [
+                'personal_id' => $log->user?->personal_id,
+                'user_id' => $log->user_id === null ? null : (int) $log->user_id,
+                'at' => $log->created_at === null ? null : Carbon::parse($log->created_at),
+            ];
         }
 
-        return $deciders;
+        return $decisions;
     }
 
-    /** @return array<int, int|string> serial numbers of the bookings a corrections file covers */
+    private function decisionComments(array $decisions): array
+    {
+        $withAuthor = array_filter($decisions, fn (array $decision): bool => $decision['user_id'] !== null && $decision['at'] !== null);
+
+        if ($withAuthor === []) {
+            return [];
+        }
+
+        $comments = [];
+
+        $rows = Comment::query()->toBase()
+            ->whereIn('booking_id', array_keys($withAuthor))
+            ->orderBy('id')
+            ->get(['booking_id', 'user_id', 'comment', 'created_at']);
+
+        foreach ($rows as $row) {
+            $decision = $withAuthor[(int) $row->booking_id] ?? null;
+
+            if ($decision === null || (int) $row->user_id !== $decision['user_id']) {
+                continue;
+            }
+
+            if (Carbon::parse($row->created_at)->gte($decision['at']->copy()->subSeconds(self::COMMENT_WINDOW_SECONDS))) {
+                $comments[(int) $row->booking_id] = (string) $row->comment;
+            }
+        }
+
+        return $comments;
+    }
+
+    private function exportableComment(?string $comment, array $internalNames, int &$dropped): ?string
+    {
+        $comment = Workflow::sanitizeComment($comment);
+
+        if ($comment === null) {
+            return null;
+        }
+
+        if (PayloadGuard::violations($comment, $internalNames) !== []) {
+            $dropped++;
+
+            return null;
+        }
+
+        return $comment;
+    }
+
     private function serialsOf(SyncFile $file): array
     {
         return array_values(array_unique(array_column(json_decode((string) $file->payload, true)['changes'] ?? [], 'serial_number')));
     }
 
-    /** Clears the pending flag of a sent corrections file's bookings unless a later correction is still queued. */
     private function clearUpdatedValueFlags(SyncFile $file): void
     {
         $serials = $this->serialsOf($file);

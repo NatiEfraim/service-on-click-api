@@ -24,12 +24,18 @@ enum StatusBookingEnum: int
     case CANCELED_BY_CHANGING_TIME  = 13;
     //TRANSPORTATION_BOOKING
     case PROCESSING_BY_CONTROL_OFFICER  = 14;
-    // The vice approver's decision, sent on to the approver for the final answer.
     case VICE_APPROVER_APPROVED  = 15;
     case VICE_APPROVER_REJECTED  = 16;
-    // TRANSPORTATION_BOOKING: the control officer's decision, sent on to the vice approver.
     case CONTROL_OFFICER_APPROVED  = 17;
     case CONTROL_OFFICER_REJECTED  = 18;
+    case WAITING_FOR_EXTERNAL_PARTY = 19;
+    case INTERVIEW_ASSIGNMENT = 101;
+    case INTERVIEW_SCHEDULED = 102;
+    case INTERVIEWED = 103;
+    case AWAITING_CLEARANCE = 104;
+    case CLEARANCE_GRANTED = 105;
+    case IN_SERVICE_DESK = 151;
+    case AWAITING_INFOSEC_APPROVAL = 152;
 
     /** Resolves the enum from `statuses.name`. */
     public static function fromStatusName(string $name): ?self
@@ -53,8 +59,53 @@ enum StatusBookingEnum: int
             'vice_approver_rejected' => self::VICE_APPROVER_REJECTED,
             'control_officer_approved' => self::CONTROL_OFFICER_APPROVED,
             'control_officer_rejected' => self::CONTROL_OFFICER_REJECTED,
+            'waiting_for_external_party' => self::WAITING_FOR_EXTERNAL_PARTY,
+            'interview_assignment' => self::INTERVIEW_ASSIGNMENT,
+            'interview_scheduled' => self::INTERVIEW_SCHEDULED,
+            'interviewed' => self::INTERVIEWED,
+            'awaiting_clearance' => self::AWAITING_CLEARANCE,
+            'clearance_granted' => self::CLEARANCE_GRANTED,
+            'in_service_desk' => self::IN_SERVICE_DESK,
+            'awaiting_infosec_approval' => self::AWAITING_INFOSEC_APPROVAL,
             default => null,
         };
+    }
+
+    public function getStatusName(): string
+    {
+        return match ($this) {
+            self::RECEIVED => 'received',
+            self::PROCESSING => 'processing',
+            self::APPROVED => 'approved',
+            self::REJECTED => 'rejected',
+            self::COMPLETED => 'completed',
+            self::CANCELED_BY_USER => 'canceled_by_user',
+            self::CANCELED_BY_APPROVER => 'canceled_by_approver',
+            self::PENDING_FILE => 'pending_file',
+            self::PENDING_PROCESSING => 'pending_processing',
+            self::PENDING_APPROVED => 'pending_approved',
+            self::APPROVED_BY_BARBER => 'approved_by_barber',
+            self::CANCELED_BY_BARBER => 'canceled_by_barber',
+            self::CANCELED_BY_CHANGING_TIME => 'canceled_by_changing_time',
+            self::PROCESSING_BY_CONTROL_OFFICER => 'processing_by_control_officer',
+            self::VICE_APPROVER_APPROVED => 'vice_approver_approved',
+            self::VICE_APPROVER_REJECTED => 'vice_approver_rejected',
+            self::CONTROL_OFFICER_APPROVED => 'control_officer_approved',
+            self::CONTROL_OFFICER_REJECTED => 'control_officer_rejected',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'waiting_for_external_party',
+            self::INTERVIEW_ASSIGNMENT => 'interview_assignment',
+            self::INTERVIEW_SCHEDULED => 'interview_scheduled',
+            self::INTERVIEWED => 'interviewed',
+            self::AWAITING_CLEARANCE => 'awaiting_clearance',
+            self::CLEARANCE_GRANTED => 'clearance_granted',
+            self::IN_SERVICE_DESK => 'in_service_desk',
+            self::AWAITING_INFOSEC_APPROVAL => 'awaiting_infosec_approval',
+        };
+    }
+
+    public function isRouteStatus(): bool
+    {
+        return $this->value >= self::INTERVIEW_ASSIGNMENT->value;
     }
 
     /** Display order on the status dashboards. */
@@ -76,35 +127,53 @@ enum StatusBookingEnum: int
             self::PENDING_FILE => 13,
             self::PENDING_PROCESSING => 14,
             self::PENDING_APPROVED => 15,
-            self::APPROVED_BY_BARBER => 16,
-            self::CANCELED_BY_BARBER => 17,
-            self::CANCELED_BY_CHANGING_TIME => 18,
+            self::WAITING_FOR_EXTERNAL_PARTY => 16,
+            self::APPROVED_BY_BARBER => 17,
+            self::CANCELED_BY_BARBER => 18,
+            self::CANCELED_BY_CHANGING_TIME => 19,
+            self::INTERVIEW_ASSIGNMENT => 20,
+            self::INTERVIEW_SCHEDULED => 21,
+            self::INTERVIEWED => 22,
+            self::AWAITING_CLEARANCE => 23,
+            self::CLEARANCE_GRANTED => 24,
+            self::IN_SERVICE_DESK => 25,
+            self::AWAITING_INFOSEC_APPROVAL => 26,
         };
     }
 
-    /** Waiting for the vice approver (control officer answered; incl. legacy PROCESSING_BY_CONTROL_OFFICER). */
     public function isWaitingForViceApprover(): bool
     {
         return in_array($this, [self::PROCESSING_BY_CONTROL_OFFICER, self::CONTROL_OFFICER_APPROVED, self::CONTROL_OFFICER_REJECTED], true);
     }
 
-    /** Waiting for the approver's final decision (vice approver answered; incl. legacy PROCESSING). */
     public function isWaitingForApprover(): bool
     {
         return in_array($this, [self::PROCESSING, self::VICE_APPROVER_APPROVED, self::VICE_APPROVER_REJECTED], true);
     }
 
-    /** TRANSPORTATION_BOOKING only: on hold on the supplier side (files, approval or number). */
     public function isPendingForSupplier(): bool
     {
         return in_array($this, [self::PENDING_FILE, self::PENDING_PROCESSING, self::PENDING_APPROVED], true);
     }
 
-    /** Whether the owner can still cancel in this status. */
+    public static function holdIds(): array
+    {
+        return array_values(array_map(
+            fn (self $status): int => $status->value,
+            array_filter(self::cases(), fn (self $status): bool => $status->isPendingForSupplier())
+        ));
+    }
+
+    public function canBeParked(): bool
+    {
+        return $this === self::RECEIVED || $this->isWaitingForViceApprover() || $this->isWaitingForApprover();
+    }
+
     public function canBeCanceledByUser(): bool
     {
         return $this === self::RECEIVED
             || $this === self::APPROVED
+            || $this === self::APPROVED_BY_BARBER
             || $this->isWaitingForViceApprover()
             || $this->isWaitingForApprover();
     }
@@ -124,7 +193,6 @@ enum StatusBookingEnum: int
         ));
     }
 
-    /** The action logged in application_logs when a booking moves into this status. */
     public function getActionType(): ActionTypeEnum
     {
         return match ($this) {
@@ -138,20 +206,20 @@ enum StatusBookingEnum: int
             self::CANCELED_BY_APPROVER, self::CANCELED_BY_BARBER, self::CANCELED_BY_CHANGING_TIME => ActionTypeEnum::CANCEL_BOOKING_BY_APPROVER,
             self::APPROVED_BY_BARBER => ActionTypeEnum::APPROVE_BOOKING_BY_BARBER,
             self::PENDING_FILE, self::PENDING_PROCESSING, self::PENDING_APPROVED => ActionTypeEnum::MOVE_TO_PENDING_BOOKING,
+            self::WAITING_FOR_EXTERNAL_PARTY => ActionTypeEnum::MOVE_TO_WAITING_EXTERNAL_PARTY,
+            self::INTERVIEW_ASSIGNMENT => ActionTypeEnum::RETURN_STAGE,
+            self::INTERVIEW_SCHEDULED, self::INTERVIEWED, self::AWAITING_CLEARANCE, self::CLEARANCE_GRANTED => ActionTypeEnum::ADVANCE_STAGE,
+            self::IN_SERVICE_DESK, self::AWAITING_INFOSEC_APPROVAL => ActionTypeEnum::ADVANCE_STAGE,
         };
     }
 
-    /**
-     * A barber booking in this status no longer holds its slot.
-     * REJECTED and CANCELED_BY_BARBER are deliberately absent: the mobile app keeps those slots.
-     */
     public function freesBarberSlot(): bool
     {
         return in_array($this, [
             self::COMPLETED,
             self::CANCELED_BY_USER,
             self::CANCELED_BY_APPROVER,
-            self::APPROVED_BY_BARBER,
+            self::CANCELED_BY_BARBER,
             self::CANCELED_BY_CHANGING_TIME,
         ], true);
     }
@@ -161,10 +229,9 @@ enum StatusBookingEnum: int
         return Workflow::roleFlags($permissionNames, $bookingTypeId);
     }
 
-    /** Statuses the user may move this booking to. */
-    public function getNextStatuses(array $roleFlags, ?int $bookingTypeId = null): array
+    public function getNextStatuses(array $roleFlags, ?int $bookingTypeId = null, ?self $hold = null): array
     {
-        $allowed = $this->getAllowedTransitions($roleFlags, $bookingTypeId);
+        $allowed = $this->getAllowedTransitions($roleFlags, $bookingTypeId, $hold);
 
         if (empty($allowed)) {
             return [];
@@ -188,9 +255,9 @@ enum StatusBookingEnum: int
         }, $allowed);
     }
 
-    public function canChangeTo(self $targetStatus, array $roleFlags, ?int $bookingTypeId = null): bool
+    public function canChangeTo(self $targetStatus, array $roleFlags, ?int $bookingTypeId = null, ?self $hold = null): bool
     {
-        foreach ($this->getAllowedTransitions($roleFlags, $bookingTypeId) as $transition) {
+        foreach ($this->getAllowedTransitions($roleFlags, $bookingTypeId, $hold) as $transition) {
             if ($transition['status'] === $targetStatus) {
                 return true;
             }
@@ -200,9 +267,9 @@ enum StatusBookingEnum: int
     }
 
     /** Transitions the roles allow from this status (see Workflow). */
-    private function getAllowedTransitions(array $roleFlags, ?int $bookingTypeId = null): array
+    private function getAllowedTransitions(array $roleFlags, ?int $bookingTypeId = null, ?self $hold = null): array
     {
-        return app(Workflow::class)->allowedTransitions($this, $roleFlags, (int) $bookingTypeId);
+        return app(Workflow::class)->allowedTransitions($this, $roleFlags, (int) $bookingTypeId, $hold);
     }
 
     public function getDashboardDisplayName(): string
@@ -226,37 +293,28 @@ enum StatusBookingEnum: int
             self::VICE_APPROVER_REJECTED => 'הועברו לביטול סופי',
             self::CONTROL_OFFICER_APPROVED => 'אושרו ע"י רמ"ד תו"ב',
             self::CONTROL_OFFICER_REJECTED => 'נדחו ע"י רמ"ד תו"ב',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'ממתין לגורם חיצוני',
+            self::INTERVIEW_ASSIGNMENT => 'הקצאה לתחקיר',
+            self::INTERVIEW_SCHEDULED => 'נקבע מול המועמד',
+            self::INTERVIEWED => 'תוחקר',
+            self::AWAITING_CLEARANCE => 'ממתין לקבלת הכשר',
+            self::CLEARANCE_GRANTED => 'קיבל הכשר ביטחוני',
+            self::IN_SERVICE_DESK => 'בטיפול המוקד',
+            self::AWAITING_INFOSEC_APPROVAL => 'ממתין לאישור ביטחון מידע',
         };
     }
 
-
-    public function getStatusIconDashBoard(): string
-    {
-        return match ($this) {
-            self::RECEIVED => '1',//'הזמנות חדשות',
-            self::PROCESSING => '2',//'הזמנות בטיפול'
-            self::APPROVED => '3',//'הזמנות שאושרו'
-            self::REJECTED => '4',//'נדחו ע"י גורם טכני'
-            self::COMPLETED => '5',//'הזמנות שהסתיימו'
-            self::CANCELED_BY_USER => '6',//'בוטלו ע"י משתמש'
-            self::CANCELED_BY_APPROVER => '7',//'בוטלו ע"י גורם טכני',
-            self::PENDING_FILE => '8',//'ממתינים לקבצים נוספים מהלקוח'
-            self::PENDING_PROCESSING => '9',//'ממתין לאישור מהספק'
-            self::PENDING_APPROVED => '10',// 'ממתינים לאישור סופי מהספק (כלומר למספר ספק)'
-            self::APPROVED_BY_BARBER => '11',// 'בקשה שנסגרה ע"י הספר'
-            self::CANCELED_BY_BARBER => '12',// 'בקשה שבוטלה ע"י הספר'
-            self::CANCELED_BY_CHANGING_TIME => '13',// 'בקשה שנסגרה ע"י שינויים בזמנים'
-            self::PROCESSING_BY_CONTROL_OFFICER => '14',// 'בטיפול רמ"ד תו"ב'
-            self::VICE_APPROVER_APPROVED => '15',// 'הועברו לאישור סופי'
-            self::VICE_APPROVER_REJECTED => '16',// 'הועברו לביטול סופי'
-            self::CONTROL_OFFICER_APPROVED => '17',// 'אושרו ע"י רמ"ד תו"ב'
-            self::CONTROL_OFFICER_REJECTED => '18',// 'נדחו ע"י רמ"ד תו"ב'
-        };
-    }
 
     public function getStatusMessage(): string|null
     {
         return match ($this) {
+            self::INTERVIEW_ASSIGNMENT => 'הבקשה התקבלה וממתינה להקצאה לתחקיר',
+            self::INTERVIEW_SCHEDULED => 'נקבע מועד לתחקיר מול המועמד',
+            self::INTERVIEWED => 'התחקיר בוצע',
+            self::AWAITING_CLEARANCE => 'ממתין לקבלת הכשר ביטחוני',
+            self::CLEARANCE_GRANTED => 'הסיווג הביטחוני נקלט והבקשה נסגרה',
+            self::IN_SERVICE_DESK => 'הקריאה בטיפול צוות המוקד',
+            self::AWAITING_INFOSEC_APPROVAL => 'הקריאה ממתינה לאישור ביטחון מידע',
             self::RECEIVED => 'התקבלה בהצלחה',
             self::PROCESSING,
             self::VICE_APPROVER_APPROVED,
@@ -275,6 +333,7 @@ enum StatusBookingEnum: int
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'ההזמנה בטיפול רמ"ד תו"ב',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'ממתינה לגורם חיצוני',
             default => null,
         };
     }
@@ -301,6 +360,7 @@ enum StatusBookingEnum: int
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'בקשה בטיפול רמ"ד תו"ב',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'בקשה ממתינה לגורם חיצוני',
             default => null,
         };
     }
@@ -309,6 +369,13 @@ enum StatusBookingEnum: int
     public function getSubTitleStatusMessage(): ?string
     {
         return match ($this) {
+            self::INTERVIEW_ASSIGNMENT => 'הבקשה ממתינה להקצאת מטפל ולתיאום תחקיר',
+            self::INTERVIEW_SCHEDULED => 'נקבע מועד לתחקיר',
+            self::INTERVIEWED => 'התחקיר בוצע וממתין להעברה להכשר',
+            self::AWAITING_CLEARANCE => 'הבקשה ממתינה לקבלת הכשר ביטחוני',
+            self::CLEARANCE_GRANTED => 'הסיווג נקלט והבקשה נסגרה',
+            self::IN_SERVICE_DESK => 'נציג מוקד מטפל בקריאה',
+            self::AWAITING_INFOSEC_APPROVAL => 'הקריאה ממתינה להחלטת קצין ביטחון מידע',
             self::PROCESSING,
             self::VICE_APPROVER_APPROVED => 'הבקשה ממתינה לאישור סופי',
             self::VICE_APPROVER_REJECTED => 'בקשה ממתינה לביטול סופי',
@@ -326,12 +393,12 @@ enum StatusBookingEnum: int
             self::PROCESSING_BY_CONTROL_OFFICER => 'בקשה בטיפול רמ"ד תו"ב',
             self::CONTROL_OFFICER_APPROVED => 'הבקשה אושרה ע"י רמ"ד תו"ב וממתינה למפקד',
             self::CONTROL_OFFICER_REJECTED => 'הבקשה הועברה לביטול ע"י רמ"ד תו"ב וממתינה למפקד',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'הבקשה ממתינה לתשובת גורם חיצוני',
             default => null,
         };
     }
 
 
-    /** Extra status-specific message, e.g. the realization deadline once APPROVED. */
     public function getAdditionalMessage(int $bookingTypeId): ?string
     {
         return match ($this) {
@@ -364,11 +431,17 @@ enum StatusBookingEnum: int
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'שלב 14',
+            self::WAITING_FOR_EXTERNAL_PARTY => 'שלב 15',
+            self::INTERVIEW_ASSIGNMENT => 'שלב 1',
+            self::INTERVIEW_SCHEDULED => 'שלב 2',
+            self::INTERVIEWED => 'שלב 3',
+            self::AWAITING_CLEARANCE => 'שלב 4',
+            self::CLEARANCE_GRANTED => 'שלב 5',
+            self::IN_SERVICE_DESK => 'שלב 2',
             default => null,
         };
     }
 
-    /** False for closed statuses, which a newly restricted date cannot cancel. */
     public function canBeCanceledByRestrictionDates(): bool
     {
         return !in_array($this, [
@@ -378,10 +451,10 @@ enum StatusBookingEnum: int
             self::CANCELED_BY_APPROVER,
             self::CANCELED_BY_BARBER,
             self::CANCELED_BY_CHANGING_TIME,
+            self::CLEARANCE_GRANTED,
         ], true);
     }
 
-    /** Whether the status holds a slot/resource that counts toward capacity. */
     public function isActiveForCapacityValidation(): bool
     {
         return in_array($this, [
@@ -399,6 +472,8 @@ enum StatusBookingEnum: int
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED,
+
+            self::WAITING_FOR_EXTERNAL_PARTY,
 
             // BARBER_BOOKING specific
             self::APPROVED_BY_BARBER,

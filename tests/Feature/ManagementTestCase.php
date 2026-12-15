@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
-use App\Models\BookingType;
+use App\Models\Booking;
+use App\Models\BookingTypeHasRole;
 use App\Models\User;
+use App\Support\AccessScope;
 use Database\Seeders\ProdSeeder;
 use Database\Seeders\TestSeeders\DevBookingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,6 +21,8 @@ use Tests\TestCase;
  *
  * Log in by personal number: 1000001 super admin, 1000002 admin, 1000003 approver, 1000004 vice approver,
  * 1000005 a person with no role, 1000006 and 1000007 plain users (only the user role).
+ * The people of the clearance grant route (קב"ט 1000020, במ 1000021, מתאם תחקיר 1000022) are made on demand by
+ * createDomainPeople(), so the counts of the older tests stay as they were.
  */
 abstract class ManagementTestCase extends TestCase
 {
@@ -31,6 +35,11 @@ abstract class ManagementTestCase extends TestCase
     protected const NO_ROLE = '1000005';
     protected const PLAIN_USER = '1000006';
     protected const OTHER_PLAIN_USER = '1000007';
+
+    // The clearance grant route (type 14).
+    protected const SECURITY_OFFICER = '1000020';
+    protected const INFOSEC_OFFICER = '1000021';
+    protected const INTERVIEW_COORDINATOR = '1000022';
 
     protected const TOKEN_NAME = 'TestAccessToken';
 
@@ -60,11 +69,12 @@ abstract class ManagementTestCase extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
-    /** One person per role, as the seeded system has them: a role and, except for the super admin, "{role}_{booking type}" permissions. */
+    /**
+     * One person per role, as the seeded system has them: a role and, except for the super admin, "{role}_{booking type}" permissions - for the
+     * booking types that have the role (the barber type has no vice approver, so nobody gets vice_approver_5).
+     */
     private function createPeople(): void
     {
-        $bookingTypeIds = BookingType::query()->pluck('id');
-
         $people = [
             self::SUPER_ADMIN => RoleEnum::SUPER_ADMIN,
             self::ADMIN => RoleEnum::ADMIN,
@@ -75,22 +85,49 @@ abstract class ManagementTestCase extends TestCase
         ];
 
         foreach ($people as $personalNumber => $roleEnum) {
-            $user = User::factory()->create([
-                'personal_number' => $personalNumber,
-                'unit_id' => UnitEnum::H->value,
-            ]);
-
-            $user->assignRole($roleEnum->value);
-
-            if ($roleEnum !== RoleEnum::SUPER_ADMIN) {
-                $user->givePermissionTo(
-                    $bookingTypeIds->map(fn($id): string => $roleEnum->toPermissionEnum()->keyForId((int) $id))->all()
-                );
-            }
+            $this->createPerson($personalNumber, $roleEnum);
         }
 
         // A person with no role at all.
         User::factory()->create(['personal_number' => self::NO_ROLE, 'unit_id' => UnitEnum::H->value]);
+    }
+
+    /** A person of unit H with one role and that role's permission on every booking type that has the role. */
+    protected function createPerson(string $personalNumber, RoleEnum $roleEnum, array $attributes = []): User
+    {
+        $user = User::factory()->create($attributes + [
+            'personal_number' => $personalNumber,
+            'unit_id' => UnitEnum::H->value,
+        ]);
+
+        $user->assignRole($roleEnum->value);
+
+        if ($roleEnum !== RoleEnum::SUPER_ADMIN) {
+            $user->givePermissionTo(
+                BookingTypeHasRole::query()->where('role_id', $roleEnum->value)->pluck('booking_type_id')
+                    ->map(fn ($id): string => $roleEnum->toPermissionEnum()->keyForId((int) $id))
+                    ->all()
+            );
+        }
+
+        return $user;
+    }
+
+    /** The three people of the clearance grant route: the קב"ט who submits, the במ who owns the route and the coordinator who schedules. */
+    protected function createDomainPeople(): void
+    {
+        foreach ([
+            self::SECURITY_OFFICER => RoleEnum::DEPARTMENT_SECURITY_OFFICER,
+            self::INFOSEC_OFFICER => RoleEnum::INFOSEC_OFFICER,
+            self::INTERVIEW_COORDINATOR => RoleEnum::INTERVIEW_COORDINATOR,
+        ] as $personalNumber => $roleEnum) {
+            if (!User::where('personal_number', $personalNumber)->exists()) {
+                // With an ID number (300000020..22), so the users file could list them if it ever wrongly did.
+                $this->createPerson($personalNumber, $roleEnum, ['personal_id' => '300' . substr($personalNumber, 1)]);
+            }
+        }
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
     /** A bearer token for the user with this personal number. */
@@ -110,5 +147,14 @@ abstract class ManagementTestCase extends TestCase
     protected function actingAsPersonalNumber(string $personalNumber): static
     {
         return $this->withToken($this->tokenFor($personalNumber));
+    }
+
+    /** Whether the person may correct the date / time values of the booking now: the workflow's rule, which the booking detail no longer sends. */
+    protected function mayEditValues(string $personalNumber, int $serial): bool
+    {
+        $scope = new AccessScope(User::where('personal_number', $personalNumber)->firstOrFail());
+        $booking = Booking::where('serial_number', $serial)->firstOrFail();
+
+        return $scope->workflow()->canEditValues($booking->positionStatus(), $scope->actingPermissions, (int) $booking->booking_type_id);
     }
 }

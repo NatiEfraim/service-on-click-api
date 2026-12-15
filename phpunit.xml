@@ -29,6 +29,23 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <!-- The developer's .env must never reach a test: no FTP, and above all no write into a local r2b folder. -->
+        <env name="HATCH_ENABLED" value="false"/>
+        <env name="HATCH_FTP_HOST" value=""/>
+        <env name="DIGITAL_HATCH_IMPORT_PATH" value=""/>
+        <env name="DIGITAL_HATCH_IMPORT_FILES_PATH" value=""/>
+        <!-- The bucket folders: a .env that renames one must not change what the tests read and write. -->
+        <env name="IMPORT_JSON" value="import-json"/>
+        <env name="BOOKING_DATA_JSON_FOLDER_NAME" value=""/>
+        <env name="APPLICATION_LOG_JSON_FOLDER_NAME" value=""/>
+        <env name="LOADED_JSON_FOLDER_NAME" value="loaded-json"/>
+        <env name="IMPORT_FILES_FOLDER_NAME" value="import-files"/>
+        <env name="LOADED_FILES_FOLDER_NAME" value="loaded-files"/>
+        <env name="IMPORT_XLSX_FOLDER_NAME" value="import-xlsx"/>
+        <env name="LOADED_XLSX_FOLDER_NAME" value="loaded-xlsx"/>
+        <env name="ATTACHMENTS_FOLDER_NAME" value="files"/>
+        <env name="EXPORT_REPORT_FOLDER_NAME" value="export-report"/>
+        <env name="EXPORT_REPORT_TIMEZONE" value="Asia/Jerusalem"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

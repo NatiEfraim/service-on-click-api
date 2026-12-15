@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 
 use App\Enums\HttpStatusCodeEnum;
+use App\Exceptions\DomainError;
 use App\Http\Requests\AssignApproverRoleRequest;
 use App\Services\BookingAdminManagementService;
 use Symfony\Component\HttpFoundation\Response;
@@ -35,6 +36,22 @@ class BookingAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
+    public function getHandlers(Request $request): JsonResponse
+    {
+        if (!$this->accessScope()->can('users.manage')) {
+            throw new DomainError('אין לך הרשאה לראות את רשימת הגורמים המטפלים', 403);
+        }
+
+        $types = array_values(array_filter(array_map('intval', explode(',', (string) $request->query('types'))), fn (int $id): bool => $id > 0));
+        $result = $this->bookingAdminManagementService->getHandlers($types);
+
+        if ($result instanceof HttpStatusCodeEnum) {
+            return response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        return response()->json(['data' => $result], Response::HTTP_OK);
+    }
+
     /** The user's approver role flags per managed booking type. */
     public function getApproverPermissions(string $userUuid): JsonResponse
     {
@@ -51,7 +68,6 @@ class BookingAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Assign/remove approver roles and permissions per booking type. */
     public function assignApproverRole(AssignApproverRoleRequest $request): JsonResponse
     {
         $result = $this->bookingAdminManagementService->assignApproverRole(
@@ -62,6 +78,7 @@ class BookingAdminManagementController extends Controller
             return match ($result) {
                 HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
                 HttpStatusCodeEnum::BAD_REQUEST => response()->json(['message' => HttpStatusCodeEnum::BAD_REQUEST->getMessage()], Response::HTTP_BAD_REQUEST),
+                HttpStatusCodeEnum::UNPROCESSABLE_ENTITY => response()->json(['message' => HttpStatusCodeEnum::UNPROCESSABLE_ENTITY->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY),
                 default => response()->json(['message' => HttpStatusCodeEnum::NO_CONTENT->getMessage()], Response::HTTP_NO_CONTENT)
             };
         }

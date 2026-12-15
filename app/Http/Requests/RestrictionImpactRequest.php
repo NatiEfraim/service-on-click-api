@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The full list of blocked dates the setting would hold (may be empty). */
 class RestrictionImpactRequest extends FormRequest
 {
     public function authorize(): bool

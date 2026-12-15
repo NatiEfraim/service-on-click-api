@@ -2,7 +2,6 @@
 
 namespace App\Enums;
 
-/** The b2r json files read from the bucket (written by the mobile project). */
 enum JsonModelTypeEnum: int
 {
     /** Prefix of every exported json file name. */
@@ -11,7 +10,6 @@ enum JsonModelTypeEnum: int
     case EXPORT_BOOKING = 1;
     case APPLICATION_LOG = 3;
 
-    /** File name part between the prefix and the date, e.g. "export_bookings_". */
     public function prefixJsonFile(): string
     {
         return match ($this) {
@@ -20,7 +18,6 @@ enum JsonModelTypeEnum: int
         };
     }
 
-    /** Prefix used to find this type's files, e.g. "SrvOnClick_b2r_export_bookings_". */
     public function importFileNamePrefix(): string
     {
         return self::EXPORT_FILE_PREFIX . $this->prefixJsonFile();
@@ -35,7 +32,6 @@ enum JsonModelTypeEnum: int
         };
     }
 
-    /** Bucket folder where this type's files are dropped. */
     public function importRemoteDirectory(): string
     {
         $folder = match ($this) {
@@ -43,7 +39,15 @@ enum JsonModelTypeEnum: int
             self::APPLICATION_LOG => config('filesystems.folder_name.import_json.application_log'),
         };
 
-        return trim((string) config('filesystems.folder_name.import_json.base'), '/') . '/' . $folder;
+        return trim(trim((string) config('filesystems.folder_name.import_json.base'), '/') . '/' . trim((string) $folder, '/'), '/');
+    }
+
+    public function hatchStream(): DigitalHatchFileEnum
+    {
+        return match ($this) {
+            self::EXPORT_BOOKING => DigitalHatchFileEnum::EXPORT_BOOKINGS,
+            self::APPLICATION_LOG => DigitalHatchFileEnum::APPLICATION_LOGS,
+        };
     }
 
     /** Bucket folder a file is moved to once read. */

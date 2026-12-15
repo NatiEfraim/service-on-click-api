@@ -4,20 +4,12 @@ namespace App\Services;
 
 use App\Domain\Audit\HashChain;
 use App\Models\AuditLog;
+use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
-/**
- * The only writer of the audit log: rows are appended in the caller's transaction and the head row is locked, keeping the hash chain single.
- * Call denied() OUTSIDE the transaction the refusal rolls back, or the row goes with it.
- */
 class AuditService
 {
-    /**
-     * Appends a row. Requires action and entity_type; optional: entity_id, booking_serial, unit_id, booking_type_id, before, after, reason,
-     * result (success | denied | failed), correlation_id, source, actor_type, actor_id, actor_name.
-     * @param array<string, mixed> $event
-     */
     public function record(array $event, ?User $actor = null): AuditLog
     {
         return DB::transaction(function () use ($event, $actor): AuditLog {
@@ -60,7 +52,6 @@ class AuditService
         });
     }
 
-    /** Records a refused or failed attempt; never throws, so a failed write cannot hide the refusal. @param array<string, mixed> $context */
     public function denied(string $action, string $entityType, mixed $entityId, string $reason, ?User $actor, array $context = []): void
     {
         try {
@@ -77,16 +68,10 @@ class AuditService
         }
     }
 
-    /**
-     * One page of the log, newest first. Filters (all optional): serial, actor (personal number), action (prefix such as "booking."),
-     * source, type (booking type id), result, from / to (Y-m-d), page. Automatic "sync.outbound.*" events are not shown.
-     * @param array<string, mixed> $filters
-     * @return array{data: array<int, array<string, mixed>>, meta: array{total: int, page: int, last_page: int, per_page: int}}
-     */
     public function search(array $filters, int $perPage = 40): array
     {
         $page = AuditLog::query()
-            // Scheduled transfer events are hidden; human actions and conflicts are listed.
+            ->select(['id', 'occurred_at', 'actor_id', 'actor_name', 'actor_type', 'source', 'action', 'entity_type', 'entity_id', 'booking_serial', 'booking_type_id', 'unit_id', 'before', 'after', 'reason', 'result', 'correlation_id'])
             ->where(fn ($query) => $query->where('action', 'not like', 'sync.%')->orWhere('action', 'like', 'sync.conflict.%')->orWhere('actor_type', 'user'))
             ->when($filters['serial'] ?? null, fn ($query, $value) => $query->where('booking_serial', (int) $value))
             ->when($filters['actor'] ?? null, fn ($query, $value) => $query->where('actor_id', $value))
@@ -99,16 +84,22 @@ class AuditService
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'page', max(1, (int) ($filters['page'] ?? 1)));
 
+        $uuidBySerial = Booking::query()
+            ->whereIn('serial_number', array_values(array_unique(array_filter(array_map(
+                fn (AuditLog $row): ?int => $row->booking_serial !== null ? (int) $row->booking_serial : null,
+                $page->items(),
+            )))))
+            ->pluck('uuid', 'serial_number');
+
         return [
-            'data' => $page->items() ? array_map(fn (AuditLog $row): array => $row->toArray(), $page->items()) : [],
+            'data' => $page->items() ? array_map(fn (AuditLog $row): array => [
+                ...$row->toArray(),
+                'booking_uuid' => $row->booking_serial !== null ? ($uuidBySerial[(int) $row->booking_serial] ?? null) : null,
+            ], $page->items()) : [],
             'meta' => ['total' => $page->total(), 'page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $perPage],
         ];
     }
 
-    /**
-     * Walks the log, checks the chain, then that it ends where the head row says (rows removed from the end).
-     * @return array{valid: bool, checked: int, broken_at: ?int}
-     */
     public function verify(): array
     {
         $result = HashChain::verify($this->rowsInOrder());
@@ -127,7 +118,6 @@ class AuditService
         return $result;
     }
 
-    /** Yields the log oldest first in chunks of a couple of thousand rows (a buffered cursor would hold the whole table). @return \Generator<int, array<string, mixed>> */
     private function rowsInOrder(): \Generator
     {
         $lastId = 0;

@@ -2,10 +2,16 @@
 
 namespace App\Providers;
 
+use App\Domain\Clearance\ClearanceRegistry;
+use App\Domain\Clearance\NullClearanceRegistry;
+use App\Domain\Workflow\Routes\RouteRegistry;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
+use App\Enums\StatusBookingEnum;
 use App\Models\BookingTypeHasRole;
+use App\Models\BookingTypeHasStatus;
+use App\Support\PermissionRules;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -20,13 +26,23 @@ class AppServiceProvider extends ServiceProvider
         // Lazy: the database is read on first use, not at boot.
         $this->app->singleton(Workflow::class, fn (): Workflow => new Workflow(
             controlOfficerBookingTypeIds: BookingTypeHasRole::query()
-                ->where('role_id', RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value)
+                ->whereIn('role_id', array_map(fn (RoleEnum $role): int => $role->value, RoleEnum::controlOfficerRoles()))
                 ->pluck('booking_type_id')
                 ->map(fn ($id): int => (int) $id)
                 ->all(),
             transportationBookingTypeId: BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId(),
             barberBookingTypeId: BookingTypeEnum::BARBER_BOOKING->getBookingTypeId(),
+            waitingForExternalPartyBookingTypeIds: BookingTypeHasStatus::query()
+                ->where('status_id', StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value)
+                ->pluck('booking_type_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all(),
+            routes: RouteRegistry::byBookingTypeId(),
         ));
+
+        $this->app->singleton(PermissionRules::class);
+
+        $this->app->bind(ClearanceRegistry::class, NullClearanceRegistry::class);
     }
 
     public function boot(): void

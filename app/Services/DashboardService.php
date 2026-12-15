@@ -11,21 +11,24 @@ use App\Models\SlaTarget;
 use App\Models\SyncConflict;
 use App\Support\AccessScope;
 
-/**
- * The main screen (a tile per booking type with open bookings by stage) and the dashboard of a booking type.
- * Super admin and admin see all tiles and booking types; the approver only his own booking types' dashboard; handlers none.
- */
 class DashboardService
 {
     public function __construct(
         private readonly BookingQueryService $bookings,
         private readonly StatusTimelineService $timeline,
+        private readonly DomainActivityService $activity,
     ) {
     }
 
-    /** @return array{domains: array<int, array<string, mixed>>, by_type_stage: array<int, array<string, int>>} */
     public function home(AccessScope $scope): array
     {
+<<<<<<< HEAD
+=======
+        if (!$scope->isSuperAdmin() && !$scope->isCommander()) {
+            throw new DomainError('המסך הראשי עם כל התחומים זמין למנהל מערכת ולמפקד מחנה', 403);
+        }
+
+>>>>>>> e3c4e757eabb7565ca69cfefec5252e95b7bd336
         $typeIds = $scope->dashboardBookingTypeIds();
 
         // Anyone with a dashboard over more than one domain picks the domain here; with one domain the app opens it directly.
@@ -41,8 +44,8 @@ class DashboardService
         $totals = (clone $base)->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->pluck('total', 'booking_type_id');
         $openByStatus = (clone $base)
             ->whereNotIn('status_id', $terminal)
-            ->selectRaw('booking_type_id, status_id, COUNT(*) AS total')
-            ->groupBy('booking_type_id', 'status_id')
+            ->selectRaw('booking_type_id, ' . Booking::positionSql() . ' AS position_status_id, COUNT(*) AS total')
+            ->groupBy('booking_type_id', 'position_status_id')
             ->get();
 
         $types = BookingType::query()->whereIn('id', $typeIds)->get(['id', 'display_name', 'icon'])->keyBy('id');
@@ -71,18 +74,13 @@ class DashboardService
         $byTypeStage = [];
 
         foreach ($openByStatus as $group) {
-            $stage = $scope->workflow()->stageOf(StatusBookingEnum::from((int) $group->status_id), (int) $group->booking_type_id)->value;
+            $stage = $scope->workflow()->stageOf(StatusBookingEnum::from((int) $group->position_status_id), (int) $group->booking_type_id)->value;
             $byTypeStage[(int) $group->booking_type_id][$stage] = ($byTypeStage[(int) $group->booking_type_id][$stage] ?? 0) + (int) $group->total;
         }
 
         return ['domains' => $domains, 'by_type_stage' => $byTypeStage];
     }
 
-    /**
-     * Dashboard of one or more booking types: totals, handling times, where open bookings wait, the trend and the oldest bookings.
-     * @param array<int, int|string> $requestedTypeIds booking types asked for (cut to those the user may open; empty = all)
-     * @return array<string, mixed>
-     */
     public function domain(AccessScope $scope, array $requestedTypeIds, int $days = 30): array
     {
         if (!$scope->can('dashboard.view')) {
@@ -96,6 +94,8 @@ class DashboardService
             throw new DomainError('אין לך הרשאה לדשבורד של תחום זה', 403);
         }
 
+        $this->activity->recordView($scope, $typeIds);
+
         $days = max(1, min(365, $days));
         $from = now()->subDays($days);
         $terminal = StatusBookingEnum::terminalIds();
@@ -103,7 +103,6 @@ class DashboardService
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
-        // Totals over the whole history are counted in the database; the bookings read are the open ones
         // and those that moved in the window.
         $totalAll = (clone $base)->count();
         $closedAll = (clone $base)->whereIn('status_id', $terminal)->count();
@@ -122,7 +121,6 @@ class DashboardService
             ->values()
             ->all();
 
-        // A subquery, not an id list: a long list does not fit in one statement.
         $conflicts = SyncConflict::query()
             ->whereIn('booking_id', (clone $base)->whereNotIn('status_id', $terminal)->select('id'))
             ->where('state', SyncConflict::STATE_OPEN)
@@ -155,10 +153,10 @@ class DashboardService
             'booking_type_ids' => $typeIds,
             'window_days' => $days,
             'target' => count($typeIds) === 1 ? ($targets[$typeIds[0]] ?? null) : null,
+            'last_activity' => count($typeIds) === 1 ? $this->activity->lastActivity($scope, $typeIds[0]) : null,
             'totals' => [
                 'open' => $open->count(),
                 'closed' => $closedAll,
-                'closed_in_window' => $closedInWindow->count(),
                 'total' => $totalAll,
                 'overdue' => $rows->where('overdue', true)->count(),
                 'needs_decision' => $rows->where('has_conflict', true)->count(),
@@ -168,7 +166,6 @@ class DashboardService
                 'median_hours' => BottleneckAnalyzer::percentile($handlingHours, 50),
                 'p90_hours' => BottleneckAnalyzer::percentile($handlingHours, 90),
                 'avg_hours' => $handlingHours ? round(array_sum($handlingHours) / count($handlingHours), 1) : null,
-                'sample' => count($handlingHours),
             ],
             'by_stage' => $rows->countBy('stage')->all(),
             // status id => open bookings in it
@@ -176,19 +173,18 @@ class DashboardService
             'stages' => $stages,
             'rates' => [
                 'closed' => $closedInWindow->count(),
-                'completed_pct' => $rate([StatusBookingEnum::COMPLETED->value]),
+                // Completed, or the successful end of a type's own route.
+                'completed_pct' => $rate($scope->workflow()->completedStatusIds()),
                 'rejected_pct' => $rate([StatusBookingEnum::REJECTED->value]),
                 'canceled_by_user_pct' => $rate([StatusBookingEnum::CANCELED_BY_USER->value]),
                 'canceled_by_approver_pct' => $rate([StatusBookingEnum::CANCELED_BY_APPROVER->value, StatusBookingEnum::CANCELED_BY_BARBER->value, StatusBookingEnum::CANCELED_BY_CHANGING_TIME->value]),
             ],
             'oldest' => $rows->sortByDesc('total_age_hours')->take(6)->values()->all(),
-            'overdue_serials' => $rows->where('overdue', true)->pluck('serial_number')->values()->all(),
             'trend' => $trend,
             'definitions' => 'יעד טיפול = זמן כולל מפתיחת הקריאה ועד סגירתה, אחד לכל תחום. קריאה חורגת כשגילה עובר את היעד. בניתוח השלבים נספרות הקריאות החורגות לפי השלב שבו הן נמצאות עכשיו; זמני שלב מחושבים מיומן הפעולות.',
         ];
     }
 
-    /** @return array<int, array{target_hours: float, warn_ratio: float}> by booking type id */
     private function targets(): array
     {
         return SlaTarget::query()

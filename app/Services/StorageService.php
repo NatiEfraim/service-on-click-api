@@ -6,10 +6,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
-/** The only place that talks to the bucket; STORAGE_SERVICE picks the disk ("minio" locally, "s3" on servers). */
 class StorageService
 {
-    /** Uploads storage/logs/laravel.log to the bucket's logs folder; with $error the log is first reset to just that error. @return int HTTP status code */
     public function logToS3(\Throwable|string|null $error = null): int
     {
         try {
@@ -53,7 +51,6 @@ class StorageService
         }
     }
 
-    /** Overwrites laravel.log with just this error so the next upload holds only it. */
     private function resetLogFileWithError(string $localPath, \Throwable|string $error): void
     {
         $timestamp = now()->format('Y-m-d H:i:s');
@@ -74,7 +71,6 @@ class StorageService
             $entry = "[{$timestamp}] {$error}" . PHP_EOL;
         }
 
-        // LOCK_EX so two failing requests cannot interleave half an entry each.
         if (file_put_contents($localPath, $entry, LOCK_EX) === false) {
             Log::error('Error in StorageService: resetLogFileWithError function: could not write the log file');
         }
@@ -104,7 +100,6 @@ class StorageService
         return $this->deleteImage($path);
     }
 
-    /** Object key of a file in a bucket folder; outside prod the bucket name is part of the key (as in logToS3). */
     public function buildBucketKey(string $remoteDirectory, string $fileName = ''): string
     {
         $diskName = config('filesystems.storage_service');
@@ -113,7 +108,6 @@ class StorageService
         return $prefixBucket . trim($remoteDirectory, '/') . ($fileName === '' ? '' : '/' . $fileName);
     }
 
-    /** Names of .json files in a bucket folder starting with $fileNamePrefix, oldest first (the date in the name sorts the same). Throws when the disk refuses. @return array<int, string> */
     public function listJsonFilesInBucket(string $fileNamePrefix, string $remoteDirectory): array
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -127,7 +121,11 @@ class StorageService
             ->all();
     }
 
-    /** Reads and decodes a bucket JSON file; throws when it is missing, empty or invalid. */
+    public function listBucketFiles(string $remoteDirectory): array
+    {
+        return Storage::disk(config('filesystems.storage_service'))->files($this->buildBucketKey($remoteDirectory));
+    }
+
     public function readJsonFromBucket(string $fileName, string $remoteDirectory): array
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -153,8 +151,13 @@ class StorageService
         return $decoded;
     }
 
-    /** Writes a JSON file into a bucket folder, replacing the one with that name. @return string the object key written */
     public function putJsonToBucket(string $fileName, string $remoteDirectory, string $contents): string
+    {
+        return $this->putBucketFile($fileName, $remoteDirectory, $contents);
+    }
+
+    /** Bytes of any kind - an image or a pdf taken out of a zip, not only json. */
+    public function putBucketFile(string $fileName, string $remoteDirectory, string $contents): string
     {
         $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
 
@@ -165,7 +168,115 @@ class StorageService
         return $fileKey;
     }
 
-    /** Moves a file to another bucket folder (copy, then delete). If the name exists there, the moved file gets the date and time before ".json". @return string the name in $toDirectory */
+    /** Streams a bucket file to a local path, so a big one never has to sit in memory. False when it is not there. */
+    public function copyBucketFileToLocal(string $fileName, string $remoteDirectory, string $localPath): bool
+    {
+        $disk = Storage::disk(config('filesystems.storage_service'));
+        $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
+
+        if (!$disk->exists($fileKey)) {
+            return false;
+        }
+
+        $source = $disk->readStream($fileKey);
+
+        if (!is_resource($source)) {
+            throw new \RuntimeException("Could not read {$fileKey} from the bucket");
+        }
+
+        $target = fopen($localPath, 'wb');
+
+        if ($target === false) {
+            fclose($source);
+
+            throw new \RuntimeException("Could not write {$localPath}");
+        }
+
+        try {
+            if (stream_copy_to_stream($source, $target) === false) {
+                throw new \RuntimeException("Could not copy {$fileKey} to {$localPath}");
+            }
+        } finally {
+            if (is_resource($source)) {
+                fclose($source);
+            }
+
+            if (is_resource($target)) {
+                fclose($target);
+            }
+        }
+
+        return true;
+    }
+
+    public function putLocalFileToBucket(string $localPath, string $fileName, string $remoteDirectory): string
+    {
+        $disk = Storage::disk(config('filesystems.storage_service'));
+        $name = pathinfo($fileName, PATHINFO_FILENAME);
+        $extension = pathinfo($fileName, PATHINFO_EXTENSION);
+        $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
+
+        for ($attempt = 2; $disk->exists($fileKey); $attempt++) {
+            $fileKey = $this->buildBucketKey($remoteDirectory, "{$name}_{$attempt}" . ($extension === '' ? '' : ".{$extension}"));
+        }
+
+        $stream = fopen($localPath, 'rb');
+
+        if ($stream === false) {
+            throw new \RuntimeException("Could not read {$localPath}");
+        }
+
+        try {
+            if (!$disk->put($fileKey, $stream)) {
+                throw new \RuntimeException("Could not write {$fileKey} to the bucket");
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+
+        return $fileKey;
+    }
+
+    /** The bytes of a bucket file; null when it is not there. */
+    public function bucketFileContents(string $fileName, string $remoteDirectory): ?string
+    {
+        $disk = Storage::disk(config('filesystems.storage_service'));
+        $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
+
+        return $disk->exists($fileKey) ? (string) $disk->get($fileKey) : null;
+    }
+
+    public function copyBucketFile(string $fileName, string $fromDirectory, string $toDirectory): string
+    {
+        $disk = Storage::disk(config('filesystems.storage_service'));
+        $from = $this->buildBucketKey($fromDirectory, $fileName);
+        $to = $this->buildBucketKey($toDirectory, $fileName);
+
+        if (!$disk->exists($from)) {
+            throw new \RuntimeException("File {$from} not found in the bucket");
+        }
+
+        $stream = $disk->readStream($from);
+
+        if (!is_resource($stream)) {
+            throw new \RuntimeException("Could not read {$from} from the bucket");
+        }
+
+        try {
+            if (!$disk->put($to, $stream)) {
+                throw new \RuntimeException("Could not copy {$from} to {$toDirectory}");
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+
+        return $to;
+    }
+
     public function moveBucketFile(string $fileName, string $fromDirectory, string $toDirectory): string
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -184,8 +295,20 @@ class StorageService
                 . ($extension === '' ? '' : ".{$extension}");
         }
 
-        if (!$disk->copy($from, $this->buildBucketKey($toDirectory, $toFileName))) {
-            throw new \RuntimeException("Could not copy {$from} to {$toDirectory}");
+        $stream = $disk->readStream($from);
+
+        if (!is_resource($stream)) {
+            throw new \RuntimeException("Could not read {$from} from the bucket");
+        }
+
+        try {
+            if (!$disk->put($this->buildBucketKey($toDirectory, $toFileName), $stream)) {
+                throw new \RuntimeException("Could not copy {$from} to {$toDirectory}");
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
 
         if (!$disk->delete($from)) {
@@ -195,13 +318,11 @@ class StorageService
         return $toFileName;
     }
 
-    /** Signed URL for a stored image, valid TEMP_URL_LIFETIME minutes (the bucket is private). */
     public function generateImageTemporaryUrl(string $path): string
     {
         return $this->temporaryUrl($path);
     }
 
-    /** Signed URL for a stored file, valid TEMP_URL_LIFETIME minutes (the bucket is private). */
     public function generateFileTemporaryUrl(string $path): string
     {
         return $this->temporaryUrl($path);
@@ -209,7 +330,14 @@ class StorageService
 
     private function temporaryUrl(string $path): string
     {
-        return Storage::disk(config('filesystems.storage_service'))->temporaryUrl(
+        $diskName = config('filesystems.storage_service');
+        $disk = Storage::disk($diskName);
+
+        if (!method_exists($disk, 'temporaryUrl')) {
+            throw new \RuntimeException("The storage disk \"{$diskName}\" cannot create temporary URLs.");
+        }
+
+        return $disk->temporaryUrl(
             $path,
             now()->addMinutes((int) config('filesystems.temp_url_lifetime', 30))
         );

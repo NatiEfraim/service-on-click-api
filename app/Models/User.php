@@ -2,7 +2,10 @@
 
 namespace App\Models;
 
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Support\PermissionRules;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -16,6 +19,9 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable, HasRoles;
 
     protected string $guard_name = "passport";
+
+    /** @var ?array<int, string> */
+    private ?array $workflowPermissionNames = null;
 
     protected $fillable = [
         'uuid',
@@ -32,10 +38,12 @@ class User extends Authenticatable
         'updated_at',
         'created_at',
         'is_deleted',
+        'is_exported_role',
     ];
 
     protected $casts = [
         'is_deleted' => 'boolean',
+        'is_exported_role' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -43,6 +51,15 @@ class User extends Authenticatable
         static::creating(function (User $user) {
             if (empty($user->uuid)) {
                 $user->uuid = (string) Str::uuid();
+            }
+        });
+
+        // A field the users file carries changed: the person goes out again in the next users file. Role and permission
+        // changes already call markRolesChanged(); markRolesExported() writes with toBase(), which fires no event, so
+        // marking a person as sent does not reset them here.
+        static::updating(function (User $user) {
+            if ($user->isDirty(['personal_id', 'phone', 'unit_id', 'department_id']) && !$user->isDirty('is_exported_role')) {
+                $user->is_exported_role = false;
             }
         });
     }
@@ -67,7 +84,6 @@ class User extends Authenticatable
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /** Identifier used in the audit log and mobile files: personal number, else ID number. */
     public function actorId(): ?string
     {
         return $this->personal_number ?? $this->personal_id;
@@ -88,5 +104,148 @@ class User extends Authenticatable
         $role = $this->getRoleNames()->first();
 
         return $role ? RoleEnum::fromSpatieRole($role) : null;
+    }
+
+    /**
+     * Roles this user may neither see nor change on somebody else. Nobody reaches a super admin through the API; the
+     * three system commanders are invisible to each other, since only the super admin appoints a commander; and the
+     * ביטחון מידע officer answers to the ביטחון מידע commander alone, who needs to appoint and remove them.
+     */
+    public function unmanageableRoleNames(): array
+    {
+        $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
+
+        if ($this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return $names;
+        }
+
+        foreach (RoleEnum::commanderRoles() as $commander) {
+            $names[] = $commander->toSpatieRoleName();
+        }
+
+        if (!$this->hasRole(RoleEnum::ADMIN_INFOSEC->toSpatieRoleName())) {
+            $names[] = RoleEnum::INFOSEC_OFFICER->toSpatieRoleName();
+        }
+
+        return $names;
+    }
+
+    public function scopeManageableBy(Builder $query, User $actor): Builder
+    {
+        return $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
+    }
+
+    public function isManageableBy(User $actor): bool
+    {
+        return !$this->hasAnyRole($actor->unmanageableRoleNames());
+    }
+
+    public function markRolesChanged(): void
+    {
+        $this->forceFill(['is_exported_role' => false])->touch();
+    }
+
+    /**
+     * markRolesChanged() for everybody of one unit or one department at once: the users file carries the unit's and
+     * the department's application id, so when one of those changes, each of its people has a new value to send.
+     * updated_at moves with the flag - it is the version markRolesExported() compares, so a run that is reading these
+     * people right now leaves them waiting.
+     */
+    public static function markRolesChangedFor(string $column, int $id): int
+    {
+        return static::query()->where($column, $id)->toBase()->update(['is_exported_role' => false, 'updated_at' => now()]);
+    }
+
+    public static function markRolesExported(array $versions): int
+    {
+        $idsByVersion = [];
+
+        foreach ($versions as $id => $updatedAt) {
+            $idsByVersion[(string) $updatedAt][] = $id;
+        }
+
+        $marked = 0;
+
+        foreach ($idsByVersion as $updatedAt => $ids) {
+            foreach (array_chunk($ids, 2000) as $chunk) {
+                $marked += static::query()
+                    ->whereIn('id', $chunk)
+                    ->where('is_exported_role', false)
+                    ->when(
+                        (string) $updatedAt === '',
+                        fn (Builder $query) => $query->whereNull('updated_at'),
+                        fn (Builder $query) => $query->where('updated_at', $updatedAt),
+                    )
+                    ->toBase()
+                    ->update(['is_exported_role' => true]);
+            }
+        }
+
+        return $marked;
+    }
+
+    public function validPermissionNames(): array
+    {
+        return app(PermissionRules::class)->onlyValid($this->getAllPermissions()->pluck('name'));
+    }
+
+    public function isDepartmentScopedControlOfficer(int $bookingTypeId): bool
+    {
+        $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
+
+        if ($controlOfficerRole === null || $this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            return false;
+        }
+
+        $names = $this->validPermissionNames();
+
+        if (!in_array($controlOfficerRole->toPermissionEnum()->keyForId($bookingTypeId), $names, true)) {
+            return false;
+        }
+
+        foreach ([PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
+            if (in_array($higherPermission->keyForId($bookingTypeId), $names, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function permissionNamesForBooking(array $permissionNames, Booking $booking): array
+    {
+        if ($booking->isInDepartmentOf($this)) {
+            return $permissionNames;
+        }
+
+        $bookingTypeId = (int) $booking->booking_type_id;
+        $controlOfficerNames = array_filter(array_map(
+            fn (RoleEnum $role): ?string => $role->toPermissionEnum()->keyForId($bookingTypeId),
+            RoleEnum::controlOfficerRoles()
+        ));
+
+        return array_values(array_diff($permissionNames, $controlOfficerNames));
+    }
+
+    public function workflowPermissionNamesFor(Booking $booking): array
+    {
+        return $this->permissionNamesForBooking($this->workflowPermissionNames(), $booking);
+    }
+
+    public function workflowPermissionNames(): array
+    {
+        if ($this->workflowPermissionNames !== null) {
+            return $this->workflowPermissionNames;
+        }
+
+        $names = $this->validPermissionNames();
+
+        if ($this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            foreach (BookingType::query()->where('is_outsource', false)->pluck('id') as $bookingTypeId) {
+                $names[] = PermissionEnum::ADMIN->keyForId((int) $bookingTypeId);
+            }
+        }
+
+        return $this->workflowPermissionNames = array_values(array_unique($names));
     }
 }

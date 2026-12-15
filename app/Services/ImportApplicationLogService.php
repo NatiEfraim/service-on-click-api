@@ -8,16 +8,11 @@ use App\Enums\StatusBookingEnum;
 use App\Jobs\ImportApplicationLogJsonChunkJob;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Support\JsonTimestamp;
 use App\Traits\ReadsImportJsonFiles;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Saves exported application log files: what was done to a booking (action_type_id), by whom (personal_id) and when, plus the booking's
- * status then, which makes the log its timeline. The booking must be saved first (ImportBookingService);
- * a saved log is recognised by booking, action, person and time, so a re-read adds nothing.
- */
 class ImportApplicationLogService
 {
     use ReadsImportJsonFiles;
@@ -43,11 +38,15 @@ class ImportApplicationLogService
         return new ImportApplicationLogJsonChunkJob($rows, $chunkIndex);
     }
 
-    /**
-     * Saves one chunk in a transaction. Unusable rows are logged and skipped; a log whose booking is not saved yet is counted in
-     * booking_not_found and the job looks again later (see ImportApplicationLogJsonChunkJob).
-     * @return array<string, int> created, already_saved, skipped, booking_not_found
-     */
+    protected function pendingReason(array $stats, string $directory): ?string
+    {
+        $waiting = (int) ($stats['booking_not_found'] ?? 0);
+
+        return $waiting === 0
+            ? null
+            : "{$waiting} logs have no booking saved yet: import the bookings first and run this again (the logs whose booking is saved were saved; the file stays in {$directory})";
+    }
+
     public function importChunk(array $logsChunk, int $chunkIndex): array
     {
         $stats = ['created' => 0, 'already_saved' => 0, 'skipped' => 0, 'booking_not_found' => 0];
@@ -109,7 +108,6 @@ class ImportApplicationLogService
                 'status_id' => $row['status_id'],
                 'source' => 'external',
                 'user_id' => $userId,
-                // Nothing here is sent back to the mobile app.
                 'is_exported' => true,
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
@@ -128,7 +126,6 @@ class ImportApplicationLogService
         return $stats;
     }
 
-    /** @return array|string the reason a row is unusable, or the row ready to save */
     private function prepareRow(mixed $logData): array|string
     {
         if (!is_array($logData)) {
@@ -149,13 +146,13 @@ class ImportApplicationLogService
             return 'missing or invalid personal_id';
         }
 
-        $createdAt = $logData['created_at'] ?? null;
+        // Unix seconds or "Y-m-d H:i:s" Israel time - both schemas take either since 2026-12-14.
+        $createdAt = JsonTimestamp::parse($logData['created_at'] ?? null);
 
-        if ((!is_int($createdAt) && !is_string($createdAt)) || !is_numeric($createdAt) || (int) $createdAt <= 0) {
-            return 'missing or invalid created_at';
+        if ($createdAt === null) {
+            return 'missing or invalid created_at ' . json_encode($logData['created_at'] ?? null);
         }
 
-        // A status unknown to this system is left out; the log is saved anyway.
         $statusId = is_numeric($logData['status_id'] ?? null) && StatusBookingEnum::tryFrom((int) $logData['status_id']) !== null
             ? (int) $logData['status_id']
             : null;
@@ -165,11 +162,10 @@ class ImportApplicationLogService
             'action_type_id' => (int) $logData['action_type_id'],
             'status_id' => $statusId,
             'personal_id' => $personalId,
-            'created_at' => Carbon::createFromTimestamp((int) $createdAt, config('app.timezone')),
+            'created_at' => $createdAt,
         ];
     }
 
-    /** The logs these bookings already have, as keys for logKey(). @return array<string, true> */
     private function savedLogKeys(array $bookingIds): array
     {
         if ($bookingIds === []) {

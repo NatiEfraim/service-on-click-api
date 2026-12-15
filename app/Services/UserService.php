@@ -2,14 +2,19 @@
 
 namespace App\Services;
 
-use App\Enums\AdfsColumnsEnum;
+use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
 use App\Enums\PaginationEnum;
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Resources\CurrentUserResource;
 use App\Http\Resources\UserResource;
+use App\Models\BookingTypeHasRole;
+use App\Models\UnitHasBookingType;
 use App\Models\User;
-use GuzzleHttp\Client;
-use GuzzleHttp\Exception\ResponseException;
+use App\Support\PeopleSearch;
+use App\Traits\GrantsIctRequesterPermissions;
+use Spatie\Permission\Models\Permission;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -17,22 +22,23 @@ use Illuminate\Support\Facades\Log;
 
 class UserService
 {
+    use GrantsIctRequesterPermissions;
+
     const MIN_LEN = 1;
     const MAX_LEN = 9;
 
-    public function __construct(private readonly StorageService $storageService) {}
+    public function __construct(private readonly StorageService $storageService, private readonly VaticanService $vatican) {}
 
-    /** The authenticated user with roles, permissions and unit. */
     public function user(): mixed
     {
         try {
-            $user = User::where('id', Auth::id())->where('is_deleted', false)->with('roles', 'permissions', 'unit', 'department')->first();
+            $user = User::where('id', Auth::id())->where('is_deleted', false)->with('roles')->first();
 
             if (is_null($user)) {
                 return HttpStatusCodeEnum::NOT_FOUND;
             }
 
-            return new UserResource($user);
+            return new CurrentUserResource($user);
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -40,34 +46,29 @@ class UserService
         }
     }
 
-    /** Paginates users, optionally by personal number / personal id prefix or full-name prefix. */
     public function index(?string $identifier = null): mixed
     {
         try {
             $query = User::with(['roles', 'permissions', 'unit', 'department'])->where('is_deleted', false);
 
-            // Admins manage their own unit's people (assertMayManage); the super admin everybody.
-            /** @var User $actor Auth::user() is typed as the Authenticatable contract, which has no hasRole(). */
             $actor = Auth::user();
+            $query->manageableBy($actor);
+
             if (!$actor->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
                 $query->where('unit_id', $actor->unit_id);
             }
 
             if (!is_null($identifier)) {
-                $identifier = str_replace(' ', '', $identifier);
+                $squashed = implode('', PeopleSearch::words($identifier));
 
-                if (ctype_digit($identifier)) {
-                    if (strlen($identifier) < self::MIN_LEN || strlen($identifier) > self::MAX_LEN) {
-                        return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
-                    }
-
-                    $query->where(function ($q) use ($identifier) {
-                        $q->where('personal_number', 'like', $identifier . '%')
-                            ->orWhere('personal_id', 'like', $identifier . '%');
-                    });
-                } else {
-                    $query->whereRaw("REPLACE(full_name, ' ', '') LIKE ?", [$identifier . '%']);
+                // A number longer than any personal number or ID number is a mistake, not a search.
+                if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
+                    return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
+
+                // Any part of the name or of the numbers, best matches first (2026-12-13) - one rule with get-approvers
+                // and get-admins, and the web console's "בעלי תפקידים" tab.
+                PeopleSearch::apply($query, $identifier);
             }
 
             return UserResource::collection($query->paginate(PaginationEnum::PER_PAGE->value));
@@ -78,7 +79,6 @@ class UserService
         }
     }
 
-    /** Creates a user. @param array $data personal_number, full_name, phone, unit_id, department_id (optional) */
     public function store(array $data): mixed
     {
         try {
@@ -92,12 +92,15 @@ class UserService
                     'is_deleted' => false,
                 ]);
 
+                $user->assignRole(RoleEnum::USER->value);
+                $granted = $this->grantRequesterPermissions($user);
+
                 app(AuditService::class)->record([
                     'action' => 'user.create',
                     'entity_type' => 'user',
                     'entity_id' => $user->actorId(),
                     'unit_id' => $user->unit_id,
-                    'after' => $user->only(['personal_number', 'full_name', 'unit_id', 'department_id']),
+                    'after' => [...$user->only(['personal_number', 'full_name', 'unit_id', 'department_id']), 'role' => RoleEnum::USER->toSpatieRoleName(), 'permissions' => $granted],
                 ], Auth::user());
 
                 return $user;
@@ -113,7 +116,6 @@ class UserService
         }
     }
 
-    /** The user of a login; with several matching personal numbers the highest role wins (a deleted user only if nothing else matches). */
     public function findForLogin(array $personalNumbers): ?User
     {
         $priority = [
@@ -134,17 +136,10 @@ class UserService
             ->first();
     }
 
-    /**
-     * The user of an ADFS login, from the database only (nobody is created). Found by personal number, else by the ID number Vatican holds
-     * for it; whatever the row lacks (personal number, ID number, full name) is filled in from Vatican, so a bare row the mobile app
-     * created from an ID number alone becomes the full person instead of a duplicate.
-     * @param ?string $usernameNumber the number the ADFS user name ends with (ARMY\c9810738)
-     */
     public function findForAdfsLogin(string $personalNumber, ?string $usernameNumber = null): ?User
     {
         $user = $this->findForLogin([$personalNumber, $usernameNumber]);
 
-        // Vatican is asked only when it can matter: no row has this personal number, or the row lacks an ID number or a name.
         $vatican = is_null($user) || is_null($user->personal_id) || blank($user->full_name) ? $this->getUserFromVatican($personalNumber) : null;
 
         if (is_null($user) && !is_null($vatican['personal_id'] ?? null)) {
@@ -155,14 +150,14 @@ class UserService
             $this->fillMissingDetails($user, $vatican);
         }
 
+
+        if ($user) {
+            $this->ensureIctRequesterPermissions($user);
+        }
+
         return $user;
     }
 
-    /**
-     * Fills in what the row lacks from Vatican, never overwriting a value the row has. The personal/ID number is skipped when another row
-     * holds it (both columns are unique).
-     * @param array{personal_number: string, personal_id: ?string, full_name: ?string} $vatican
-     */
     private function fillMissingDetails(User $user, array $vatican): void
     {
         $fromVatican = [
@@ -189,86 +184,68 @@ class UserService
         }
     }
 
-    /** Gives a person with no role the plain user role (e.g. after their last manager role was removed) so they still see their own bookings. */
     public function ensureUserRole(User $user): void
     {
         if ($user->roles()->doesntExist()) {
             $user->assignRole(RoleEnum::USER->value);
+            $this->grantRequesterPermissions($user);
         }
     }
 
-    /** Looks a person up in Vatican for their ID number and name; null when unknown or unreachable. @return ?array{personal_number: string, personal_id: ?string, full_name: ?string} */
+    public function requesterBookingTypeIdsOfUnit(?int $unitId): array
+    {
+        if ($unitId === null) {
+            return [];
+        }
+
+        return BookingTypeHasRole::query()
+            ->where('role_id', RoleEnum::USER->value)
+            ->whereIn('booking_type_id', UnitHasBookingType::query()->where('unit_id', $unitId)->select('booking_type_id'))
+            ->orderBy('booking_type_id')
+            ->pluck('booking_type_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+    }
+
+    public function grantRequesterPermissions(User $user): array
+    {
+        $typeIds = $this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id);
+
+        if ($typeIds === []) {
+            return [];
+        }
+
+        $owned = $user->getAllPermissions()->pluck('name')->all();
+        $permissions = Permission::query()
+            ->whereIn('name', array_map(fn (int $id): string => PermissionEnum::USER->keyForId($id), $typeIds))
+            ->whereNotIn('name', $owned)
+            ->get();
+
+        if ($permissions->isEmpty()) {
+            return [];
+        }
+
+        $user->givePermissionTo($permissions);
+
+        if (collect($typeIds)->contains(fn (int $id): bool => !BookingTypeEnum::isWebOnlyId($id))) {
+            $user->markRolesChanged();
+        }
+
+        return $permissions->pluck('name')->sort()->values()->all();
+    }
+
+    public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
+    {
+        return $this->vatican->person($personalNumber);
+    }
+
     private function getUserFromVatican(string $personalNumber): ?array
     {
-        try {
-            $client = app(Client::class);
-            $vaticanUrl = config('services.vatican.url');
-            $vaticanToken = config('services.vatican.token');
+        $person = $this->vatican->person($personalNumber);
 
-            $queryParams = [
-                'columns' => implode(',', [
-                    AdfsColumnsEnum::PERSONAL_NUMBER->value,
-                    AdfsColumnsEnum::PERSONAL_ID->value,
-                    AdfsColumnsEnum::FIRST_NAME->value,
-                    AdfsColumnsEnum::SURNAME->value,
-                ]),
-            ];
-
-            $response = $client->post(
-                $vaticanUrl . "/api/systems/login",
-                [
-                    'verify' => false,
-                    'headers' => [
-                        'Accept' => 'application/json',
-                    ],
-                    'json' => [
-                        'token' => $vaticanToken,
-                    ]
-                ]
-            );
-            $loginToVatican = json_decode($response->getBody()->getContents(), true);
-            $vaticanAccessToken = $loginToVatican['access_token'];
-
-            $response = $client->get(
-                $vaticanUrl . "/api/users/" . rawurlencode($personalNumber),
-                [
-                    'verify' => false,
-                    'query' => $queryParams,
-                    'headers' => [
-                        'Authorization' => 'Bearer ' . $vaticanAccessToken,
-                    ],
-                ]
-            );
-
-            $userFromVatican = json_decode($response->getBody(), true);
-            if (is_array($userFromVatican) && array_is_list($userFromVatican)) {
-                $userFromVatican = $userFromVatican[0] ?? null;
-            }
-            if (empty($userFromVatican['personal_number'])) {
-                return null;
-            }
-
-            return [
-                'personal_number' => (string) $userFromVatican['personal_number'],
-                'personal_id' => $this->normalizePersonalId($userFromVatican['personal_id'] ?? null),
-                'full_name' => $this->fullName($userFromVatican['first_name'] ?? null, $userFromVatican['surname'] ?? null),
-            ];
-        } catch (ResponseException $e) {
-            if ($e->getResponse()->getStatusCode() !== 404) {
-                Log::error('Vatican lookup failed: ' . $e->getMessage());
-            }
-            return null;
-        } catch (\Exception $e) {
-            Log::error('Vatican lookup failed: ' . $e->getMessage());
-            return null;
-        }
+        return $person instanceof HttpStatusCodeEnum ? null : $person;
     }
 
-    /**
-     * The user id of every ID number given, in one query. An unknown person gets a bare row (ID number and the booking's unit), because the mobile
-     * app's people arrive only through bookings and logs. Throws on a database error so a queued job retries.
-     * @param array<string, ?int> $unitIdByPersonalId normalized ID number => unit id @return array<string, int> ID number => user id
-     */
     public function idsByPersonalId(array $unitIdByPersonalId): array
     {
         if ($unitIdByPersonalId === []) {
@@ -302,15 +279,6 @@ class UserService
         return $userIds;
     }
 
-    /** First name and surname as one name; null when Vatican gave neither. */
-    private function fullName(mixed $firstName, mixed $surname): ?string
-    {
-        $parts = array_filter([$firstName, $surname], fn ($part) => is_string($part) && trim($part) !== '');
-
-        return $parts === [] ? null : implode(' ', array_map('trim', $parts));
-    }
-
-    /** An ID number as stored: nine digits with leading zeros; null for anything else (empty, too long, not digits, all zeros). @return ?string */
     public static function normalizePersonalId(mixed $value): ?string
     {
         if (!is_int($value) && !is_string($value)) {

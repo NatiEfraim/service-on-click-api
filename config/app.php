@@ -36,7 +36,6 @@ return [
     // Requests per minute for the "api" rate limiter.
     'rate_limitation' => env('RATE_LIMITATION', 100),
 
-    // false outside production: the bucket name becomes part of the object keys.
     'prod_stage' => env('PROD_STAGE', true),
 
     // b2r files the mobile side drops in the bucket.
@@ -50,22 +49,28 @@ return [
 
     // r2b files this system writes for the mobile side.
     'export_json' => [
-        // false stops the schedule and POST /sync/run; decisions wait until it is on.
         'enabled' => filter_var(env('EXPORT_JSON_ENABLED', true), FILTER_VALIDATE_BOOL),
 
-        // Must match the prefix the mobile importer actually reads (it looks for b2r).
         'booking_status_prefix' => (string) env('EXPORT_BOOKING_STATUS_PREFIX', 'SrvOnClick_r2b_booking_status_'),
 
-        // Timezone of the day in the status file name; null = app timezone.
         'timezone' => env('EXPORT_JSON_TIMEZONE') ?: null,
 
-        // Sends configuration changes as r2b system_config files; kept while off.
+        // created_at / updated_at of the users and booking_status files: "Y-m-d H:i:s" Israel time instead of unix
+        // seconds. The r2b schema takes both since 2026-12-14; off writes the files exactly as before.
+        'date_time' => filter_var(env('EXPORT_JSON_DATE_TIME', false), FILTER_VALIDATE_BOOL),
+
         'config_channel_enabled' => filter_var(env('SYNC_CONFIG_CHANNEL_ENABLED', true), FILTER_VALIDATE_BOOL),
 
         // Failed writes retry with growing waits.
         'max_attempts' => (int) env('EXPORT_JSON_MAX_ATTEMPTS', 8),
 
         'cron' => env('EXPORT_JSON_CRON', '*/2 * * * *'),
+    ],
+
+    // filesystems.folder_name.export_report.
+    'export_report' => [
+        // (the database holds UTC).
+        'timezone' => env('EXPORT_REPORT_TIMEZONE') ?: 'Asia/Jerusalem',
     ],
 
     // Retry/timeout settings and schedule per job in app/Jobs.
@@ -82,6 +87,57 @@ return [
             'tries' => (int) env('IMPORT_APPLICATION_LOG_JSON_JOB_TRIES', 5),
             'backoff' => (int) env('IMPORT_APPLICATION_LOG_JSON_JOB_BACKOFF', 60),
             'timeout' => (int) env('IMPORT_APPLICATION_LOG_JSON_JOB_TIMEOUT', 900),
+        ],
+
+        'digital_hatch_send_users' => [
+            'cron' => env('DIGITAL_HATCH_SEND_USERS_CRON', '1-59/2 * * * *'),
+            'tries' => (int) env('DIGITAL_HATCH_SEND_USERS_JOB_TRIES', 3),
+            'backoff' => (int) env('DIGITAL_HATCH_SEND_USERS_JOB_BACKOFF', 60),
+            'timeout' => (int) env('DIGITAL_HATCH_SEND_USERS_JOB_TIMEOUT', 300),
+        ],
+
+        'digital_hatch_send_booking_status' => [
+            'cron' => env('DIGITAL_HATCH_SEND_BOOKING_STATUS_CRON', '1-59/2 * * * *'),
+            'tries' => (int) env('DIGITAL_HATCH_SEND_BOOKING_STATUS_JOB_TRIES', 3),
+            'backoff' => (int) env('DIGITAL_HATCH_SEND_BOOKING_STATUS_JOB_BACKOFF', 60),
+            'timeout' => (int) env('DIGITAL_HATCH_SEND_BOOKING_STATUS_JOB_TIMEOUT', 300),
+        ],
+
+        'digital_hatch_send_system_references' => [
+            'cron' => env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_CRON', '1-59/2 * * * *'),
+            'tries' => (int) env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_JOB_TRIES', 3),
+            'backoff' => (int) env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_JOB_BACKOFF', 60),
+            'timeout' => (int) env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_JOB_TIMEOUT', 300),
+        ],
+
+        // The organization tree (units + departments) changes rarely, so its own round is hourly, not every two minutes.
+        'digital_hatch_send_org' => [
+            'cron' => env('DIGITAL_HATCH_SEND_ORG_CRON', '5 * * * *'),
+            'tries' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_TRIES', 3),
+            'backoff' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_BACKOFF', 60),
+            'timeout' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_TIMEOUT', 300),
+        ],
+
+        'import_file' => [
+            'cron' => env('IMPORT_FILE_CRON', '4-59/5 * * * *'),
+        ],
+
+        'import_job' => [
+            'tries' => (int) env('IMPORT_JOB_TRIES', 3),
+            'backoff' => (int) env('IMPORT_JOB_BACKOFF', 60),
+            'timeout' => (int) env('IMPORT_JOB_TIMEOUT', 900),
+        ],
+
+        'digital_hatch_import_booking' => [
+            'cron' => env('DIGITAL_HATCH_IMPORT_BOOKING_CRON', '2-59/5 * * * *'),
+        ],
+
+        'digital_hatch_import_application_log' => [
+            'cron' => env('DIGITAL_HATCH_IMPORT_APPLICATION_LOG_CRON', '3-59/5 * * * *'),
+        ],
+
+        'digital_hatch_import_file' => [
+            'cron' => env('DIGITAL_HATCH_IMPORT_FILE_CRON', '4-59/5 * * * *'),
         ],
     ],
 

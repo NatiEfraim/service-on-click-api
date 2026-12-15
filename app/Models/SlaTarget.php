@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** Handling target of a booking type: hours from opening to closing. */
 class SlaTarget extends Model
 {
     /** The only stage in use. */

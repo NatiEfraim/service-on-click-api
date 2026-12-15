@@ -1,13 +1,16 @@
 <?php
 
 namespace App\Http\Resources;
+use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\FormFieldEnum;
 use App\Enums\StatusBookingEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Models\BookingValue;
+use App\Services\AttachmentService;
 use App\Services\BookingValueFormatterService;
+use App\Services\ProgressService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Carbon\Carbon;
@@ -42,7 +45,7 @@ class ShowBookingResource extends JsonResource
     {
         $cancellationData = $this->getCancellationData();
 
-        return $this->removeNullValues([
+        $data = $this->removeNullValues([
             'uuid' => $this->uuid,
             'serial_number' => $this->serial_number,
             'booking_type' => $this->getBookingTypeData(),
@@ -51,12 +54,29 @@ class ShowBookingResource extends JsonResource
             'created_at' => $this->formatDate($this->created_at),
             'updated_at' => $this->formatDate($this->updated_at),
             'booking_values' => $this->bookingValueFormatterService->format($this->resource),
+            'attachments' => app(AttachmentService::class)->describe($this->resource),
             'comments' => $this->getCommentsData(),
             'vice_approver' => $this->getViceApproverData(),
+            'handler' => $this->getHandlerData(),
+            'progress' => app(ProgressService::class)->progress($this->resource),
             'is_cancelable' => $cancellationData['is_cancelable'],
             'cancellation_advance_days' => $cancellationData['cancellation_advance_days'],
         ]);
 
+        $data['parked_status_id'] = $this->parked_status_id !== null ? (int) $this->parked_status_id : null;
+
+        return $data;
+    }
+
+    private function getHandlerData(): ?array
+    {
+        if (!app(Workflow::class)->hasRoute((int) $this->booking_type_id)) {
+            return null;
+        }
+
+        $handler = $this->resource->relationLoaded('handler') ? $this->resource->handler : $this->resource->handler()->first();
+
+        return $handler === null ? null : ['full_name' => $handler->full_name];
     }
 
     private function removeNullValues(array $data): array
@@ -138,9 +158,12 @@ class ShowBookingResource extends JsonResource
             ->all() ?? [];
     }
     
-    /** Whether the booking can still be cancelled (as UpdateBookingRequest checks), plus cancellation_advance_days. */
     private function getCancellationData(): array
     {
+        if (app(Workflow::class)->hasRoute((int) $this->booking_type_id)) {
+            return ['is_cancelable' => false, 'cancellation_advance_days' => null];
+        }
+
         $cancelableStatusIds = [
             StatusBookingEnum::RECEIVED->value,
             StatusBookingEnum::PROCESSING->value,

@@ -6,17 +6,8 @@ use App\Models\ApplicationLog;
 use App\Models\Booking;
 use Illuminate\Support\Collection;
 
-/**
- * How long bookings stayed in each status, from the application log. Bookings saved before the log carried statuses only know their
- * current status since status_changed_at, so every booking ends in an open interval of its current status.
- */
 class StatusTimelineService
 {
-    /**
-     * @param Collection<int, Booking> $bookings
-     * @param ?int $leftSince only intervals still open at this unix time or ended after it; null keeps all
-     * @return array<int, array{booking_id: int, booking_type_id: int, status_id: int, entered_at: int, left_at: ?int, created_at: int, handler: ?string}>
-     */
     public function intervals(Collection $bookings, ?int $leftSince = null): array
     {
         if ($bookings->isEmpty()) {
@@ -25,7 +16,6 @@ class StatusTimelineService
 
         $intervals = [];
 
-        // Logs are read a few thousand bookings at a time: a statement cannot hold an unlimited id list,
         // and the logs of finished bookings need not stay in memory.
         foreach ($bookings->chunk(2000) as $chunk) {
             $logs = ApplicationLog::query()
@@ -39,7 +29,6 @@ class StatusTimelineService
                 ->groupBy('booking_id');
 
             foreach ($chunk as $booking) {
-                // [status id, entered at (unix), name of whoever put the booking into the status]
                 $entries = $logs->get($booking->id, collect())
                     ->map(fn (ApplicationLog $log): array => [(int) $log->status_id, $log->created_at->getTimestamp(), $log->user?->full_name])
                     ->values()
@@ -66,7 +55,6 @@ class StatusTimelineService
                         'entered_at' => $enteredAt,
                         'left_at' => $leftAt,
                         'created_at' => $openedAt,
-                        // Whoever moved the booking on: the person behind the next entry.
                         'handler' => $next[2] ?? null,
                     ];
                 }

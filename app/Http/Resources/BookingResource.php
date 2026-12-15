@@ -2,9 +2,10 @@
 
 namespace App\Http\Resources;
 
+use App\Domain\Workflow\Workflow;
 use App\Enums\FieldTypeEnum;
 use App\Enums\StatusBookingEnum;
-
+use App\Models\Status;
 use App\Services\BookingValueFormatterService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -66,7 +67,6 @@ class BookingResource extends JsonResource
         ];
     }
 
-    /** The status_id values the auth user can move this booking to now. */
     private function getNextStatuses(): array
     {
         $user = Auth::user();
@@ -77,14 +77,32 @@ class BookingResource extends JsonResource
 
         $bookingTypeId = (int) $this->booking_type_id;
 
-        $roleFlags = StatusBookingEnum::resolveRoleFlags(
-            permissionNames: $user->getAllPermissions()->pluck('name'),
-            bookingTypeId: $bookingTypeId,
+        if (StatusBookingEnum::tryFrom((int) $this->status_id) === null) {
+            return [];
+        }
+
+        $actions = app(Workflow::class)->availableActions(
+            $this->resource->positionStatus(),
+            $user->workflowPermissionNamesFor($this->resource),
+            $bookingTypeId,
+            $this->resource->holdStatus(),
         );
 
-        return StatusBookingEnum::tryFrom((int) $this->status_id)
-            ?->getNextStatuses($roleFlags, $bookingTypeId)
-            ?? [];
+        if ($actions === []) {
+            return [];
+        }
+
+        $records = Status::query()
+            ->whereIn('id', array_map(fn (array $action): int => $action['status']->value, $actions))
+            ->get(['id', 'name', 'display_name'])
+            ->keyBy('id');
+
+        return array_map(fn (array $action): array => [
+            'id' => $action['status']->value,
+            'name' => $records->get($action['status']->value)?->name,
+            'display_name' => $records->get($action['status']->value)?->display_name,
+            'label' => $action['label'],
+        ], $actions);
     }
 
     private function formatDate(mixed $date): ?string

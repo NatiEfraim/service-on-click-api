@@ -30,6 +30,14 @@ class FormFieldResource extends JsonResource
             'is_input' => (bool) $this->is_input,
             'field_display_name' => $this->field_display_name,
             'payload_section_id' => $this->payload_section_id,
+            'section' => $this->resource->sectionEnum()->value,
+            'col_span' => (int) ($this->col_span ?? 1),
+            'lookup_source' => $this->lookup_source,
+            'autofill_key' => $this->autofill_key,
+            'hint' => $this->hint,
+            'help_url' => $this->help_url,
+            'autofill_locked' => (bool) ($this->autofill_locked ?? true),
+            'depends_on' => $this->depends_on,
             'field_sub_display_name' => $this->retrieveFormFieldSubDisplayName(),
             'field_type' => $this->retrieveFieldTypeObject(),
             'field_restrictions' => $this->retrieveFieldRestrictionsByFormField($this->resource),
@@ -60,6 +68,14 @@ class FormFieldResource extends JsonResource
                     'is_required' => (bool) $childFormField->is_required,
                     'is_input' => (bool) $childFormField->is_input,
                     'payload_section_id' => (int) $childFormField->payload_section_id,
+                    'section' => $childFormField->sectionEnum()->value,
+                    'col_span' => (int) ($childFormField->col_span ?? 1),
+                    'lookup_source' => $childFormField->lookup_source,
+                    'autofill_key' => $childFormField->autofill_key,
+                    'hint' => $childFormField->hint,
+                    'help_url' => $childFormField->help_url,
+                    'autofill_locked' => (bool) ($childFormField->autofill_locked ?? true),
+                    'depends_on' => $childFormField->depends_on,
                     'field_display_name' => $childFormField->field_display_name,
                     'field_sub_display_name' => $this->retrieveFormFieldSubDisplayName($childFormField),
                     'field_type' => [
@@ -78,7 +94,6 @@ class FormFieldResource extends JsonResource
 
 
 
-    /** Field type name, with special handling for workspace time fields. */
     private function retrieveFieldTypeObject(): ?array
     {
 
@@ -152,7 +167,6 @@ class FormFieldResource extends JsonResource
 
 
 
-    /** Public for reuse, e.g. by BookingValueFormatterService; needs systemReferences loaded. @return ?array */
     public function resolveFieldRestrictions(): ?array
     {
         return $this->retrieveFieldRestrictionsByFormField($this->resource);

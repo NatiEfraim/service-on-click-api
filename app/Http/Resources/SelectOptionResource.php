@@ -18,6 +18,7 @@ class SelectOptionResource extends JsonResource
         $optionData = [
             'option_id' => $option->id,
             'option_name' => $option->name,
+            'code' => $option->code,
             'field_type' => $option->fieldType?->name,
             'has_category' => (bool) $option->has_category,
         ];

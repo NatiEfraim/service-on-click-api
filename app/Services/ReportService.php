@@ -10,10 +10,6 @@ use App\Models\Department;
 use App\Models\Unit;
 use App\Support\AccessScope;
 
-/**
- * The report generator (super admin, admin): returns flat rows with the value of every column the user picked,
- * for the preview and the Excel / PDF files.
- */
 class ReportService
 {
     public const MAX_ROWS = 5000;
@@ -22,12 +18,6 @@ class ReportService
     {
     }
 
-    /**
-     * Filters (all optional): serial, types, groups, statuses, units, departments (comma-separated ids; groups are group_booking_types ids),
-     * requester (name), personal_id, opened_from / opened_to / updated_from / updated_to (Y-m-d), stage, overdue (yes | no), min_age_days.
-     * @param array<string, mixed> $filters
-     * @return array{rows: array<int, array<string, mixed>>, total: int, truncated: bool}
-     */
     public function rows(AccessScope $scope, array $filters): array
     {
         if (!$scope->can('reports.view')) {
@@ -89,7 +79,6 @@ class ReportService
             }
         }
 
-        // Stage, target and age filters also run in the database, so only the rows shown are read.
         if (!empty($filters['stage'])) {
             $this->bookings->limitToStage($query, $scope->workflow(), BookingStageEnum::tryFrom((string) $filters['stage']));
         }
@@ -112,10 +101,10 @@ class ReportService
             $departmentId = $booking->user?->department_id;
 
             return [
+                'uuid' => $row['uuid'],
                 'serial_number' => $row['serial_number'],
                 'booking_type_id' => $row['booking_type_id'],
                 'booking_type_label' => $row['booking_type_label'],
-                'group_id' => $group?->id,
                 'group_label' => $group?->display_name ?? $type?->display_name ?? '',
                 'status_id' => $row['status_id'],
                 'status_label' => $row['status_label'],
@@ -136,6 +125,6 @@ class ReportService
             ];
         });
 
-        return ['rows' => $rows->values()->all(), 'total' => $total, 'truncated' => $total > self::MAX_ROWS];
+        return ['rows' => $rows->values()->all(), 'total' => $total];
     }
 }

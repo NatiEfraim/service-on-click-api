@@ -15,10 +15,6 @@ use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/**
- * The screen for traffic with the mobile app: files sent back, decisions waiting to be sent and sync conflicts, plus settling a conflict and "send now".
- * Sending itself is BookingStatusExportService's.
- */
 class SyncService
 {
     public function __construct(
@@ -27,7 +23,6 @@ class SyncService
     ) {
     }
 
-    /** @return array<string, mixed> health, files, conflicts, pending_decisions, can_operate */
     public function overview(AccessScope $scope): array
     {
         $this->need($scope, 'sync.view');
@@ -37,14 +32,14 @@ class SyncService
 
         return [
             'health' => $this->health(),
-            // Without the payload: it can be large and the screen shows a file's content only when opened.
             'files' => SyncFile::query()->orderByDesc('id')->limit(150)
-                ->get(['id', 'kind', 'file_name', 'state', 'attempts', 'record_count', 'last_error', 'next_attempt_at', 'completed_at', 'created_at'])
+                ->get(['id', 'kind', 'file_name', 'state', 'attempts', 'record_count', 'last_error', 'completed_at', 'created_at'])
                 ->map(fn (SyncFile $file): array => $this->fileRow($file))->all(),
-            'conflicts' => SyncConflict::query()->with('booking:id,serial_number,booking_type_id')->orderByDesc('id')->limit(50)->get()
+            'conflicts' => SyncConflict::query()->with('booking:id,uuid,serial_number,booking_type_id')->orderByDesc('id')->limit(50)->get()
                 ->map(fn (SyncConflict $conflict): array => [
                     'id' => $conflict->id,
                     'booking_serial' => $conflict->booking?->serial_number,
+                    'booking_uuid' => $conflict->booking?->uuid,
                     'booking_type_label' => $conflict->booking ? ($bookingTypes[$conflict->booking->booking_type_id] ?? null) : null,
                     'internal_status_id' => $conflict->internal_status_id,
                     'internal_label' => $labels[$conflict->internal_status_id] ?? null,
@@ -53,13 +48,13 @@ class SyncService
                     'state' => $conflict->state,
                     'resolution' => $conflict->resolution,
                     'detected_at' => $conflict->created_at?->toIso8601String(),
-                    'resolved_at' => $conflict->resolved_at?->toIso8601String(),
                 ])->all(),
             'pending_decisions' => Booking::query()
                 ->where('status_source', 'internal')->where('is_status_exported', false)->whereNotNull('serial_number')
-                ->orderBy('status_changed_at')->limit(200)->get(['id', 'serial_number', 'status_id', 'status_changed_at', 'updated_at'])
+                ->orderBy('status_changed_at')->limit(200)->get(['id', 'uuid', 'serial_number', 'status_id', 'status_changed_at', 'updated_at'])
                 ->map(fn (Booking $booking): array => [
                     'booking_serial' => $booking->serial_number,
+                    'booking_uuid' => $booking->uuid,
                     'status_id' => (int) $booking->status_id,
                     'status_label' => $labels[$booking->status_id] ?? null,
                     'decided_at' => $booking->statusSince()->toIso8601String(),
@@ -68,7 +63,6 @@ class SyncService
         ];
     }
 
-    /** One file and what it carries (the first 500 rows). @return array{file: array<string, mixed>, records: array<int, mixed>} */
     public function file(AccessScope $scope, int $fileId): array
     {
         $this->need($scope, 'sync.view');
@@ -79,7 +73,6 @@ class SyncService
         return ['file' => $this->fileRow($file), 'records' => array_slice($payload['bookings'] ?? $payload['changes'] ?? [], 0, 500)];
     }
 
-    /** Sends what is waiting now instead of at the next round. @return array<string, mixed> */
     public function run(AccessScope $scope): array
     {
         $this->need($scope, 'sync.operate');
@@ -87,11 +80,6 @@ class SyncService
         return $this->export->run();
     }
 
-    /**
-     * Settles a conflict: keep the mobile app's status (accept_external) or ours (keep_internal); the reason goes to the audit log.
-     * @return array{resolved: bool, status_id: int}
-     * @throws DomainError 422 when the reason is missing or the requester's cancellation would be revived
-     */
     public function resolveConflict(AccessScope $scope, int $conflictId, string $resolution, string $reason): array
     {
         $this->need($scope, 'sync.operate');
@@ -122,6 +110,7 @@ class SyncService
 
                 $booking->forceFill([
                     'status_id' => $external->value,
+                    'parked_status_id' => $booking->parkedStatusFor($external),
                     'ext_status_id' => $external->value,
                     'status_source' => 'external',
                     'status_changed_at' => now(),
@@ -132,7 +121,6 @@ class SyncService
 
                 $this->log($booking, $external, $scope, 'system', $correlationId);
 
-                // The incoming status may free a barber slot, as a decision made here would.
                 if ($external->freesBarberSlot()) {
                     BarberBooking::query()->where('booking_id', $booking->id)->update(['is_deleted' => true]);
                 }
@@ -145,7 +133,6 @@ class SyncService
                     'status_source' => 'internal',
                     'status_changed_at' => now(),
                     'version' => (int) $booking->version + 1,
-                    // The decision is sent again, now that a person stands behind it.
                     'is_status_exported' => false,
                 ])->save();
 
@@ -183,16 +170,12 @@ class SyncService
             'export_enabled' => (bool) config('app.export_json.enabled', true),
             'last_sent_at' => SyncFile::query()->where('state', SyncFile::STATE_SENT)->max('completed_at'),
             'pending_decisions' => Booking::query()->where('status_source', 'internal')->where('is_status_exported', false)->count(),
-            'queued_value_files' => SyncFile::query()->where('kind', SyncFile::KIND_BOOKING_VALUES)->where('state', SyncFile::STATE_QUEUED)->count(),
-            'config_channel_enabled' => (bool) config('app.export_json.config_channel_enabled', true),
-            'queued_config_files' => SyncFile::query()->where('kind', SyncFile::KIND_SYSTEM_CONFIG)->whereIn('state', [SyncFile::STATE_QUEUED, SyncFile::STATE_AWAITING_SUPPORT])->count(),
             'blocked_files' => SyncFile::query()->where('state', SyncFile::STATE_BLOCKED)->count(),
             'failed_files' => SyncFile::query()->where('state', SyncFile::STATE_FAILED)->count(),
             'open_conflicts' => SyncConflict::query()->where('state', SyncConflict::STATE_OPEN)->count(),
         ];
     }
 
-    /** A file as the screen shows it - without the payload. @return array<string, mixed> */
     private function fileRow(SyncFile $file): array
     {
         return [
@@ -203,7 +186,6 @@ class SyncService
             'attempts' => $file->attempts,
             'record_count' => $file->record_count,
             'last_error' => $file->last_error,
-            'next_attempt_at' => $file->next_attempt_at?->toIso8601String(),
             'completed_at' => $file->completed_at?->toIso8601String(),
             'created_at' => $file->created_at?->toIso8601String(),
         ];
