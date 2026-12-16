@@ -15,6 +15,9 @@ use Mockery\MockInterface;
  */
 class ExportUsersJsonBucketTest extends HatchTestCase
 {
+    /** booking_type_roles of a person with no role left on the app's booking types: USER on 9999, "no booking type". */
+    private const NO_ROLES_LEFT = [['role_id' => 5, 'booking_type_ids' => [9999]]];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -65,6 +68,12 @@ class ExportUsersJsonBucketTest extends HatchTestCase
     private function bucketPeople(): array
     {
         return array_column($this->bucketRows(), 'personal_id');
+    }
+
+    /** @return array<string, mixed> the person's row in the day's users file */
+    private function bucketRow(string $personalId): array
+    {
+        return collect($this->bucketRows())->firstWhere('personal_id', $personalId);
     }
 
     public function test_with_the_hatch_off_the_waiting_people_go_in_the_bucket_file_and_are_marked(): void
@@ -161,6 +170,151 @@ class ExportUsersJsonBucketTest extends HatchTestCase
 
         $viceApprover = collect($this->bucketRows())->firstWhere('personal_id', '123456789');
         $this->assertSame([3, 4], array_column($viceApprover['booking_type_roles'], 'role_id'));
+    }
+
+    /** The app rebuilds a person from their row alone, so the row is always the whole list, however small the change. */
+    public function test_every_role_change_sends_the_whole_list_again(): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+
+        $this->grantApprover(self::NO_ROLE, [
+            ['booking_type_id' => 2, 'is_approver' => true, 'is_vice_approver' => false, 'is_user' => true],
+            ['booking_type_id' => 3, 'is_approver' => true, 'is_vice_approver' => false, 'is_user' => true],
+        ]);
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame([
+            ['role_id' => 3, 'booking_type_ids' => [2, 3]],
+            ['role_id' => 5, 'booking_type_ids' => [2, 3]],
+        ], $this->bucketRow('323456789')['booking_type_roles']);
+
+        $this->grantApprover(self::NO_ROLE, [
+            ['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => true, 'is_user' => true],
+            ['booking_type_id' => 2, 'is_approver' => false, 'is_vice_approver' => true, 'is_user' => true],
+            ['booking_type_id' => 3, 'is_approver' => false, 'is_vice_approver' => true, 'is_user' => true],
+        ]);
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame([
+            ['role_id' => 4, 'booking_type_ids' => [1, 2, 3]],
+            ['role_id' => 5, 'booking_type_ids' => [1, 2, 3]],
+        ], $this->bucketRow('323456789')['booking_type_roles']);
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 2, 'is_approver' => false, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame([
+            ['role_id' => 4, 'booking_type_ids' => [1, 3]],
+            ['role_id' => 5, 'booking_type_ids' => [1, 2, 3]],
+        ], $this->bucketRow('323456789')['booking_type_roles']);
+    }
+
+    /** The website saves one person in two requests; here the export reads them in between, all within one second. */
+    public function test_a_second_save_in_the_same_second_still_goes_out(): void
+    {
+        $this->hatchOff();
+        $this->freezeSecond();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 2, 'is_approver' => true, 'is_vice_approver' => false]]);
+
+        $waiting = [];
+        app(UsersExportService::class)->run($waiting);
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 3, 'is_approver' => true, 'is_vice_approver' => false]]);
+        User::markRolesExported($waiting);
+
+        $this->assertFalse($this->sent(self::NO_ROLE), 'the second save is not in that file');
+
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame([['role_id' => 3, 'booking_type_ids' => [2, 3]]], $this->bucketRow('323456789')['booking_type_roles']);
+        $this->assertTrue($this->sent(self::NO_ROLE));
+    }
+
+    /** A save loads a person who is still waiting, and the export marks them as sent before the save is done. */
+    public function test_a_save_that_is_running_while_the_export_marks_still_goes_out(): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 2, 'is_approver' => true, 'is_vice_approver' => false]]);
+
+        $waiting = [];
+        app(UsersExportService::class)->run($waiting);
+
+        $loaded = User::where('personal_number', self::NO_ROLE)->firstOrFail();
+        User::markRolesExported($waiting);
+        $this->assertTrue($this->sent(self::NO_ROLE));
+
+        $loaded->givePermissionTo('approver_3');
+        $loaded->markRolesChanged();
+
+        $this->assertFalse($this->sent(self::NO_ROLE), 'what this save gave is in no file yet');
+
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame([['role_id' => 3, 'booking_type_ids' => [2, 3]]], $this->bucketRow('323456789')['booking_type_roles']);
+    }
+
+    public function test_a_person_who_loses_every_role_goes_out_as_user_on_no_booking_type(): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertNotContains('323456789', $this->bucketPeople(), 'nothing to give and never in the app: no row');
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => true, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+        $before = $this->bucketRow('323456789');
+        $this->assertSame([['role_id' => 3, 'booking_type_ids' => [1]]], $before['booking_type_roles']);
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => false]]);
+        $this->assertSame(1, app(UsersExportService::class)->exportToBucket()['marked']);
+        $after = $this->bucketRow('323456789');
+
+        // Only the value says it: the keys, their order and the rest of the row are those of any other person.
+        $this->assertSame(self::NO_ROLES_LEFT, $after['booking_type_roles']);
+        $this->assertSame(array_keys($before), array_keys($after));
+        $this->assertSame(
+            array_diff_key($before, ['booking_type_roles' => 1, 'updated_at' => 1]),
+            array_diff_key($after, ['booking_type_roles' => 1, 'updated_at' => 1])
+        );
+
+        $this->assertSame('nothing_waiting', app(UsersExportService::class)->exportToBucket()['built']['reason'], 'sent once, like everybody');
+    }
+
+    public function test_a_person_without_roles_is_still_known_to_the_app_and_goes_out_on_the_next_change(): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => true, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+
+        User::where('personal_number', self::NO_ROLE)->firstOrFail()->update(['phone' => '0509999999']);
+        app(UsersExportService::class)->exportToBucket();
+
+        $this->assertSame('0509999999', $this->bucketRow('323456789')['phone']);
+        $this->assertSame(self::NO_ROLES_LEFT, $this->bucketRow('323456789')['booking_type_roles']);
+
+        // A role given later stands alone, with no "no booking type" beside it.
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 2, 'is_approver' => true, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+
+        $this->assertSame([['role_id' => 3, 'booking_type_ids' => [2]]], $this->bucketRow('323456789')['booking_type_roles']);
+    }
+
+    public function test_a_person_left_with_web_only_roles_goes_out_as_one_without_roles(): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+        User::where('personal_number', self::NO_ROLE)->firstOrFail()->givePermissionTo('admin_ict_20');
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => true, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+
+        $this->grantApprover(self::NO_ROLE, [['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => false]]);
+        app(UsersExportService::class)->exportToBucket();
+
+        $this->assertTrue(User::where('personal_number', self::NO_ROLE)->firstOrFail()->hasPermissionTo('admin_ict_20'), 'they keep it here');
+        $this->assertSame(self::NO_ROLES_LEFT, $this->bucketRow('323456789')['booking_type_roles'], 'the app has no תקשוב types');
     }
 
     public function test_switching_the_hatch_in_the_middle_of_the_day_loses_nobody(): void

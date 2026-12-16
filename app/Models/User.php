@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -150,9 +151,20 @@ class User extends Authenticatable
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
+    /**
+     * The person goes out in the next users file, with everything they hold by then. Written straight to the row: an export
+     * may have marked them as sent after this model was loaded, and save() would skip a flag the model still has at 0.
+     * updated_at is the version markRolesExported() compares, so it moves on with every change - by one second when the
+     * last change fell in this same second - and a run that read the person before this change leaves them waiting.
+     */
     public function markRolesChanged(): void
     {
-        $this->forceFill(['is_exported_role' => false])->touch();
+        $row = static::query()->whereKey($this->getKey())->toBase();
+        $last = $row->clone()->lockForUpdate()->value('updated_at');
+        $version = $last === null ? now() : now()->max(Carbon::parse($last)->addSecond());
+
+        $row->update(['is_exported_role' => false, 'updated_at' => $version]);
+        $this->forceFill(['is_exported_role' => false, 'updated_at' => $version])->syncOriginalAttributes(['is_exported_role', 'updated_at']);
     }
 
     /**
