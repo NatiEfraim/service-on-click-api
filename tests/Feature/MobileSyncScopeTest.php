@@ -276,6 +276,19 @@ class MobileSyncScopeTest extends HatchTestCase
         $this->assertSame('0509999999', collect($this->bucketRows())->firstWhere('personal_id', '223456789')['phone']);
     }
 
+    /** The imports make people of an ID number alone, and in_app may be on them: one line for all of them, not one each on every run. */
+    public function test_people_with_neither_a_role_nor_a_phone_are_counted_in_one_log_line(): void
+    {
+        User::factory()->count(3)->bookingOwner()->create(['phone' => null, 'unit_id' => UnitEnum::H->value, 'in_app' => true]);
+
+        Log::spy();
+
+        $this->assertSame(['000000001', '123456789', '223456789'], array_column(app(UsersExportService::class)->payload(), 'personal_id'));
+
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message): bool => str_contains($message, '3 people without a role'))->once();
+        Log::shouldNotHaveReceived('warning', fn (string $message): bool => str_contains($message, 'personalNumber  has not been exported'));
+    }
+
     public function test_a_phone_written_with_a_hyphen_goes_out_as_digits(): void
     {
         User::where('personal_number', self::PLAIN_USER)->update(['phone' => '053-1234567']);

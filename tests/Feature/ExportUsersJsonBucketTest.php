@@ -2,11 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Enums\DepartmentEnum;
+use App\Enums\UnitEnum;
 use App\Models\User;
 use App\Services\StorageService;
 use App\Services\UsersExportService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * The second way out of the users file: exportUsersJson:bucket writes the day's file to the bucket alone, for when the digital hatch is off.
@@ -250,6 +255,112 @@ class ExportUsersJsonBucketTest extends HatchTestCase
 
         app(UsersExportService::class)->exportToBucket();
         $this->assertSame([['role_id' => 3, 'booking_type_ids' => [2, 3]]], $this->bucketRow('323456789')['booking_type_roles']);
+    }
+
+    /** The same for the person's own fields: an edit loads them while they wait, and is saved after the export marked them as sent. */
+    public function test_an_edit_that_is_running_while_the_export_marks_still_goes_out(): void
+    {
+        $this->hatchOff();
+        $changes = ['phone' => '0509999999', 'department_id' => DepartmentEnum::cases()[0]->value, 'unit_id' => UnitEnum::M->value, 'personal_id' => '423456789'];
+
+        foreach ($changes as $field => $value) {
+            $waiting = [];
+            app(UsersExportService::class)->run($waiting);
+
+            $loaded = User::where('personal_number', self::PLAIN_USER)->firstOrFail();
+            User::markRolesExported($waiting);
+            $this->assertTrue($this->sent(self::PLAIN_USER));
+
+            $loaded->update([$field => $value]);
+
+            $this->assertFalse($this->sent(self::PLAIN_USER), "the new {$field} is in no file yet");
+        }
+
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertSame('0509999999', $this->bucketRow('423456789')['phone']);
+        $this->assertTrue($this->sent(self::PLAIN_USER));
+    }
+
+    /** updated_at tells the versions of a person apart: here for the export, in the app for two files that wait together. */
+    public function test_two_edits_in_the_same_second_go_out_as_two_versions(): void
+    {
+        $this->hatchOff();
+        $this->freezeSecond();
+        User::where('personal_number', self::PLAIN_USER)->firstOrFail()->update(['phone' => '0508888888']);
+
+        $waiting = [];
+        app(UsersExportService::class)->run($waiting);
+        $first = $this->bucketRow('223456789');
+
+        User::where('personal_number', self::PLAIN_USER)->firstOrFail()->update(['phone' => '0509999999']);
+        User::markRolesExported($waiting);
+
+        $this->assertFalse($this->sent(self::PLAIN_USER), 'the second phone is not in that file');
+
+        app(UsersExportService::class)->exportToBucket();
+        $second = $this->bucketRow('223456789');
+
+        $this->assertSame(['0508888888', '0509999999'], [$first['phone'], $second['phone']]);
+        $this->assertGreaterThan((int) $first['updated_at'], (int) $second['updated_at']);
+    }
+
+    /** A save the file does not care about (a name, a rank) may not take the person back to a version an export has already read. */
+    public function test_a_save_of_another_field_in_the_same_second_hides_no_change(): void
+    {
+        $this->hatchOff();
+        $this->travelTo(now()->addMinute()->startOfSecond());
+        $person = fn (): User => User::where('personal_number', self::PLAIN_USER)->firstOrFail();
+        $person()->markRolesChanged();
+
+        $waiting = [];
+        app(UsersExportService::class)->run($waiting);
+
+        $this->grantApprover(self::PLAIN_USER, [['booking_type_id' => 3, 'is_approver' => true, 'is_vice_approver' => false]]);
+        $person()->update(['full_name' => 'שם אחר']);
+        User::markRolesExported($waiting);
+
+        $this->assertFalse($this->sent(self::PLAIN_USER), 'the role given meanwhile is in no file yet');
+
+        app(UsersExportService::class)->exportToBucket();
+        $this->assertContains(['role_id' => 3, 'booking_type_ids' => [3]], $this->bucketRow('223456789')['booking_type_roles']);
+    }
+
+    /** @return array<string, array{0: string, 1: bool}> the migration, and whether the column is there before it */
+    public static function migrationsThatMarkEverybody(): array
+    {
+        return [
+            'a database without in_app' => ['2026_12_16_090000_add_in_app_to_users.php', false],
+            'one where it was added for some of the people' => ['2026_12_16_120000_mark_everybody_in_app.php', true],
+        ];
+    }
+
+    /** The app holds a super admin (a role, no permission) and whoever lost their last role before in_app was there. */
+    #[DataProvider('migrationsThatMarkEverybody')]
+    public function test_whoever_was_here_before_in_app_is_cleared_in_the_app_too(string $migration, bool $columnIsThere): void
+    {
+        $this->hatchOff();
+        User::where('personal_number', self::NO_ROLE)->update(['personal_id' => '323456789']);
+        app(UsersExportService::class)->exportToBucket();
+
+        if ($columnIsThere) {
+            User::query()->toBase()->update(['in_app' => false]);
+        } else {
+            Schema::table('users', fn (Blueprint $table) => $table->dropColumn('in_app'));
+        }
+
+        $versions = User::orderBy('id')->toBase()->pluck('updated_at', 'id');
+        (require database_path('migrations/' . $migration))->up();
+
+        $this->assertSame(0, User::where('in_app', false)->count(), 'everybody');
+        $this->assertEquals($versions, User::orderBy('id')->toBase()->pluck('updated_at', 'id'), 'nobody is sent again because of it');
+
+        $superAdmin = User::where('personal_number', self::SUPER_ADMIN)->firstOrFail();
+        $superAdmin->syncRoles([]);
+        $superAdmin->markRolesChanged();
+        app(UsersExportService::class)->exportToBucket();
+
+        $this->assertSame(self::NO_ROLES_LEFT, $this->bucketRow('000000001')['booking_type_roles'], 'no longer a super admin there either');
+        $this->assertSame(self::NO_ROLES_LEFT, $this->bucketRow('323456789')['booking_type_roles'], 'nor somebody who lost everything earlier');
     }
 
     public function test_a_person_who_loses_every_role_goes_out_as_user_on_no_booking_type(): void
