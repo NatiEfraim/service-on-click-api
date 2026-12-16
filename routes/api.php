@@ -16,6 +16,7 @@ use App\Http\Controllers\ManagementSettingsController;
 use App\Http\Controllers\ManagementSyncController;
 use App\Http\Controllers\RequesterController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VaticanSyncController;
 use Illuminate\Support\Facades\Route;
 
 Route::controller(AuthController::class)->group(function () {
@@ -190,6 +191,13 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::put('/update-statement/{unitId}/{bookingTypeId}', 'updateStatement');
             Route::delete('/remove-options/{formFieldId}', 'removeSelectOptions');
             Route::delete('/remove-option/{formFieldId}', 'removeOption');
+        });
+
+        // Super admin: run a nightly Vatican sync now (one at a time per kind).
+        Route::controller(VaticanSyncController::class)->group(function () {
+            Route::post('/vatican/sync-units', 'syncUnits');
+            Route::post('/vatican/sync-ranks', 'syncRanks');
+            Route::post('/vatican/sync-users', 'syncUsers');
         });
 
         Route::controller(ManagementOrgController::class)->group(function () {
