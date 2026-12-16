@@ -12,6 +12,14 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * The system references file (r2b): the settings whose system_references.is_exported is false, each with its whole value.
+ *
+ *   export()          to the FTP (exportSysRefJson:ftp), and then their flag turns true
+ *   exportToBucket()  to the bucket (exportSysRefJson:bucket); the flag stays false, so the FTP export still finds them
+ *
+ * A change to a field of the file turns the flag back to false (MarksExportedRows).
+ */
 class SystemReferencesExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -27,7 +35,7 @@ class SystemReferencesExportService
             $errors = [];
 
             try {
-                $built = $this->run($waiting);
+                $built = $this->run($waiting, forFtp: true);
             } catch (\Throwable $e) {
                 Log::error('SystemReferencesExportService: could not build system references file: ' . $e->getMessage());
 
@@ -67,25 +75,18 @@ class SystemReferencesExportService
         }
 
         try {
-            $waiting = [];
+            return ['built' => $this->run(), 'errors' => []];
+        } catch (\Throwable $e) {
+            Log::error('SystemReferencesExportService: could not build system references file for bucket: ' . $e->getMessage());
 
-            try {
-                $built = $this->run($waiting);
-            } catch (\Throwable $e) {
-                Log::error('SystemReferencesExportService: could not build system references file for bucket: ' . $e->getMessage());
-
-                return ['built' => ['written' => false, 'reason' => 'error'], 'marked' => 0, 'errors' => [$e->getMessage()]];
-            }
-
-            $marked = SystemReference::markExported($waiting);
-
-            return ['built' => $built, 'marked' => $marked, 'errors' => []];
+            return ['built' => ['written' => false, 'reason' => 'error'], 'errors' => [$e->getMessage()]];
         } finally {
             $lock->release();
         }
     }
 
-    public function run(array &$waiting = [], ?string $directory = null): array
+    /** Writes the day's file: for the bucket the settings waiting now, for the FTP those beside the ones it already sent today. */
+    public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
 
@@ -94,8 +95,8 @@ class SystemReferencesExportService
         }
 
         $fileName = ExportFileNames::systemReferencesFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::SYSTEM_REFERENCES->fileNamePrefix());
-        $directory ??= DigitalHatchFileEnum::SYSTEM_REFERENCES->bucketDirectory();
-        $existing = $this->storageService->bucketFileContents($fileName, $directory);
+        $directory = $forFtp ? DigitalHatchFileEnum::SYSTEM_REFERENCES->ftpBucketDirectory() : DigitalHatchFileEnum::SYSTEM_REFERENCES->bucketDirectory();
+        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['system_references'] ?? []) as $row) {

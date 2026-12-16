@@ -41,11 +41,6 @@ class MobileSyncScopeTest extends HatchTestCase
         config(['app.export_json.enabled' => true]);
     }
 
-    private function hatchOff(): void
-    {
-        config(['services.digital-hatch.enabled' => false]);
-    }
-
     /** A booking made and decided here, as changeStatus leaves one: status_source internal, waiting to be sent. */
     private function decidedHere(int $serial, int $bookingTypeId, int $statusId = 5): Booking
     {
@@ -91,10 +86,10 @@ class MobileSyncScopeTest extends HatchTestCase
         return json_decode((string) $payload, true)['bookings'] ?? [];
     }
 
-    /** @return array<int, array<string, mixed>> the people in the day's users file in the bucket */
-    private function bucketRows(): array
+    /** @return array<int, array<string, mixed>> the people in the day's users file on the FTP */
+    private function sentRows(): array
     {
-        return json_decode($this->bucket()->get('export-json/users/' . $this->usersFileName()), true)['users'];
+        return json_decode($this->ftp()->get(self::RED_TO_BLACK . $this->usersFileName()), true)['users'];
     }
 
     //----------------------------- The list itself ------------------------------------//
@@ -121,7 +116,8 @@ class MobileSyncScopeTest extends HatchTestCase
 
         $this->assertSame([self::MOBILE_SERIAL], array_column($this->queuedStatusRows(), 'serial_number'), 'only the transportation booking');
 
-        // The ICT booking was never in a file, so it is not marked as sent: it simply has nowhere to go.
+        // The FTP export marks the one it sends. The ICT booking is never in a file, so it is not marked: it simply has nowhere to go.
+        $this->assertSame(1, app(BookingStatusSnapshotService::class)->export()['marked']);
         $this->assertTrue((bool) Booking::where('serial_number', self::MOBILE_SERIAL)->value('is_status_exported'));
         $this->assertFalse((bool) Booking::where('serial_number', self::ICT_SERIAL)->value('is_status_exported'));
     }
@@ -148,7 +144,7 @@ class MobileSyncScopeTest extends HatchTestCase
         $this->assertTrue($result['written']);
         $this->assertSame(1, $result['bookings']);
 
-        $rows = json_decode($this->bucket()->get('export-json/booking-status/' . $this->statusFileName()), true)['bookings'];
+        $rows = json_decode($this->bucket()->get('export-json/ftp/booking-status/' . $this->statusFileName()), true)['bookings'];
         $this->assertSame([self::MOBILE_SERIAL], array_column($rows, 'serial_number'));
 
         // Only the transportation booking is waiting to be sent; the two web-only ones are never picked up, so they
@@ -164,7 +160,7 @@ class MobileSyncScopeTest extends HatchTestCase
         $this->decidedHere(8100004, 16);
 
         $this->assertSame(['written' => false, 'reason' => 'nothing_waiting'], app(BookingStatusSnapshotService::class)->run());
-        $this->assertSame([], $this->bucket()->files('export-json/booking-status'));
+        $this->assertSame([], $this->bucket()->allFiles('export-json'));
     }
 
     //----------------------------- T3: the system references file ------------------------------------//
@@ -247,7 +243,6 @@ class MobileSyncScopeTest extends HatchTestCase
 
     public function test_a_person_without_a_phone_is_left_out_logged_and_keeps_waiting(): void
     {
-        $this->hatchOff();
         User::where('personal_number', self::PLAIN_USER)->update(['phone' => null]);
 
         Log::spy();
@@ -262,18 +257,18 @@ class MobileSyncScopeTest extends HatchTestCase
             fn (string $message): bool => str_contains($message, 'personalNumber ' . self::PLAIN_USER) && str_contains($message, 'phone')
         );
 
-        $result = app(UsersExportService::class)->exportToBucket();
+        $result = app(UsersExportService::class)->export();
 
         $this->assertSame(2, $result['marked']);
         $this->assertFalse($this->sent(self::PLAIN_USER), 'they go out on the first run after the phone is filled');
-        $this->assertSame(['000000001', '123456789'], array_column($this->bucketRows(), 'personal_id'));
+        $this->assertSame(['000000001', '123456789'], array_column($this->sentRows(), 'personal_id'));
 
         // The phone is filled: nothing else has to happen for them to go.
         User::where('personal_number', self::PLAIN_USER)->update(['phone' => '0509999999']);
 
-        $this->assertSame(1, app(UsersExportService::class)->exportToBucket()['marked']);
+        $this->assertSame(1, app(UsersExportService::class)->export()['marked']);
         $this->assertTrue($this->sent(self::PLAIN_USER));
-        $this->assertSame('0509999999', collect($this->bucketRows())->firstWhere('personal_id', '223456789')['phone']);
+        $this->assertSame('0509999999', collect($this->sentRows())->firstWhere('personal_id', '223456789')['phone']);
     }
 
     /** The imports make people of an ID number alone, and in_app may be on them: one line for all of them, not one each on every run. */
@@ -300,7 +295,6 @@ class MobileSyncScopeTest extends HatchTestCase
 
     public function test_a_landline_is_not_a_phone_the_mobile_app_takes(): void
     {
-        $this->hatchOff();
         User::where('personal_number', self::PLAIN_USER)->update(['phone' => '03-1234567']);
 
         $this->assertNull(
@@ -328,7 +322,6 @@ class MobileSyncScopeTest extends HatchTestCase
 
     public function test_a_person_who_only_holds_web_only_roles_has_no_row_at_all(): void
     {
-        $this->hatchOff();
         $commander = $this->person('1000080', '523456789', ['admin_ict_20', 'admin_ict_26']);
 
         // Everything else about them is in order: the only reason they stay here is what they hold.
@@ -336,10 +329,10 @@ class MobileSyncScopeTest extends HatchTestCase
         $this->assertNotNull($commander->phone);
         $this->assertNotNull($commander->unit_id);
 
-        $result = app(UsersExportService::class)->exportToBucket();
+        $result = app(UsersExportService::class)->export();
 
         $this->assertSame(3, $result['marked'], 'the three people of the fixtures, not the תקשוב commander');
-        $this->assertSame(['000000001', '123456789', '223456789'], array_column($this->bucketRows(), 'personal_id'));
+        $this->assertSame(['000000001', '123456789', '223456789'], array_column($this->sentRows(), 'personal_id'));
         $this->assertFalse($this->sent('1000080'), 'nothing to send, so the flag is never cleared');
     }
 
@@ -347,8 +340,7 @@ class MobileSyncScopeTest extends HatchTestCase
 
     public function test_changing_a_field_the_users_file_carries_puts_the_person_back_in_the_queue(): void
     {
-        $this->hatchOff();
-        app(UsersExportService::class)->exportToBucket();
+        app(UsersExportService::class)->export();
 
         $this->assertTrue($this->sent(self::VICE_APPROVER));
 
@@ -374,23 +366,20 @@ class MobileSyncScopeTest extends HatchTestCase
 
     public function test_marking_a_person_as_sent_does_not_put_them_back_in_the_queue(): void
     {
-        $this->hatchOff();
-
-        $this->assertSame(3, app(UsersExportService::class)->exportToBucket()['marked']);
+        $this->assertSame(3, app(UsersExportService::class)->export()['marked']);
         $this->assertTrue($this->sent(self::VICE_APPROVER) && $this->sent(self::PLAIN_USER) && $this->sent(self::SUPER_ADMIN));
-        $this->assertSame('nothing_waiting', app(UsersExportService::class)->exportToBucket()['built']['reason']);
+        $this->assertSame('nothing_waiting', app(UsersExportService::class)->export()['built']['reason']);
     }
 
     //----------------------------- T9: the row is everything the person holds now ------------------------------------//
 
     public function test_the_row_carries_all_the_roles_the_person_holds_now_and_none_they_lost(): void
     {
-        $this->hatchOff();
         $person = $this->person('1000081', '623456789', ['user_1', 'user_2', 'user_4', 'user_5', 'approver_3']);
 
-        app(UsersExportService::class)->exportToBucket();
+        app(UsersExportService::class)->export();
 
-        $first = collect($this->bucketRows())->firstWhere('personal_id', '623456789');
+        $first = collect($this->sentRows())->firstWhere('personal_id', '623456789');
         $this->assertSame(
             [['role_id' => 3, 'booking_type_ids' => [3]], ['role_id' => 5, 'booking_type_ids' => [1, 2, 4, 5]]],
             $first['booking_type_roles']
@@ -402,12 +391,12 @@ class MobileSyncScopeTest extends HatchTestCase
         $person->givePermissionTo(['vice_approver_10', 'transportation_control_officer_8']);
         $person->markRolesChanged();
 
-        $second = app(UsersExportService::class)->exportToBucket();
+        $second = app(UsersExportService::class)->export();
 
         $this->assertSame(1, $second['built']['users'], 'only this person was waiting');
         $this->assertSame(1, $second['marked']);
 
-        $row = collect($this->bucketRows())->firstWhere('personal_id', '623456789');
+        $row = collect($this->sentRows())->firstWhere('personal_id', '623456789');
 
         // The app cleans the person's roles and gives them again from this row, so the row must be the whole truth:
         // the approver role they lost is gone from it, not merely left out of a delta.

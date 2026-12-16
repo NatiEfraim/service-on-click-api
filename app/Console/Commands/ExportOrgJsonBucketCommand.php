@@ -12,7 +12,7 @@ class ExportOrgJsonBucketCommand extends Command
 {
     protected $signature = 'exportOrgJson:bucket {--sync : Write the file here, instead of queueing a job}';
 
-    protected $description = 'Write the r2b organization file (units with their departments) to the bucket (hatch-off path).';
+    protected $description = 'Write the r2b organization file (units with their departments) to the bucket: the rows with is_exported false, which stay false for the FTP export.';
 
     public function handle(): int
     {

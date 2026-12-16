@@ -472,10 +472,12 @@ class BookingApproverManagementService
                     }
                 }
 
-                $record->update([
-                    'value' => json_encode($currentDetails),
-                    'is_exported' => false,
-                ]);
+                // Saved as it was: the record stays as it is, sent or waiting. Otherwise it waits for the next export - said
+                // here and not left to the save, since blocked dates are rows of their own and leave the record the same.
+                if ($before !== $after) {
+                    $record->update(['value' => json_encode($currentDetails)]);
+                    $record->markChanged();
+                }
 
                 $this->auditConfigChange(
                     action: 'config.system_reference.update',

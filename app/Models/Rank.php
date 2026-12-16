@@ -40,16 +40,10 @@ class Rank extends Model
         'synced_at' => 'datetime',
     ];
 
-    protected static function booted(): void
+    /** MarksExportedRows: what the application would get. synced_at moves on every sync and does not count. */
+    protected static function exportedFields(): array
     {
-        // Something the application would get changed: the rank waits to be sent again. synced_at moves on every sync
-        // and does not count. markExported() writes with toBase(), which fires no event, so marking a rank as sent does
-        // not reset it here.
-        static::updating(function (Rank $rank): void {
-            if ($rank->isDirty(['vatican_id', 'name', 'sap_id', 'application_id', 'is_active']) && !$rank->isDirty('is_exported')) {
-                $rank->is_exported = false;
-            }
-        });
+        return ['vatican_id', 'name', 'sap_id', 'application_id', 'is_active'];
     }
 
     /** The people of this rank. */

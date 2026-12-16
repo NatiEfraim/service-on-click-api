@@ -6,6 +6,7 @@ use App\Domain\Sync\ExportFileNames;
 use App\Domain\Sync\PayloadGuard;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
+use App\Enums\DigitalHatchFileEnum;
 use App\Exceptions\DomainError;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
@@ -18,6 +19,12 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * The bucket export (exportBookingStatusJson:bucket): the booking status file, the corrected values and the config changes.
+ *
+ * The status file holds the bookings whose bookings.is_status_exported is false, and leaves them so: only the FTP export
+ * (BookingStatusSnapshotService) turns the flag to true, so it still finds whatever the bucket export took.
+ */
 class BookingStatusExportService
 {
     private const COMMENT_WINDOW_SECONDS = 5;
@@ -50,30 +57,24 @@ class BookingStatusExportService
 
     public function exportStatus(): array
     {
-        $decisions = $this->unconfirmedDecisions();
+        [$rows] = $this->waitingRows();
 
-        if ($decisions->isEmpty()) {
+        if ($rows === []) {
             return ['sent' => false, 'reason' => 'no_decisions'];
         }
 
         $fileName = ExportFileNames::bookingStatusFile(now(config('app.export_json.timezone')), (string) config('app.export_json.booking_status_prefix'));
-        $hasNew = $decisions->contains(fn (Booking $booking): bool => !$booking->is_status_exported);
-        $sentToday = SyncFile::query()
-            ->where('direction', 'outbound')->where('kind', SyncFile::KIND_BOOKING_STATUS)
-            ->where('file_name', $fileName)->where('state', SyncFile::STATE_SENT)
-            ->exists();
-
-        // Nothing new and today's file already went out.
-        if (!$hasNew && $sentToday) {
-            return ['sent' => false, 'reason' => 'nothing_new'];
-        }
-
-        $json = json_encode(['bookings' => array_values($this->statusRows($decisions))], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $json = json_encode(['bookings' => array_values($rows)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
         $file = SyncFile::query()->firstOrCreate(
             ['direction' => 'outbound', 'sha256' => hash('sha256', $fileName . "\n" . $json)],
-            ['kind' => SyncFile::KIND_BOOKING_STATUS, 'file_name' => $fileName, 'state' => SyncFile::STATE_QUEUED, 'record_count' => $decisions->count(), 'payload' => $json]
+            ['kind' => SyncFile::KIND_BOOKING_STATUS, 'file_name' => $fileName, 'state' => SyncFile::STATE_QUEUED, 'record_count' => count($rows), 'payload' => $json]
         );
+
+        // The bookings keep waiting, so most runs build the file that is already there.
+        if ($file->state === SyncFile::STATE_SENT && $this->isInBucket($file)) {
+            return ['sent' => false, 'reason' => 'nothing_new'];
+        }
 
         // Same snapshot failed before: respect back-off.
         if ($file->state === SyncFile::STATE_FAILED) {
@@ -86,25 +87,29 @@ class BookingStatusExportService
             }
         }
 
-        if ($file->state !== SyncFile::STATE_SENT) {
-            $result = $this->attempt($file);
+        $result = $this->attempt($file);
 
-            if (!$result['sent']) {
-                return $result;
-            }
-
-            SyncFile::query()
-                ->where('direction', 'outbound')->where('kind', SyncFile::KIND_BOOKING_STATUS)
-                ->whereIn('state', [SyncFile::STATE_QUEUED, SyncFile::STATE_FAILED])->where('id', '!=', $file->id)
-                ->update(['state' => SyncFile::STATE_SUPERSEDED, 'next_attempt_at' => null]);
+        if (!$result['sent']) {
+            return $result;
         }
 
-        // it stays pending and goes in the next file.
-        foreach ($decisions->reject(fn (Booking $booking): bool => $booking->is_status_exported) as $booking) {
-            Booking::query()->whereKey($booking->id)->where('version', $booking->version)->toBase()->update(['is_status_exported' => true]);
-        }
+        SyncFile::query()
+            ->where('direction', 'outbound')->where('kind', SyncFile::KIND_BOOKING_STATUS)
+            ->whereIn('state', [SyncFile::STATE_QUEUED, SyncFile::STATE_FAILED])->where('id', '!=', $file->id)
+            ->update(['state' => SyncFile::STATE_SUPERSEDED, 'next_attempt_at' => null]);
 
         return ['sent' => true, 'file_id' => $file->id];
+    }
+
+    /** Whether the bucket holds this very file: another one of the same day has the same name, and somebody may have removed it. */
+    private function isInBucket(SyncFile $file): bool
+    {
+        try {
+            return $this->storageService->bucketFileContents($file->file_name, DigitalHatchFileEnum::BOOKING_STATUS->bucketDirectory()) === $file->payload;
+        } catch (\Throwable) {
+            // The bucket does not answer: the attempt to write says so, and is retried.
+            return false;
+        }
     }
 
     public function exportValues(): array
@@ -270,17 +275,36 @@ class BookingStatusExportService
         return ['sent' => false, 'file_id' => $file->id, 'error' => $error];
     }
 
-    private function unconfirmedDecisions(): \Illuminate\Database\Eloquent\Collection
+    /**
+     * The bookings whose status waits (is_status_exported false), for the bucket export and the FTP export alike. One with an
+     * open sync conflict is left out until a person settles it.
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: array<int, int>} the rows of the file by serial number, and the version of each booking by id
+     */
+    public function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
     {
-        return Booking::query()
+        $rows = [];
+        $waiting = [];
+
+        // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out. Allowing exactly the
+        // nine (rather than excluding the web-only ones) means a web-only type added later can never slip in.
+        Booking::query()
             ->whereNotNull('serial_number')
-            // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out.
+            ->where('is_status_exported', false)
             ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
-            ->where('status_source', 'internal')
-            ->where(fn ($query) => $query->whereNull('ext_status_id')->orWhereColumn('ext_status_id', '!=', 'status_id'))
+            ->when($bookingTypeId !== null, fn ($q) => $q->where('booking_type_id', $bookingTypeId))
+            ->when($statusId !== null, fn ($q) => $q->where('status_id', $statusId))
             ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
-            ->orderBy('serial_number')
-            ->get();
+            ->orderBy('id')
+            ->chunkById(2000, function ($bookings) use (&$rows, &$waiting): void {
+                $rows = array_replace($rows, $this->statusRows($bookings));
+
+                foreach ($bookings as $booking) {
+                    $waiting[$booking->id] = (int) $booking->version;
+                }
+            });
+
+        return [$rows, $waiting];
     }
 
     public function statusRows($bookings): array

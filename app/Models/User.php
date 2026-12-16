@@ -5,11 +5,11 @@ namespace App\Models;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Support\PermissionRules;
+use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -17,7 +17,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable, HasRoles;
+    use HasApiTokens, HasFactory, Notifiable, HasRoles, MarksExportedRows;
 
     protected string $guard_name = "passport";
 
@@ -58,20 +58,18 @@ class User extends Authenticatable
                 $user->uuid = (string) Str::uuid();
             }
         });
+    }
 
-        // Whatever a save changes, updated_at only moves on: save() alone would put now() there, which may be behind.
-        static::updating(function (User $user) {
-            $user->updated_at = $user->nextVersion();
-        });
+    /** MarksExportedRows: the flag of the users file. */
+    protected static function exportFlag(): string
+    {
+        return 'is_exported_role';
+    }
 
-        // A field the users file carries changed: the person goes out again in the next users file, as after a change of
-        // their roles. After the save and not in it: save() writes only what differs from the model, and an export may
-        // have marked the person as sent since the model was loaded.
-        static::updated(function (User $user) {
-            if ($user->wasChanged(['personal_id', 'phone', 'unit_id', 'department_id'])) {
-                $user->markRolesChanged();
-            }
-        });
+    /** MarksExportedRows: the fields of the users file. The roles are in other tables: whoever changes them calls markRolesChanged(). */
+    protected static function exportedFields(): array
+    {
+        return ['personal_id', 'phone', 'unit_id', 'department_id'];
     }
 
     public function booking()
@@ -156,67 +154,25 @@ class User extends Authenticatable
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
-    /**
-     * The person goes out in the next users file, with everything they hold by then. Written straight to the row: an export
-     * may have marked them as sent after this model was loaded, and save() would skip a flag the model still has at 0.
-     */
+    /** The person goes out in the next users file, with everything they hold by then. */
     public function markRolesChanged(): void
     {
-        $version = $this->nextVersion();
-
-        static::query()->whereKey($this->getKey())->toBase()->update(['is_exported_role' => false, 'updated_at' => $version]);
-        $this->forceFill(['is_exported_role' => false, 'updated_at' => $version])->syncOriginalAttributes(['is_exported_role', 'updated_at']);
-    }
-
-    /**
-     * The person's next updated_at. It is the version markRolesExported() compares, so every change moves it on and none
-     * takes it back: by one second when the last change fell in this same second, and then it is ahead of the clock. A
-     * run that read the person before the change leaves them waiting.
-     */
-    private function nextVersion(): Carbon
-    {
-        $last = static::query()->whereKey($this->getKey())->toBase()->lockForUpdate()->value('updated_at');
-
-        return $last === null ? now() : now()->max(Carbon::parse($last)->addSecond());
+        $this->markChanged();
     }
 
     /**
      * markRolesChanged() for everybody of one unit or one department at once: the users file carries the unit's and
      * the department's application id, so when one of those changes, each of its people has a new value to send.
-     * updated_at moves with the flag - it is the version markRolesExported() compares, so a run that is reading these
-     * people right now leaves them waiting.
      */
     public static function markRolesChangedFor(string $column, int $id): int
     {
-        return static::query()->where($column, $id)->toBase()->update(['is_exported_role' => false, 'updated_at' => now()]);
+        return static::markWaiting(static::query()->where($column, $id)->pluck('id')->all());
     }
 
+    /** @param array<int, string|null> $versions user id => the raw updated_at the export read */
     public static function markRolesExported(array $versions): int
     {
-        $idsByVersion = [];
-
-        foreach ($versions as $id => $updatedAt) {
-            $idsByVersion[(string) $updatedAt][] = $id;
-        }
-
-        $marked = 0;
-
-        foreach ($idsByVersion as $updatedAt => $ids) {
-            foreach (array_chunk($ids, 2000) as $chunk) {
-                $marked += static::query()
-                    ->whereIn('id', $chunk)
-                    ->where('is_exported_role', false)
-                    ->when(
-                        (string) $updatedAt === '',
-                        fn (Builder $query) => $query->whereNull('updated_at'),
-                        fn (Builder $query) => $query->where('updated_at', $updatedAt),
-                    )
-                    ->toBase()
-                    ->update(['is_exported_role' => true]);
-            }
-        }
-
-        return $marked;
+        return static::markExported($versions);
     }
 
     public function validPermissionNames(): array

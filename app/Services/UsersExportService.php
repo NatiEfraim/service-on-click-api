@@ -17,6 +17,14 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * The users file (r2b): the people whose users.is_exported_role is false, each with everything they have now.
+ *
+ *   export()          to the FTP (exportUsersJson:ftp), and then their flag turns true
+ *   exportToBucket()  to the bucket (exportUsersJson:bucket); the flag stays false, so the FTP export still finds them
+ *
+ * A change to a field of the file or to their roles turns the flag back to false (MarksExportedRows).
+ */
 class UsersExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -38,7 +46,7 @@ class UsersExportService
             $errors = [];
 
             try {
-                $built = $this->run($waiting);
+                $built = $this->run($waiting, forFtp: true);
             } catch (\Throwable $e) {
                 Log::error('UsersExportService: could not build users file: ' . $e->getMessage());
 
@@ -63,14 +71,10 @@ class UsersExportService
         });
     }
 
-    public function exportToBucket(bool $evenWhileHatchOn = false): array
+    public function exportToBucket(): array
     {
         if (!config('app.export_json.enabled', true)) {
             return ['skipped' => 'export_json_disabled'];
-        }
-
-        if (!$evenWhileHatchOn && $this->enabled()) {
-            return ['skipped' => 'digital_hatch'];
         }
 
         $lock = Cache::lock('digital-hatch:send-users', 600);
@@ -89,18 +93,19 @@ class UsersExportService
             } catch (\Throwable $e) {
                 Log::error('UsersExportService: could not build users file for bucket: ' . $e->getMessage());
 
-                return ['built' => ['written' => false, 'reason' => 'error'], 'marked' => 0, 'errors' => [$e->getMessage()]];
+                return ['built' => ['written' => false, 'reason' => 'error'], 'errors' => [$e->getMessage()]];
             }
 
-            $marked = $this->markSent($waiting);
+            $this->rememberInApp($waiting);
 
-            return ['built' => $built, 'marked' => $marked, 'errors' => []];
+            return ['built' => $built, 'errors' => []];
         } finally {
             $lock->release();
         }
     }
 
-    public function run(array &$waiting = [], ?string $directory = null): array
+    /** Writes the day's file: for the bucket the people waiting now, for the FTP those beside the ones it already sent today. */
+    public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
 
@@ -109,9 +114,8 @@ class UsersExportService
         }
 
         $fileName = ExportFileNames::usersFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::USERS->fileNamePrefix());
-        $directory ??= DigitalHatchFileEnum::USERS->bucketDirectory();
-
-        $existing = $this->storageService->bucketFileContents($fileName, $directory);
+        $directory = $forFtp ? DigitalHatchFileEnum::USERS->ftpBucketDirectory() : DigitalHatchFileEnum::USERS->bucketDirectory();
+        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['users'] ?? []) as $row) {
@@ -141,22 +145,24 @@ class UsersExportService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
-    /**
-     * The people of the file went out: their roles are exported, and the application knows them (users.in_app) - also whoever
-     * has nothing left: they stay there as a plain user, so a later change of theirs still goes out.
-     * in_app is written before the flag, on the same version check, so a person changed meanwhile is left for the next run.
-     * @param array<int, mixed> $waiting id => updated_at, from payload()
-     */
+    /** @param array<int, string|null> $waiting the people of the file, from payload() */
     private function markSent(array $waiting): int
     {
-        foreach ($waiting as $id => $updatedAt) {
-            User::query()->whereKey($id)->where('is_exported_role', false)
-                ->when((string) $updatedAt === '', fn ($query) => $query->whereNull('updated_at'), fn ($query) => $query->where('updated_at', $updatedAt))
-                ->toBase()
-                ->update(['in_app' => true]);
-        }
+        $this->rememberInApp($waiting);
 
         return User::markRolesExported($waiting);
+    }
+
+    /**
+     * The application knows the people of the file from now on (users.in_app), so whoever loses everything still goes out once
+     * more, as USER on no booking type, which clears them there. Whatever changed since the file was read, and after a
+     * bucket export too: the application may have read that file.
+     */
+    private function rememberInApp(array $waiting): void
+    {
+        foreach (array_chunk(array_keys($waiting), 2000) as $ids) {
+            User::query()->whereIn('id', $ids)->toBase()->update(['in_app' => true]);
+        }
     }
 
     /**

@@ -18,14 +18,13 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it, and on
- * each unit and each department the application's booking types linked to it (2026-12-13). Built the
- * same way as the users and the system references files - a FLAG-DRIVEN DELTA (units.is_exported /
- * departments.is_exported), one file per day that later rounds add to, and the same two ways out:
+ * each unit and each department the application's booking types linked to it (2026-12-13). Built the same way as the
+ * users and the system references files, from the rows whose units.is_exported / departments.is_exported is false:
  *
- *   export()         the digital hatch: build the day's file in the bucket, then put it on the FTP (exportOrgJson:ftp)
- *   exportToBucket()  the bucket alone, for when the hatch is off                        (exportOrgJson:bucket)
+ *   export()          to the FTP (exportOrgJson:ftp), and then their flag turns true
+ *   exportToBucket()  to the bucket (exportOrgJson:bucket); the flag stays false, so the FTP export still finds them
  *
- * Both take the lock `digital-hatch:send-org` and share the one flag, so the same change never goes out twice.
+ * A change to a field of the file turns the flag back to false (MarksExportedRows).
  */
 class OrgExportService
 {
@@ -44,7 +43,7 @@ class OrgExportService
             $errors = [];
 
             try {
-                $built = $this->run($waiting);
+                $built = $this->run($waiting, forFtp: true);
             } catch (\Throwable $e) {
                 Log::error('OrgExportService: could not build the org file: ' . $e->getMessage());
 
@@ -69,15 +68,10 @@ class OrgExportService
         });
     }
 
-    /** The bucket alone. While the hatch is on it steps aside, so the FTP round keeps the delta - unless asked for it by name. */
-    public function exportToBucket(bool $evenWhileHatchOn = false): array
+    public function exportToBucket(): array
     {
         if (!config('app.export_json.enabled', true)) {
             return ['skipped' => 'export_json_disabled'];
-        }
-
-        if (!$evenWhileHatchOn && $this->enabled()) {
-            return ['skipped' => 'digital_hatch'];
         }
 
         $lock = Cache::lock('digital-hatch:' . self::LOCK, 600);
@@ -89,24 +83,21 @@ class OrgExportService
         }
 
         try {
-            $waiting = [];
+            return ['built' => $this->run(), 'errors' => []];
+        } catch (\Throwable $e) {
+            Log::error('OrgExportService: could not build the org file for bucket: ' . $e->getMessage());
 
-            try {
-                $built = $this->run($waiting);
-            } catch (\Throwable $e) {
-                Log::error('OrgExportService: could not build the org file for bucket: ' . $e->getMessage());
-
-                return ['built' => ['written' => false, 'reason' => 'error'], 'marked' => 0, 'errors' => [$e->getMessage()]];
-            }
-
-            return ['built' => $built, 'marked' => $this->markExported($waiting), 'errors' => []];
+            return ['built' => ['written' => false, 'reason' => 'error'], 'errors' => [$e->getMessage()]];
         } finally {
             $lock->release();
         }
     }
 
-    /** Writes the day's org file in the bucket. The day's units already in it stay; a unit that changed replaces its own object. */
-    public function run(array &$waiting = [], ?string $directory = null): array
+    /**
+     * Writes the day's file: for the bucket the units waiting now, for the FTP those beside the ones it already sent today -
+     * a unit that changed again replaces its own object.
+     */
+    public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
 
@@ -115,8 +106,8 @@ class OrgExportService
         }
 
         $fileName = ExportFileNames::orgFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::ORG->fileNamePrefix());
-        $directory ??= DigitalHatchFileEnum::ORG->bucketDirectory();
-        $existing = $this->storageService->bucketFileContents($fileName, $directory);
+        $directory = $forFtp ? DigitalHatchFileEnum::ORG->ftpBucketDirectory() : DigitalHatchFileEnum::ORG->bucketDirectory();
+        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
         // Keyed by application_id - the unit's application id, what the application knows the unit by. An object already
         // in the day's file stays only while some unit still answers to its application_id: one written before a unit's
