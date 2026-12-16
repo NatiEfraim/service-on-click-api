@@ -198,6 +198,9 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::post('/vatican/sync-units', 'syncUnits');
             Route::post('/vatican/sync-ranks', 'syncRanks');
             Route::post('/vatican/sync-users', 'syncUsers');
+            // The sync screen's polling: what is running, and how one run ended.
+            Route::get('/vatican/sync-runs/active', 'activeRuns');
+            Route::get('/vatican/sync-runs/{id}', 'showRun')->whereNumber('id');
         });
 
         Route::controller(ManagementOrgController::class)->group(function () {
