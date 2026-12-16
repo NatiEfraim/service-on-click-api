@@ -52,8 +52,120 @@ class VaticanSyncService
     ) {
     }
 
+    /** A sync from the screen runs in this many parts (RunVaticanSyncJob), so progress shows and no job runs long. */
+    public const SLICES = 10;
+
     /** @return array{ok: bool, message: string, counts: array<string, int>} */
     public function syncUnits(): array
+    {
+        return $this->inOneGo('units');
+    }
+
+    /** @return array{ok: bool, message: string, counts: array<string, int>} */
+    public function syncRanks(): array
+    {
+        return $this->inOneGo('ranks');
+    }
+
+    /**
+     * With $target (the super admin's manual sync of one unit) its people are synced instead of חט"ל's; only that
+     * unit's users are ever touched. A unit that cannot be synced fails with 'guard' => true.
+     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
+     */
+    public function syncUsers(?Unit $target = null): array
+    {
+        return $this->inOneGo('users', $target);
+    }
+
+    /** The whole sync in this process (the nightly commands). Units and ranks stay all-or-nothing. */
+    private function inOneGo(string $kind, ?Unit $target = null): array
+    {
+        $plan = $this->prepare($kind, $target);
+
+        if (!$plan['ok']) {
+            return $plan;
+        }
+
+        $run = function () use ($kind, $plan): array {
+            $counts = $plan['counts'];
+            $this->begin($kind, $plan['rows'], $counts);
+            $this->applySlice($kind, $plan['rows'], $counts, $plan['unit']);
+
+            return $this->finish($kind, $plan['rows'], $counts, $plan['unit']);
+        };
+
+        return $kind === 'users' ? $run() : DB::transaction($run);
+    }
+
+    /**
+     * Step 1: asks Vatican for the list of this kind (units | ranks | users) and checks it, writing nothing.
+     * @return array{ok: bool, message: string, counts: array<string, int>, rows?: array<int, array<string, mixed>>, unit?: ?Unit, guard?: bool}
+     */
+    public function prepare(string $kind, ?Unit $target = null): array
+    {
+        return match ($kind) {
+            'units' => $this->prepareUnits(),
+            'ranks' => $this->prepareRanks(),
+            'users' => $this->prepareUsers($target),
+        };
+    }
+
+    /** Step 2, once, before the first slice. */
+    public function begin(string $kind, array $rows, array &$counts): void
+    {
+        // A unit of ours made before the Vatican list takes its Vatican id, so it is not added twice.
+        if ($kind === 'units') {
+            $counts['linked'] = DB::transaction(fn (): int => $this->linkExistingUnits($rows));
+        }
+    }
+
+    /** Step 3, per part of the list. */
+    public function applySlice(string $kind, array $rows, array &$counts, ?Unit $unit = null): void
+    {
+        match ($kind) {
+            'units' => $this->saveUnits($rows, $counts),
+            'ranks' => $this->saveRanks($rows, $counts),
+            'users' => $this->savePeople($rows, $counts, $unit),
+        };
+    }
+
+    /**
+     * Step 4, once, after every slice: what Vatican no longer lists (needs the whole list).
+     * @return array{ok: bool, message: string, counts: array<string, int>}
+     */
+    public function finish(string $kind, array $rows, array &$counts, ?Unit $unit = null): array
+    {
+        if ($kind === 'units') {
+            $counts['deactivated'] = Unit::withVatican()
+                ->whereNotNull('vatican_id')
+                ->where('is_active', true)
+                ->whereNotIn('vatican_id', array_values(array_unique(array_column($rows, 'vatican_id'))))
+                ->toBase()
+                ->update(['is_active' => false, 'updated_at' => now()]);
+
+            return ['ok' => true, 'message' => 'Vatican units synced.', 'counts' => $counts];
+        }
+
+        if ($kind === 'ranks') {
+            $counts['deactivated'] = Rank::query()
+                ->where('is_active', true)
+                ->whereNotIn('vatican_id', array_column($rows, 'vatican_id'))
+                ->toBase()
+                ->update(['is_active' => false, 'is_exported' => false, 'updated_at' => now()]);
+
+            return ['ok' => true, 'message' => 'Vatican ranks synced.', 'counts' => $counts];
+        }
+
+        $seen = array_values(array_filter(
+            array_column($rows, 'personal_number'),
+            fn ($number): bool => preg_match(PersonLookupService::PERSONAL_NUMBER_REGEX, (string) $number) === 1,
+        ));
+        [$counts['deleted'], $counts['kept_with_role']] = $this->deleteTheGone($unit, $seen);
+
+        return ['ok' => true, 'message' => "The people of {$unit->vatican_name} synced into unit {$unit->name}.", 'counts' => $counts];
+    }
+
+    private function prepareUnits(): array
     {
         $units = $this->vatican->units();
 
@@ -66,39 +178,27 @@ class VaticanSyncService
             return $this->failed('Vatican returned no units; nothing was changed.');
         }
 
-        $counts = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'deactivated' => 0, 'linked' => 0];
+        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'deactivated' => 0, 'linked' => 0], 'rows' => array_values($units), 'unit' => null];
+    }
+
+    private function saveUnits(array $rows, array &$counts): void
+    {
         $now = now();
 
-        DB::transaction(function () use ($units, $now, &$counts): void {
-            // First: a unit of ours made before the Vatican list takes its Vatican id, so it is not added twice.
-            $counts['linked'] = $this->linkExistingUnits($units);
-            $seen = [];
+        foreach ($rows as $row) {
+            $unit = Unit::withVatican()->where('vatican_id', $row['vatican_id'])->first();
 
-            foreach ($units as $row) {
-                $seen[] = $row['vatican_id'];
-                $unit = Unit::withVatican()->where('vatican_id', $row['vatican_id'])->first();
-
-                if ($unit === null) {
-                    // A unit only Vatican has: in the table for the "new unit" picker, invisible to the rest of the system.
-                    $unit = new Unit(['name' => '', 'vatican_id' => $row['vatican_id'], 'in_system' => false, 'is_exported' => true, 'is_deleted' => false]);
-                }
-
-                $unit->fill(['vatican_name' => $row['name'], 'is_active' => true]);
-                $key = !$unit->exists ? 'created' : ($unit->isDirty() ? 'updated' : 'unchanged');
-                $unit->synced_at = $now;
-                $unit->save();
-                $counts[$key]++;
+            if ($unit === null) {
+                // A unit only Vatican has: in the table for the "new unit" picker, invisible to the rest of the system.
+                $unit = new Unit(['name' => '', 'vatican_id' => $row['vatican_id'], 'in_system' => false, 'is_exported' => true, 'is_deleted' => false]);
             }
 
-            $counts['deactivated'] = Unit::withVatican()
-                ->whereNotNull('vatican_id')
-                ->where('is_active', true)
-                ->whereNotIn('vatican_id', array_values(array_unique($seen)))
-                ->toBase()
-                ->update(['is_active' => false, 'updated_at' => $now]);
-        });
-
-        return ['ok' => true, 'message' => 'Vatican units synced.', 'counts' => $counts];
+            $unit->fill(['vatican_name' => $row['name'], 'is_active' => true]);
+            $key = !$unit->exists ? 'created' : ($unit->isDirty() ? 'updated' : 'unchanged');
+            $unit->synced_at = $now;
+            $unit->save();
+            $counts[$key]++;
+        }
     }
 
     /**
@@ -106,9 +206,8 @@ class VaticanSyncService
      * rank that is new, changed, or no longer listed waits for the export (is_exported false - Rank::booted() for the
      * changes, the bulk deactivation sets it itself). Rows are never deleted: one Vatican stops listing (or deletes) is
      * only marked is_active false, and is active again if it comes back.
-     * @return array{ok: bool, message: string, counts: array<string, int>}
      */
-    public function syncRanks(): array
+    private function prepareRanks(): array
     {
         $ranks = $this->vatican->ranks();
 
@@ -121,46 +220,42 @@ class VaticanSyncService
             return $this->failed('Vatican returned no ranks; nothing was changed.');
         }
 
-        $counts = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'deactivated' => 0];
-        $now = now();
-
-        DB::transaction(function () use ($ranks, $now, &$counts): void {
-            $existing = Rank::query()->get()->keyBy('vatican_id');
-
-            foreach ($ranks as $row) {
-                $rank = $existing[$row['vatican_id']] ?? new Rank(['vatican_id' => $row['vatican_id'], 'is_exported' => false]);
-                $rank->fill(['name' => $row['name'], 'sap_id' => $row['sap_id'], 'is_active' => true]);
-                $key = !$rank->exists ? 'created' : ($rank->isDirty() ? 'updated' : 'unchanged');
-                $rank->synced_at = $now;
-                $rank->save();
-                $counts[$key]++;
-            }
-
-            $counts['deactivated'] = Rank::query()
-                ->where('is_active', true)
-                ->whereNotIn('vatican_id', array_column($ranks, 'vatican_id'))
-                ->toBase()
-                ->update(['is_active' => false, 'is_exported' => false, 'updated_at' => $now]);
-        });
-
-        return ['ok' => true, 'message' => 'Vatican ranks synced.', 'counts' => $counts];
+        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'deactivated' => 0], 'rows' => array_values($ranks), 'unit' => null];
     }
 
-    /**
-     * With $target (the super admin's manual sync of one unit) its people are synced instead of חט"ל's; only that
-     * unit's users are ever touched. A unit that cannot be synced fails with 'guard' => true.
-     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
-     */
-    public function syncUsers(?Unit $target = null): array
+    private function saveRanks(array $rows, array &$counts): void
     {
-        if ($target !== null) {
-            if ($target->vatican_id === null) {
-                return $this->failed("Unit {$target->id} is not linked to a Vatican unit: run vatican:sync-units first.") + ['guard' => true];
-            }
+        $now = now();
+        $existing = Rank::query()->get()->keyBy('vatican_id');
 
-            if (!$target->in_system || $target->is_deleted || !$target->is_active) {
-                return $this->failed("The Vatican unit \"{$target->vatican_name}\" ({$target->vatican_id}) is not an active unit of this system.") + ['guard' => true];
-            }
+        foreach ($rows as $row) {
+            $rank = $existing[$row['vatican_id']] ?? new Rank(['vatican_id' => $row['vatican_id'], 'is_exported' => false]);
+            $rank->fill(['name' => $row['name'], 'sap_id' => $row['sap_id'], 'is_active' => true]);
+            $key = !$rank->exists ? 'created' : ($rank->isDirty() ? 'updated' : 'unchanged');
+            $rank->synced_at = $now;
+            $rank->save();
+            $counts[$key]++;
+        }
+    }
+
+    /** Why this unit's people cannot be synced, or null when they can. */
+    public function targetRefusal(Unit $target): ?array
+    {
+        if ($target->vatican_id === null) {
+            return $this->failed("Unit {$target->id} is not linked to a Vatican unit: run vatican:sync-units first.") + ['guard' => true];
+        }
+
+        if (!$target->in_system || $target->is_deleted || !$target->is_active) {
+            return $this->failed("The Vatican unit \"{$target->vatican_name}\" ({$target->vatican_id}) is not an active unit of this system.") + ['guard' => true];
+        }
+
+        return null;
+    }
+
+    private function prepareUsers(?Unit $target): array
+    {
+        if ($target !== null && ($refusal = $this->targetRefusal($target)) !== null) {
+            return $refusal;
         }
 
         $unit = $target ?? $this->hatalVaticanUnit();
@@ -186,9 +281,13 @@ class VaticanSyncService
             return $this->failed('Vatican returned nobody for ' . $vaticanName . '; nothing was changed.');
         }
 
-        $counts = ['created' => 0, 'updated' => 0, 'restored' => 0, 'unchanged' => 0, 'in_other_unit' => 0, 'skipped' => 0, 'deleted' => 0, 'kept_with_role' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0];
-        $seen = [];
         $this->changes = [];
+
+        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'restored' => 0, 'unchanged' => 0, 'in_other_unit' => 0, 'skipped' => 0, 'deleted' => 0, 'kept_with_role' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0], 'rows' => array_values($people), 'unit' => $unit];
+    }
+
+    private function savePeople(array $people, array &$counts, Unit $unit): void
+    {
         // Vatican gives a rank with its own id of it. Empty until vatican:sync-ranks has run.
         $ranks = Rank::query()->get()->keyBy('vatican_id');
         $unknownRanks = [];
@@ -200,7 +299,6 @@ class VaticanSyncService
                 continue;
             }
 
-            $seen[] = $person['personal_number'];
             $rank = $this->rankOf($person['rank'], $ranks);
 
             if ($person['rank'] !== null && $rank === null) {
@@ -219,13 +317,9 @@ class VaticanSyncService
             }
         }
 
-        [$counts['deleted'], $counts['kept_with_role']] = $this->deleteTheGone($unit, $seen);
-
         if ($unknownRanks !== []) {
             Log::warning('vatican:sync-users: Vatican gave ranks that are not in the ranks table (' . implode(', ', $unknownRanks) . '), so their people kept the rank they had: run vatican:sync-ranks.');
         }
-
-        return ['ok' => true, 'message' => "The people of {$vaticanName} synced into unit {$unit->name}.", 'counts' => $counts];
     }
 
     /**

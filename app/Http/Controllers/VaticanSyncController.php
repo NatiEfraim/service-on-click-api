@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\VaticanSyncUsersRequest;
+use App\Jobs\RunVaticanSyncJob;
 use App\Models\Unit;
 use App\Models\VaticanSyncRun;
 use App\Services\VaticanSyncService;
@@ -11,14 +12,12 @@ use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Super admin: run the nightly Vatican syncs (routes/console.php) on demand. One run of each kind at a time; the
- * people sync shares one lock across all units. Every run is recorded in vatican_sync_runs, so the sync screen can poll
- * what is running (active) and how one ended (show).
+ * Super admin: run the nightly Vatican syncs (routes/console.php) on demand, in the queue (RunVaticanSyncJob). One run
+ * of each kind at a time; the people sync counts as one kind across all units. Every run is a row of vatican_sync_runs,
+ * so the sync screen can poll what is running (active) and how one ended (show).
  */
 class VaticanSyncController extends Controller
 {
-    private const LOCK_SECONDS = 900;
-
     public function __construct(
         private readonly VaticanSyncService $vaticanSyncService
     ) {
@@ -26,12 +25,12 @@ class VaticanSyncController extends Controller
 
     public function syncUnits(): JsonResponse
     {
-        return $this->locked('units', fn (): array => $this->vaticanSyncService->syncUnits());
+        return $this->start('units');
     }
 
     public function syncRanks(): JsonResponse
     {
-        return $this->locked('ranks', fn (): array => $this->vaticanSyncService->syncRanks());
+        return $this->start('ranks');
     }
 
     public function syncUsers(VaticanSyncUsersRequest $request): JsonResponse
@@ -39,17 +38,19 @@ class VaticanSyncController extends Controller
         $unitId = $request->validated('unit_id');
         $unit = $unitId === null ? null : Unit::withVatican()->findOrFail($unitId);
 
-        return $this->locked('users', fn (): array => $this->vaticanSyncService->syncUsers($unit), $unit?->id);
+        // A unit that can never be synced is refused at once, not queued.
+        if ($unit !== null && ($refusal = $this->vaticanSyncService->targetRefusal($unit)) !== null) {
+            return response()->json(['ok' => false, 'message' => $refusal['message']], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->start('users', $unit?->id);
     }
 
-    /** GET .../vatican/sync-runs/active: the runs that are still going (a run older than the lock is treated as gone). */
+    /** GET .../vatican/sync-runs/active: the runs that are queued or going. */
     public function activeRuns(): JsonResponse
     {
-        $runs = VaticanSyncRun::query()
-            ->where('status', VaticanSyncRun::PROCESSING)
-            ->where('started_at', '>=', now()->subSeconds(self::LOCK_SECONDS))
-            ->orderBy('id')
-            ->get();
+        VaticanSyncRun::expireStale();
+        $runs = VaticanSyncRun::query()->whereIn('status', VaticanSyncRun::BUSY)->orderBy('id')->get();
 
         return response()->json(['data' => $runs->map(fn (VaticanSyncRun $run): array => $run->payload())->values()->all()], Response::HTTP_OK);
     }
@@ -57,51 +58,40 @@ class VaticanSyncController extends Controller
     /** GET .../vatican/sync-runs/{id} */
     public function showRun(int $id): JsonResponse
     {
-        $run = VaticanSyncRun::query()->findOrFail($id);
+        VaticanSyncRun::expireStale();
 
-        return response()->json(['data' => $run->payload()], Response::HTTP_OK);
+        return response()->json(['data' => VaticanSyncRun::query()->findOrFail($id)->payload()], Response::HTTP_OK);
     }
 
-    /** @param callable(): array{ok: bool, message: string, counts: array<string, int>, guard?: bool} $run */
-    private function locked(string $kind, callable $run, ?int $unitId = null): JsonResponse
+    private function start(string $kind, ?int $unitId = null): JsonResponse
     {
-        $lock = Cache::lock("vatican-sync:{$kind}", self::LOCK_SECONDS);
+        // The lock only covers "is one running?" and adding the row, so two clicks cannot both start.
+        $lock = Cache::lock("vatican-sync:{$kind}", 10);
+        $refused = fn (): JsonResponse => response()->json(['ok' => false, 'message' => 'סנכרון זה כבר רץ כעת. נסו שוב בעוד מספר דקות.'], Response::HTTP_CONFLICT);
 
         if (!$lock->get()) {
-            return response()->json(['ok' => false, 'message' => 'סנכרון זה כבר רץ כעת. נסו שוב בעוד מספר דקות.'], Response::HTTP_CONFLICT);
+            return $refused();
         }
 
-        $record = VaticanSyncRun::query()->create([
-            'kind' => $kind,
-            'status' => VaticanSyncRun::PROCESSING,
-            'unit_id' => $unitId,
-            'started_at' => now(),
-        ]);
-
         try {
-            $result = $run();
-        } catch (\Throwable $e) {
-            $record->update(['status' => VaticanSyncRun::FAILED, 'message' => 'הסנכרון נכשל.', 'finished_at' => now()]);
+            VaticanSyncRun::expireStale();
 
-            throw $e;
+            if (VaticanSyncRun::query()->where('kind', $kind)->whereIn('status', VaticanSyncRun::BUSY)->exists()) {
+                return $refused();
+            }
+
+            $run = VaticanSyncRun::query()->create([
+                'kind' => $kind,
+                'status' => VaticanSyncRun::QUEUED,
+                'unit_id' => $unitId,
+                'started_at' => now(),
+            ]);
         } finally {
             $lock->release();
         }
 
-        $record->update([
-            'status' => $result['ok'] ? VaticanSyncRun::COMPLETED : VaticanSyncRun::FAILED,
-            'message' => $result['message'],
-            'counts' => $result['ok'] ? $result['counts'] : null,
-            'finished_at' => now(),
-        ]);
-        $payload = $record->fresh()->payload();
+        RunVaticanSyncJob::dispatch($run->id);
 
-        if ($result['ok']) {
-            return response()->json(['ok' => true, 'message' => $result['message'], 'counts' => $result['counts'], 'run' => $payload], Response::HTTP_OK);
-        }
-
-        $status = ($result['guard'] ?? false) ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_BAD_GATEWAY;
-
-        return response()->json(['ok' => false, 'message' => $result['message'], 'run' => $payload], $status);
+        return response()->json(['ok' => true, 'message' => 'הסנכרון התחיל.', 'run' => $run->fresh()->payload()], Response::HTTP_ACCEPTED);
     }
 }

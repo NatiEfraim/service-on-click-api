@@ -99,27 +99,41 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
             [['id' => 31, 'name' => 'סגן', 'sap_id' => null]],
         );
 
-        $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-units')
-            ->assertOk()->assertJson(['ok' => true])->assertJsonStructure(['message', 'counts' => ['created', 'linked']]);
-        $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-ranks')
-            ->assertOk()->assertJson(['ok' => true])->assertJsonStructure(['message', 'counts']);
+        // Without unit_id: the nightly behaviour, חט"ל's people. The test queue is sync, so the run ends in the request.
+        foreach (['sync-units', 'sync-ranks', 'sync-users'] as $action) {
+            $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . "/{$action}")
+                ->assertStatus(202)->assertJson(['ok' => true, 'run' => ['status' => 'completed', 'progress' => 100]]);
+        }
 
-        // Without unit_id: the nightly behaviour, חט"ל's people.
-        $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users')
-            ->assertOk()->assertJson(['ok' => true])->assertJsonStructure(['message', 'counts' => ['updated', 'deleted']]);
         $this->assertSame('דנה כהן', User::where('personal_number', self::PLAIN_USER)->value('full_name'));
     }
 
-    public function test_a_failed_vatican_answer_is_a_bad_gateway(): void
+    public function test_the_people_are_saved_in_parts_and_the_run_can_be_polled(): void
+    {
+        $this->linkTwoUnits();
+        $people = array_map(fn (int $i): array => $this->person((string) (7710000 + $i), 'גל', 'אור'), range(1, 25));
+        $this->fakeVatican($this->units(), [self::OTHER => $people]);
+
+        $run = $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users', ['unit_id' => 2])
+            ->assertStatus(202)
+            ->assertJson(['run' => ['status' => 'completed', 'total' => 25, 'processed' => 25, 'counts' => ['created' => 25]]])
+            ->json('run');
+
+        $this->getJson(self::BASE . "/sync-runs/{$run['id']}")->assertOk()->assertJson(['data' => ['status' => 'completed']]);
+        $this->getJson(self::BASE . '/sync-runs/active')->assertOk()->assertJson(['data' => []]);
+    }
+
+    public function test_a_failed_vatican_answer_is_a_failed_run(): void
     {
         $this->fakeVatican([]);
 
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-units')
-            ->assertStatus(502)->assertJson(['ok' => false]);
+            ->assertStatus(202)->assertJson(['run' => ['status' => 'failed']]);
     }
 
     public function test_a_sync_already_running_is_refused(): void
     {
+        $this->linkTwoUnits();
         $lock = Cache::lock('vatican-sync:users', 900);
         $this->assertTrue($lock->get());
 
@@ -139,7 +153,7 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
         $this->fakeVatican($this->units(), [self::OTHER => [$this->person('7700010', 'גל', 'אור')]]);
 
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users', ['unit_id' => 2])
-            ->assertOk()->assertJson(['ok' => true]);
+            ->assertStatus(202)->assertJson(['ok' => true]);
 
         $this->assertSame('גל אור', User::where('personal_number', '7700010')->value('full_name'));
         $this->assertTrue($this->gone('7700011'), 'a plain user of unit 2 Vatican no longer lists');

@@ -10,9 +10,16 @@ use Illuminate\Database\Eloquent\Model;
  */
 class VaticanSyncRun extends Model
 {
+    public const QUEUED = 'queued';
+    public const FETCHING = 'fetching';
     public const PROCESSING = 'processing';
+    public const FINALIZING = 'finalizing';
     public const COMPLETED = 'completed';
     public const FAILED = 'failed';
+    public const BUSY = [self::QUEUED, self::FETCHING, self::PROCESSING, self::FINALIZING];
+
+    /** A busy run not touched for this long is dead (no queue worker, or it was killed). */
+    public const STALE_SECONDS = 900;
 
     protected $fillable = [
         'kind',
@@ -32,6 +39,14 @@ class VaticanSyncRun extends Model
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
     ];
+
+    public static function expireStale(): void
+    {
+        self::query()
+            ->whereIn('status', self::BUSY)
+            ->where('updated_at', '<', now()->subSeconds(self::STALE_SECONDS))
+            ->update(['status' => self::FAILED, 'message' => 'הסנכרון לא התקדם ובוטל. ודאו שה-queue worker רץ.', 'finished_at' => now()]);
+    }
 
     /** @return array<string, mixed> */
     public function payload(): array
