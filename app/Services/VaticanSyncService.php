@@ -146,10 +146,24 @@ class VaticanSyncService
         return ['ok' => true, 'message' => 'Vatican ranks synced.', 'counts' => $counts];
     }
 
-    /** @return array{ok: bool, message: string, counts: array<string, int>} */
-    public function syncUsers(): array
+    /**
+     * With $target (the super admin's manual sync of one unit) its people are synced instead of חט"ל's; only that
+     * unit's users are ever touched. A unit that cannot be synced fails with 'guard' => true.
+     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
+     */
+    public function syncUsers(?Unit $target = null): array
     {
-        $unit = $this->hatalVaticanUnit();
+        if ($target !== null) {
+            if ($target->vatican_id === null) {
+                return $this->failed("Unit {$target->id} is not linked to a Vatican unit: run vatican:sync-units first.") + ['guard' => true];
+            }
+
+            if (!$target->in_system || $target->is_deleted || !$target->is_active) {
+                return $this->failed("The Vatican unit \"{$target->vatican_name}\" ({$target->vatican_id}) is not an active unit of this system.") + ['guard' => true];
+            }
+        }
+
+        $unit = $target ?? $this->hatalVaticanUnit();
 
         if ($unit === null) {
             return $this->failed('No Vatican unit named "' . $this->hatalName() . '" in units: run vatican:sync-units first, or check VATICAN_HATAL_UNIT_NAME.');
