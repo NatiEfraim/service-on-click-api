@@ -22,11 +22,10 @@ class UsersExportService
     use GuardsDigitalHatchRuns, HatchExportable;
 
     /**
-     * For each person in the file being built: whether the application holds their access once it is sent (a row with
-     * access) or not (the empty row). Written to users.in_app only after the file went out - see markSent().
-     * @var array<int, bool>
+     * Stands for "no booking type": the application takes every role from a person who comes as USER on it alone.
+     * Agreed with the mobile side (UserJsonService there), so no real booking type may ever get this id.
      */
-    private array $inAppAfterSend = [];
+    private const NO_BOOKING_TYPE_ID = 9999;
 
     public function __construct(private readonly StorageService $storageService)
     {
@@ -143,21 +142,18 @@ class UsersExportService
     }
 
     /**
-     * The people of the file went out: their roles are exported, and users.in_app follows what the application now holds.
+     * The people of the file went out: their roles are exported, and the application knows them (users.in_app) - also whoever
+     * has nothing left: they stay there as a plain user, so a later change of theirs still goes out.
      * in_app is written before the flag, on the same version check, so a person changed meanwhile is left for the next run.
      * @param array<int, mixed> $waiting id => updated_at, from payload()
      */
     private function markSent(array $waiting): int
     {
         foreach ($waiting as $id => $updatedAt) {
-            if (!array_key_exists($id, $this->inAppAfterSend)) {
-                continue;
-            }
-
             User::query()->whereKey($id)->where('is_exported_role', false)
                 ->when((string) $updatedAt === '', fn ($query) => $query->whereNull('updated_at'), fn ($query) => $query->where('updated_at', $updatedAt))
                 ->toBase()
-                ->update(['in_app' => $this->inAppAfterSend[$id]]);
+                ->update(['in_app' => true]);
         }
 
         return User::markRolesExported($waiting);
@@ -166,8 +162,9 @@ class UsersExportService
     /**
      * One row per person whose access changed (is_exported_role = 0), carrying everything they have now on the booking
      * types of the mobile app - the app cleans the person's roles and permissions and gives them again from this row.
-     * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged; they stay
-     * waiting and go out on the first run after the field is filled. department_id may be null.
+     * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged (those
+     * without a role as one number); they stay waiting and go out on the first run after the field is filled.
+     * department_id may be null.
      *
      * The keys of a row never change. Since 2026-12-10 the VALUE of unit_id is the application id of the person's unit
      * (units.application_id) and the value of department_id is the application id of their department
@@ -184,15 +181,15 @@ class UsersExportService
         $users = User::query()
             ->where('is_deleted', false)
             ->where('is_exported_role', false)
-            // ...and the people the application holds (in_app) even with nothing left: they get the empty row that clears them
+            // ...and the people the application holds (in_app) even with nothing left: their row is what clears them there
             ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin))->orWhere('in_app', true))
             ->with(['permissions:id,name', 'roles:id,name', 'unit', 'department'])
             ->get();
 
         $rows = [];
         $waiting = [];
-        $this->inAppAfterSend = [];
         $unknownDepartments = [];
+        $leftOutWithoutRole = 0;
 
         foreach ($users as $user) {
             $idsByRole = [];
@@ -229,9 +226,16 @@ class UsersExportService
             }
 
             // Nothing on the booking types of the mobile app (only ICT / ביטחון מידע roles, or nothing at all): a person the
-            // application never held gets no row; one it holds gets an empty booking_type_roles, which clears them there.
-            if ($bookingTypeRoles === [] && !$user->in_app) {
+            // application never held gets no row; one it holds goes out as USER on "no booking type", which clears them there.
+            $withoutRole = $bookingTypeRoles === [];
+
+            if ($withoutRole && !$user->in_app) {
                 continue;
+            }
+
+            // Never an empty list: the hatch's schema refuses it, and with it the whole file.
+            if ($withoutRole) {
+                $bookingTypeRoles = [['role_id' => RoleEnum::USER->value, 'booking_type_ids' => [self::NO_BOOKING_TYPE_ID]]];
             }
 
             $personalId = UserService::normalizePersonalId($user->personal_id);
@@ -266,7 +270,12 @@ class UsersExportService
 
             // Not marked as sent: they stay waiting and go out on the first run after the field is filled.
             if ($missing !== []) {
-                Log::warning("UsersExportService: personalNumber {$user->personal_number} has not been exported since he has no " . implode(', ', $missing) . '.');
+                // Without a role they are mostly people an import made of an ID number alone: a line each, on every run, would bury the rest.
+                if ($withoutRole) {
+                    $leftOutWithoutRole++;
+                } else {
+                    Log::warning("UsersExportService: personalNumber {$user->personal_number} has not been exported since he has no " . implode(', ', $missing) . '.');
+                }
 
                 continue;
             }
@@ -289,7 +298,10 @@ class UsersExportService
                 'updated_at' => $updatedAt,
             ];
             $waiting[$user->id] = $user->getRawOriginal('updated_at');
-            $this->inAppAfterSend[$user->id] = $bookingTypeRoles !== [];
+        }
+
+        if ($leftOutWithoutRole > 0) {
+            Log::info("UsersExportService: {$leftOutWithoutRole} people without a role for the application are not in the file, having no personal_id, phone or unit_id to go out with.");
         }
 
         if ($unknownDepartments !== []) {

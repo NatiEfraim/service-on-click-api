@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -58,12 +59,17 @@ class User extends Authenticatable
             }
         });
 
-        // A field the users file carries changed: the person goes out again in the next users file. Role and permission
-        // changes already call markRolesChanged(); markRolesExported() writes with toBase(), which fires no event, so
-        // marking a person as sent does not reset them here.
+        // Whatever a save changes, updated_at only moves on: save() alone would put now() there, which may be behind.
         static::updating(function (User $user) {
-            if ($user->isDirty(['personal_id', 'phone', 'unit_id', 'department_id']) && !$user->isDirty('is_exported_role')) {
-                $user->is_exported_role = false;
+            $user->updated_at = $user->nextVersion();
+        });
+
+        // A field the users file carries changed: the person goes out again in the next users file, as after a change of
+        // their roles. After the save and not in it: save() writes only what differs from the model, and an export may
+        // have marked the person as sent since the model was loaded.
+        static::updated(function (User $user) {
+            if ($user->wasChanged(['personal_id', 'phone', 'unit_id', 'department_id'])) {
+                $user->markRolesChanged();
             }
         });
     }
@@ -150,9 +156,28 @@ class User extends Authenticatable
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
+    /**
+     * The person goes out in the next users file, with everything they hold by then. Written straight to the row: an export
+     * may have marked them as sent after this model was loaded, and save() would skip a flag the model still has at 0.
+     */
     public function markRolesChanged(): void
     {
-        $this->forceFill(['is_exported_role' => false])->touch();
+        $version = $this->nextVersion();
+
+        static::query()->whereKey($this->getKey())->toBase()->update(['is_exported_role' => false, 'updated_at' => $version]);
+        $this->forceFill(['is_exported_role' => false, 'updated_at' => $version])->syncOriginalAttributes(['is_exported_role', 'updated_at']);
+    }
+
+    /**
+     * The person's next updated_at. It is the version markRolesExported() compares, so every change moves it on and none
+     * takes it back: by one second when the last change fell in this same second, and then it is ahead of the clock. A
+     * run that read the person before the change leaves them waiting.
+     */
+    private function nextVersion(): Carbon
+    {
+        $last = static::query()->whereKey($this->getKey())->toBase()->lockForUpdate()->value('updated_at');
+
+        return $last === null ? now() : now()->max(Carbon::parse($last)->addSecond());
     }
 
     /**

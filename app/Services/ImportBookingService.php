@@ -658,7 +658,7 @@ class ImportBookingService
             return;
         }
 
-        // save(), not a query update: User::updating flags the person for the next users file.
+        // save(), not a query update: User::updated flags the person for the next users file.
         $owner->forceFill(['department_id' => $department->id])->save();
 
         app(AuditService::class)->record([
