@@ -40,8 +40,8 @@ class AuthService
 
     public function loginResponse(User $user): JsonResponse
     {
-        // Whoever logs in has at least the user role.
-        $this->userService->ensureUserRole($user);
+        // Whoever logs in has at least the user role; the ביטחון מידע / תקשוב types only a person of חט"ל gets on their own.
+        $this->userService->ensureUserRole($user, $this->userService->hatalOnlyBookingTypes($user));
 
         Token::where('user_id', $user->id)->update(['revoked' => true]);
 

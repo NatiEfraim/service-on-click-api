@@ -649,10 +649,7 @@ class VaticanSyncService
     private function hatalVaticanUnit(): ?Unit
     {
         // By Vatican's full name, number included ("חט"ל 99"); only the quote spelling may differ.
-        $wanted = $this->normalizeName($this->hatalName(), keepNumber: true);
-
-        return Unit::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->get()
-            ->first(fn (Unit $unit): bool => $this->normalizeName((string) $unit->vatican_name, keepNumber: true) === $wanted);
+        return Unit::hatal();
     }
 
     private function hatalName(): string
@@ -667,10 +664,7 @@ class VaticanSyncService
      */
     private function normalizeName(string $name, bool $keepNumber = false): string
     {
-        $name = str_replace(['"', "'", '״', '׳', '“', '”'], '', $name);
-        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
-
-        return $keepNumber ? $name : trim((string) preg_replace('/\s+\d+$/u', '', $name));
+        return Unit::normalizeVaticanName($name, $keepNumber);
     }
 
     /** @return array{ok: bool, message: string, counts: array<string, int>} */
