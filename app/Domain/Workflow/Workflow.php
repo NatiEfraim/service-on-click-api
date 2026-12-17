@@ -6,10 +6,6 @@ use App\Enums\BookingStageEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\StatusBookingEnum as Status;
 
-/**
- * The booking route rules, shared by the UI buttons (BookingResource::next_actions) and the server checks (BookingWorkflowService).
- * Turn-based: only the role whose turn it is may act; the admin never acts. Status ids are the mobile app's - never renumber.
- */
 final class Workflow
 {
     public const COMMENT_MAX_LENGTH = 100;
@@ -132,7 +128,8 @@ final class Workflow
             'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER) || $has(PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
-            // View and manage only - an admin never acts on a booking.
+            // The ביטחון מידע commander answers a request of their system wherever its officer answers it.
+            'isOfficer' => $has(PermissionEnum::INFOSEC_OFFICER) || $has(PermissionEnum::ADMIN_INFOSEC),
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
     }
@@ -185,12 +182,94 @@ final class Workflow
     public function allowedTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
     {
         $transitions = [];
-        $isTransportation = $this->transportationBookingTypeId !== null && $bookingTypeId === $this->transportationBookingTypeId;
+        $moves = [...$this->turnTransitions($current, $flags, $bookingTypeId, $hold), ...$this->skipTransitions($current, $flags, $bookingTypeId, $hold)];
 
-        $holds = function (array &$transitions) use ($current, $isTransportation): void {
-            if (!$isTransportation) {
-                return;
-            }
+        foreach ($moves as $transition) {
+            $transitions[$transition['status']->value] ??= $transition;
+        }
+
+        return array_values($transitions);
+    }
+
+    private function turnTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
+    {
+        $isAdmin = !empty($flags['isAdmin']);
+        $isControlOfficer = $isAdmin || !empty($flags['isControlOfficer']);
+        $isViceApprover = $isAdmin || !empty($flags['isViceApprover']);
+        $isApprover = $isAdmin || !empty($flags['isApprover']);
+        $isOfficer = !empty($flags['isOfficer']);
+        $except = $hold ?? $current;
+
+        return match ($this->stageOf($current, $bookingTypeId)) {
+            BookingStageEnum::CONTROL_OFFICER => $isControlOfficer ? $this->controlOfficerMoves($except, $bookingTypeId) : [],
+            BookingStageEnum::VICE_APPROVER => $isViceApprover ? $this->viceApproverMoves($except, $bookingTypeId) : ($isOfficer ? $this->officerMoves() : []),
+            BookingStageEnum::APPROVER => $isApprover ? $this->approverMoves($except, $bookingTypeId) : ($isOfficer ? $this->officerMoves() : []),
+            BookingStageEnum::SUPPLIER_FILES,
+            BookingStageEnum::SUPPLIER_APPROVAL,
+            BookingStageEnum::SUPPLIER_NUMBER => $isApprover ? $this->approverMoves($except, $bookingTypeId) : [],
+            BookingStageEnum::EXTERNAL_PARTY => $isApprover ? $this->finalDecisionMoves() : [],
+            BookingStageEnum::BARBER => $isApprover ? $this->barberMoves() : [],
+            BookingStageEnum::REALIZATION => $isApprover || $isOfficer ? $this->closingMoves() : [],
+            BookingStageEnum::CLOSED => [],
+        };
+    }
+
+    private function skipTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
+    {
+        $stage = $this->stageOf($current, $bookingTypeId);
+        $moves = [];
+
+        if (!empty($flags['isViceApprover']) && $stage === BookingStageEnum::CONTROL_OFFICER) {
+            $moves = $this->viceApproverMoves($hold ?? $current, $bookingTypeId);
+        }
+
+        $belowTheApprover = in_array($stage, [BookingStageEnum::CONTROL_OFFICER, BookingStageEnum::VICE_APPROVER], true);
+
+        if ((!empty($flags['isApprover']) || !empty($flags['isAdmin'])) && $belowTheApprover) {
+            $moves = [...$moves, ...$this->finalDecisionMoves(), ...$this->externalPartyMoves($bookingTypeId)];
+        }
+
+        return $moves;
+    }
+
+    private function controlOfficerMoves(Status $except, int $bookingTypeId): array
+    {
+        return [
+            ['status' => Status::CONTROL_OFFICER_APPROVED, 'label' => 'אישור והעברה לגורם המטפל'],
+            ['status' => Status::CONTROL_OFFICER_REJECTED, 'label' => 'דחייה'],
+            ...$this->holdMoves($except, $bookingTypeId),
+            ...$this->externalPartyMoves($bookingTypeId),
+        ];
+    }
+
+    private function viceApproverMoves(Status $except, int $bookingTypeId): array
+    {
+        return [
+            ['status' => Status::VICE_APPROVER_APPROVED, 'label' => 'אישור והעברה למפקד התחום'],
+            ['status' => Status::VICE_APPROVER_REJECTED, 'label' => 'דחייה'],
+            ...$this->holdMoves($except, $bookingTypeId),
+            ...$this->externalPartyMoves($bookingTypeId),
+        ];
+    }
+
+    private function approverMoves(Status $except, int $bookingTypeId): array
+    {
+        return [...$this->finalDecisionMoves(), ...$this->holdMoves($except, $bookingTypeId), ...$this->externalPartyMoves($bookingTypeId)];
+    }
+
+    private function finalDecisionMoves(): array
+    {
+        return [
+            ['status' => Status::APPROVED, 'label' => 'אישור סופי'],
+            ['status' => Status::REJECTED, 'label' => 'דחייה סופית'],
+        ];
+    }
+
+    private function holdMoves(Status $except, int $bookingTypeId): array
+    {
+        if ($this->transportationBookingTypeId === null || $bookingTypeId !== $this->transportationBookingTypeId) {
+            return [];
+        }
 
         $labels = [
             Status::PENDING_FILE->value => 'העבר לממתין לקבצים מהלקוח',
@@ -199,73 +278,55 @@ final class Workflow
         ];
         $moves = [];
 
-            foreach ([Status::PENDING_FILE, Status::PENDING_PROCESSING, Status::PENDING_APPROVED] as $hold) {
-                if ($hold !== $current) {
-                    $transitions[] = ['status' => $hold, 'label' => $labels[$hold->value]];
-                }
+        foreach ([Status::PENDING_FILE, Status::PENDING_PROCESSING, Status::PENDING_APPROVED] as $hold) {
+            if ($hold !== $except) {
+                $moves[] = ['status' => $hold, 'label' => $labels[$hold->value]];
             }
-        };
-
-        switch ($this->stageOf($current, $bookingTypeId)) {
-            case BookingStageEnum::CONTROL_OFFICER:
-                if (!empty($flags['isControlOfficer'])) {
-                    $transitions[] = ['status' => Status::CONTROL_OFFICER_APPROVED, 'label' => 'אישור והעברה לגורם המטפל'];
-                    $transitions[] = ['status' => Status::CONTROL_OFFICER_REJECTED, 'label' => 'דחייה'];
-                    $holds($transitions);
-                }
-                break;
-
-            case BookingStageEnum::VICE_APPROVER:
-                if (!empty($flags['isViceApprover'])) {
-                    $transitions[] = ['status' => Status::VICE_APPROVER_APPROVED, 'label' => 'אישור והעברה למפקד התחום'];
-                    $transitions[] = ['status' => Status::VICE_APPROVER_REJECTED, 'label' => 'דחייה'];
-                    $holds($transitions);
-                }
-                break;
-
-            case BookingStageEnum::APPROVER:
-            case BookingStageEnum::SUPPLIER_FILES:
-            case BookingStageEnum::SUPPLIER_APPROVAL:
-            case BookingStageEnum::SUPPLIER_NUMBER:
-                if (!empty($flags['isApprover'])) {
-                    $transitions[] = ['status' => Status::APPROVED, 'label' => 'אישור סופי'];
-                    $transitions[] = ['status' => Status::REJECTED, 'label' => 'דחייה סופית'];
-                    $holds($transitions);
-                }
-                break;
-
-            case BookingStageEnum::REALIZATION:
-                if ($this->barberBookingTypeId !== null && $bookingTypeId === $this->barberBookingTypeId && !empty($flags['isViceApprover'])) {
-                    $transitions[] = ['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור על ידי הספר'];
-                }
-
-                if (!empty($flags['isApprover'])) {
-                    if ($bookingTypeId !== $this->barberBookingTypeId) {
-                        $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
-                    }
-
-                    $transitions[] = ['status' => Status::CANCELED_BY_APPROVER, 'label' => 'ביטול קריאה'];
-                }
-                break;
-
-            case BookingStageEnum::BARBER_DONE:
-                if (!empty($flags['isApprover'])) {
-                    $transitions[] = ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'];
-                    $transitions[] = ['status' => Status::CANCELED_BY_APPROVER, 'label' => 'ביטול קריאה'];
-                }
-                break;
-
-            case BookingStageEnum::CLOSED:
-                break;
         }
 
-        return $transitions;
+        return $moves;
     }
 
-    /** Single source for the UI buttons and the server check. @param iterable<string> $permissionNames @return array<int, array{status: Status, label: string}> */
-    public function availableActions(Status $current, iterable $permissionNames, int $bookingTypeId): array
+    private function externalPartyMoves(int $bookingTypeId): array
     {
-        return $this->allowedTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId);
+        if (!$this->hasWaitingForExternalParty($bookingTypeId)) {
+            return [];
+        }
+
+        return [['status' => Status::WAITING_FOR_EXTERNAL_PARTY, 'label' => 'העבר לממתין לגורם חיצוני']];
+    }
+
+    private function barberMoves(): array
+    {
+        return [
+            ['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור על ידי הספר'],
+            ['status' => Status::CANCELED_BY_BARBER, 'label' => 'דחייה על ידי הספר'],
+        ];
+    }
+
+    private function officerMoves(): array
+    {
+        return [
+            ['status' => Status::APPROVED, 'label' => 'אישור הבקשה'],
+            ['status' => Status::REJECTED, 'label' => 'דחיית הבקשה'],
+        ];
+    }
+
+    private function closingMoves(): array
+    {
+        return [
+            ['status' => Status::COMPLETED, 'label' => 'סיום קריאה'],
+            ['status' => Status::CANCELED_BY_APPROVER, 'label' => 'ביטול קריאה'],
+        ];
+    }
+
+    public function availableActions(Status $current, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): array
+    {
+        if (($route = $this->routeFor($bookingTypeId)) !== null) {
+            return $this->routeActions($route, $current, $permissionNames, $bookingTypeId);
+        }
+
+        return $this->allowedTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId, $hold);
     }
 
     /** @param iterable<string> $permissionNames */

@@ -16,6 +16,7 @@ use App\Http\Controllers\ManagementSettingsController;
 use App\Http\Controllers\ManagementSyncController;
 use App\Http\Controllers\RequesterController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VaticanSyncController;
 use Illuminate\Support\Facades\Route;
 
 Route::controller(AuthController::class)->group(function () {
@@ -46,6 +47,7 @@ Route::controller(RequesterController::class)
             // The blank form of a type, for the requester to fill in by hand and scan back as an attachment.
             Route::get('/form-template/{bookingTypeId}', 'formTemplate')->whereNumber('bookingTypeId');
             Route::get('/counters', 'counters');
+            Route::get('/ranks', 'ranks');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');
     });
@@ -94,13 +96,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::post('/settings/references/{id}/impact', 'restrictionImpact')->whereNumber('id');
         });
 
-<<<<<<< HEAD
-        // Dashboard and figures; the main screen, the domain dashboard and bottlenecks are checked in the service.
-=======
->>>>>>> e3c4e757eabb7565ca69cfefec5252e95b7bd336
         Route::controller(ManagementInsightController::class)->group(function () {
-            // Main screen: here too, since a commander over several domains picks one on it.
-            Route::get('/home', 'home');
             Route::get('/me', 'me');
             Route::get('/catalog', 'catalog');
             Route::get('/overview', 'overview');
@@ -148,6 +144,9 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                 });
 
             Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
+            // A person's phone, and their rank while Vatican gives none; the ranks to pick from.
+            Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
+            Route::get('/users/ranks', [ManagementOrgController::class, 'userRanks']);
         });
     });
 
@@ -194,11 +193,22 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::delete('/remove-option/{formFieldId}', 'removeOption');
         });
 
+        // Super admin: run a nightly Vatican sync now (one at a time per kind).
+        Route::controller(VaticanSyncController::class)->group(function () {
+            Route::post('/vatican/sync-units', 'syncUnits');
+            Route::post('/vatican/sync-ranks', 'syncRanks');
+            Route::post('/vatican/sync-users', 'syncUsers');
+            // The sync screen's polling: what is running, and how one run ended.
+            Route::get('/vatican/sync-runs/active', 'activeRuns');
+            Route::get('/vatican/sync-runs/{id}', 'showRun')->whereNumber('id');
+        });
+
         Route::controller(ManagementOrgController::class)->group(function () {
             Route::get('/org', 'listing');
             // Super admin: a user's unit (and the department within it).
             Route::put('/users/{uuid}/unit', 'setUserUnit')->whereUuid('uuid');
             Route::get('/org/vatican-units', 'vaticanUnits');
+            Route::get('/org/ranks', 'ranks');
             Route::post('/org/units', 'createUnit');
             Route::put('/org/units/{id}', 'updateUnit')->whereNumber('id');
             Route::delete('/org/units/{id}', 'archiveUnit')->whereNumber('id');

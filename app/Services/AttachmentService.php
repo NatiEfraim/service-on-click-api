@@ -159,7 +159,7 @@ class AttachmentService
 
     public function open(AccessScope $scope, int $serial, string $kind, int $id): StreamedResponse
     {
-        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id']);
+        $booking = Booking::query()->where('serial_number', $serial)->first(['id', 'serial_number', 'unit_id', 'booking_type_id', 'department_id', 'status_id', 'parked_status_id', 'needs_infosec_approval']);
 
         if ($booking === null || !$scope->canSee($booking)) {
             throw new DomainError('לא נמצא', 404);

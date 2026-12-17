@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The super admin's manual trigger of the r2b system references stream (digital-hatch/export-system-references): the same
  * service the scheduler runs, so the bucket file, the digital_hatch_sent_files ledger and the is_exported flags all behave
- * exactly as in a scheduled round - and the next round never sends the same content twice.
+ * exactly as in a scheduled round - and the next round never sends the same content twice. With the hatch off it writes the
+ * bucket file alone, and the flags stay as they are.
  */
 class ExportSysRefEndpointTest extends HatchTestCase
 {
@@ -100,7 +101,8 @@ class ExportSysRefEndpointTest extends HatchTestCase
 
         $this->assertSame([], $result['errors']);
         $this->assertTrue($result['built']['written']);
-        $this->assertGreaterThan(0, $result['marked']);
+        $this->assertArrayNotHasKey('marked', $result);
+        $this->assertSame(0, SystemReference::where('is_exported', true)->count(), 'all of them still wait for the FTP export');
         $this->assertSame(0, DigitalHatchSentFile::where('destination', '!=', DigitalHatchSentFile::DESTINATION_BUCKET)->count());
         $this->assertSame(1, DigitalHatchSentFile::where('destination', DigitalHatchSentFile::DESTINATION_BUCKET)->count());
     }

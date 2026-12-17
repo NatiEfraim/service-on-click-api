@@ -396,9 +396,9 @@ class TransportationHoldTest extends HatchTestCase
         $this->assertTrue($booking->fresh()->is_status_exported);
     }
 
-    public function test_a_hold_is_sent_to_the_mobile_app_by_the_scheduled_export_too(): void
+    public function test_a_hold_is_in_the_file_of_the_bucket_export_too(): void
     {
-        // Without the hatch the scheduled exportBookingStatusJson command writes the same file into the bucket.
+        // Without the hatch exportBookingStatusJson:bucket writes the same row into the bucket.
         config(['services.digital-hatch.enabled' => false]);
 
         $booking = $this->booking();
@@ -413,7 +413,7 @@ class TransportationHoldTest extends HatchTestCase
 
         $this->assertSame([['serial_number' => self::SERIAL, 'status_id' => 9]], array_map(fn (array $row): array => ['serial_number' => $row['serial_number'], 'status_id' => $row['status_id']], $bookings));
         $this->assertSame('323456789', $bookings[0]['personal_id']);
-        $this->assertTrue($booking->fresh()->is_status_exported);
+        $this->assertFalse($booking->fresh()->is_status_exported, 'it still waits for the FTP export');
         $this->assertSame(SyncFile::STATE_SENT, SyncFile::firstOrFail()->state);
     }
 

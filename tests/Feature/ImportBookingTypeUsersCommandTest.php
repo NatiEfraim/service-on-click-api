@@ -7,6 +7,7 @@ use App\Enums\DepartmentEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
+use App\Models\Rank;
 use App\Models\User;
 use App\Services\ImportUsersXlsxService;
 use Database\Seeders\ProdSeeder;
@@ -22,7 +23,7 @@ use Tests\TestCase;
  * The four *:xlsx user imports of IMPORT_BOOKING_TYPE_USERS.md, each reading its own file from the bucket's import-xlsx
  * folder: everyone in the file gets its user_{id} permissions plus the common infosec + ICT ones (user_14 is skipped
  * while the clearance grant has no USER role), and everyone else loses the file's own permissions - never the common
- * ones. Each file's real shape is reproduced: headers with extra columns, the headerless maintenance file, 8-digit IDs
+ * ones, nor a סגן's or a סרן's car booking. Each file's real shape is reproduced: headers with extra columns, the headerless maintenance file, 8-digit IDs
  * whose leading zero Excel dropped, phones without their leading zero, and names with RTL-flipped brackets. Existing
  * people only have empty fields filled, never overwritten.
  */
@@ -262,6 +263,35 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->assertFalse($absent->hasDirectPermission($transportation));
         $this->assertTrue($absent->hasDirectPermission($removableMedia));
         $this->assertTrue(User::where('personal_number', '99808781')->firstOrFail()->hasDirectPermission($transportation));
+    }
+
+    /** Asked 2026-12-15: a סגן and a סרן have car booking by their rank (vatican:sync-users), in the car file or not. */
+    public function test_the_car_file_leaves_car_booking_to_a_seren_it_does_not_list(): void
+    {
+        $car = $this->permission(BookingTypeEnum::CAR_BOOKING);
+        $rankIds = [
+            '7000101' => Rank::create(['vatican_id' => '14', 'name' => 'סרן'])->id,
+            '7000102' => Rank::create(['vatican_id' => '1', 'name' => 'טוראי'])->id,
+            '7000103' => null,
+        ];
+
+        foreach ($rankIds as $personalNumber => $rankId) {
+            $person = User::factory()->create(['personal_number' => (string) $personalNumber, 'unit_id' => UnitEnum::H->value, 'rank_id' => $rankId]);
+            $person->assignRole(RoleEnum::USER->value);
+            $person->givePermissionTo($car);
+            $person->forceFill(['is_exported_role' => true])->save();
+        }
+
+        $this->putXlsx('car_booking_users.xlsx', [
+            [7716506, 123456782, 'חט"ל 99', 'ליאה', 'טל-אור', 528434874],
+        ], self::CAR_HEADERS);
+        $this->artisan('importCarBooking:xlsx')->expectsOutputToContain('kept by 1 people')->assertSuccessful();
+
+        $person = fn (string $personalNumber): User => User::where('personal_number', $personalNumber)->firstOrFail();
+        $this->assertTrue($person('7000101')->hasDirectPermission($car));
+        $this->assertTrue((bool) $person('7000101')->is_exported_role, 'nothing changed, so nothing goes out again');
+        $this->assertFalse($person('7000102')->hasDirectPermission($car));
+        $this->assertFalse($person('7000103')->hasDirectPermission($car));
     }
 
     public function test_the_in_unit_food_file_makes_its_people_control_officers_of_their_department(): void

@@ -22,10 +22,10 @@ use Illuminate\Support\Facades\Storage;
  */
 class DigitalHatchSendTest extends HatchTestCase
 {
-    /** A status file as exportBookingStatusJson:mysql leaves it in the bucket. */
+    /** A status file as an earlier run of the FTP export left it in its folder of the bucket. */
     private function putStatusFile(string $name, array $bookings): void
     {
-        $this->bucket()->put('export-json/booking-status/' . $name, json_encode(['bookings' => $bookings]));
+        $this->bucket()->put('export-json/ftp/booking-status/' . $name, json_encode(['bookings' => $bookings]));
     }
 
     private function decision(int $serial, int $statusId): array
@@ -116,7 +116,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame(3, $result['marked'], 'the three people who went out are marked as sent');
         $this->assertStringContainsString(self::RED_TO_BLACK, $result['destination']);
 
-        $json = $this->bucket()->get('export-json/users/' . $name);
+        $json = $this->bucket()->get('export-json/ftp/users/' . $name);
         $this->assertSame($json, $this->ftp()->get(self::RED_TO_BLACK . $name), 'the same bytes in the bucket and on the FTP');
         $this->assertSame(['000000001', '123456789', '223456789'], array_column(json_decode($json, true)['users'], 'personal_id'));
 
@@ -144,7 +144,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame(1, $third['marked']);
         $this->assertSame($name, $third['file']);
         $this->assertNotSame($json, $this->ftp()->get(self::RED_TO_BLACK . $name));
-        $this->assertSame($this->bucket()->get('export-json/users/' . $name), $this->ftp()->get(self::RED_TO_BLACK . $name));
+        $this->assertSame($this->bucket()->get('export-json/ftp/users/' . $name), $this->ftp()->get(self::RED_TO_BLACK . $name));
     }
 
     //----------------------------- The users file: the is_exported_role flag ------------------------------------//
@@ -356,7 +356,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->putStatusFile($new, [$this->decision(2, 4), $this->decision(3, 5)]);
 
         $this->assertSame($new, app(BookingStatusSnapshotService::class)->export()['file']);
-        $this->assertSame($this->bucket()->get('export-json/booking-status/' . $new), $this->ftp()->get(self::RED_TO_BLACK . $new));
+        $this->assertSame($this->bucket()->get('export-json/ftp/booking-status/' . $new), $this->ftp()->get(self::RED_TO_BLACK . $new));
     }
 
     //----------------------------- The booking status file: the is_status_exported flag ------------------------------------//
@@ -493,14 +493,20 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertTrue($this->ftp()->exists(self::RED_TO_BLACK . $this->statusFileName()));
     }
 
-    public function test_the_bucket_export_leaves_the_status_to_the_hatch_while_it_is_on(): void
+    public function test_the_bucket_export_leaves_the_flag_to_the_hatch(): void
     {
         $this->importBookings();
         $this->decide(5201);
 
-        $this->assertSame(['sent' => false, 'reason' => 'digital_hatch'], app(BookingStatusExportService::class)->exportStatus());
-        $this->assertFalse($this->exported(5201), 'only the hatch clears the flag');
-        $this->assertSame([], $this->bucket()->files('export-json/booking-status'));
+        $this->assertTrue(app(BookingStatusExportService::class)->exportStatus()['sent']);
+        $inBucket = json_decode($this->bucket()->get('export-json/booking-status/' . $this->statusFileName()), true)['bookings'];
+
+        $this->assertSame([5201], array_column($inBucket, 'serial_number'));
+        $this->assertFalse($this->exported(5201), 'only the hatch turns the flag');
+
+        $this->assertSame(1, app(BookingStatusSnapshotService::class)->export()['marked']);
+        $this->assertSame($inBucket, array_values($this->localStatusRows()), 'the same row by both ways');
+        $this->assertTrue($this->exported(5201));
     }
 
     //----------------------------- Each stream alone ------------------------------------//
@@ -530,8 +536,8 @@ class DigitalHatchSendTest extends HatchTestCase
 
         $this->assertSame([], [...$users['errors'], ...$status['errors']]);
         $this->assertStringContainsString('FTP', $users['destination']);
-        $this->assertSame($this->bucket()->get('export-json/users/' . $this->usersFileName()), $this->ftp()->get(self::RED_TO_BLACK . $this->usersFileName()));
-        $this->assertSame($this->bucket()->get('export-json/booking-status/' . $this->statusFileName()), $this->ftp()->get(self::RED_TO_BLACK . $this->statusFileName()));
+        $this->assertSame($this->bucket()->get('export-json/ftp/users/' . $this->usersFileName()), $this->ftp()->get(self::RED_TO_BLACK . $this->usersFileName()));
+        $this->assertSame($this->bucket()->get('export-json/ftp/booking-status/' . $this->statusFileName()), $this->ftp()->get(self::RED_TO_BLACK . $this->statusFileName()));
     }
 
 
@@ -600,7 +606,7 @@ class DigitalHatchSendTest extends HatchTestCase
 
         Queue::assertNothingPushed();
         $this->assertSame([], $this->ftp()->allFiles());
-        $this->assertSame([], $this->bucket()->files('export-json/users'));
+        $this->assertSame([], $this->bucket()->allFiles('export-json/ftp/users'));
     }
 
     public function test_an_unreachable_ftp_fails_the_run_and_the_job_instead_of_looking_like_a_success(): void

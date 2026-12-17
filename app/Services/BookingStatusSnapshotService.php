@@ -3,15 +3,18 @@
 namespace App\Services;
 
 use App\Domain\Sync\ExportFileNames;
-use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Models\Booking;
-use App\Models\SyncConflict;
 use App\Traits\GuardsDigitalHatchRuns;
 use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
+/**
+ * The booking status file to the FTP (exportBookingStatusJson:ftp): the bookings whose bookings.is_status_exported is
+ * false, and then their flag turns true. The bucket export of the same rows is BookingStatusExportService. A new status
+ * turns the flag back to false, together with the booking's version (BookingStatusRecorder).
+ */
 class BookingStatusSnapshotService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -47,7 +50,7 @@ class BookingStatusSnapshotService
                     $errors[] = $e->getMessage();
                 }
             } elseif ($built['reason'] === 'nothing_waiting') {
-                $directory = DigitalHatchFileEnum::BOOKING_STATUS->bucketDirectory();
+                $directory = DigitalHatchFileEnum::BOOKING_STATUS->ftpBucketDirectory();
                 $files = $this->storageService->listJsonFilesInBucket(DigitalHatchFileEnum::BOOKING_STATUS->fileNamePrefix(), $directory);
 
                 if ($files !== []) {
@@ -82,17 +85,18 @@ class BookingStatusSnapshotService
         });
     }
 
+    /** Writes the day's file: the bookings waiting now, beside the ones the FTP export already sent today. */
     public function run(array &$waiting = [], ?int $bookingTypeId = null, ?int $statusId = null): array
     {
-        [$rows, $waiting] = $this->waitingRows($bookingTypeId, $statusId);
+        [$rows, $waiting] = $this->statusExport->waitingRows($bookingTypeId, $statusId);
 
         if ($rows === []) {
             return ['written' => false, 'reason' => 'nothing_waiting'];
         }
 
         $fileName = ExportFileNames::bookingStatusFile(now(config('app.export_json.timezone')), (string) config('app.export_json.booking_status_prefix'));
-        $directory = DigitalHatchFileEnum::BOOKING_STATUS->bucketDirectory();
-        $existing = $this->storageService->bucketFileContents($fileName, $directory);
+        $directory = DigitalHatchFileEnum::BOOKING_STATUS->ftpBucketDirectory();
+        $existing = $this->sentToday($fileName, $directory);
 
         $inFile = [];
         foreach ((json_decode((string) $existing, true)['bookings'] ?? []) as $row) {
@@ -116,32 +120,6 @@ class BookingStatusSnapshotService
         $this->noteBucketWrite($fileName, $json);
 
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
-    }
-
-    private function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
-    {
-        $rows = [];
-        $waiting = [];
-
-        // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out. Allowing exactly the
-        // nine (rather than excluding the web-only ones) means a web-only type added later can never slip in.
-        Booking::query()
-            ->whereNotNull('serial_number')
-            ->where('is_status_exported', false)
-            ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
-            ->when($bookingTypeId !== null, fn ($q) => $q->where('booking_type_id', $bookingTypeId))
-            ->when($statusId !== null, fn ($q) => $q->where('status_id', $statusId))
-            ->whereDoesntHave('syncConflicts', fn ($conflicts) => $conflicts->where('state', SyncConflict::STATE_OPEN))
-            ->orderBy('id')
-            ->chunkById(2000, function ($bookings) use (&$rows, &$waiting): void {
-                $rows = array_replace($rows, $this->statusExport->statusRows($bookings));
-
-                foreach ($bookings as $booking) {
-                    $waiting[$booking->id] = (int) $booking->version;
-                }
-            });
-
-        return [$rows, $waiting];
     }
 
     private function markExported(array $waiting): int

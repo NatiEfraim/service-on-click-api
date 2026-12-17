@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\BookingTypeEnum;
 use App\Http\Requests\StoreBookingRequest;
+use App\Models\Rank;
 use App\Services\BookingSuperAdminManagementService;
 use App\Services\PersonLookupService;
 use App\Services\RequesterService;
@@ -140,5 +141,16 @@ class RequesterController extends Controller
     public function counters(): JsonResponse
     {
         return response()->json(['data' => $this->requesterService->getCounters()], Response::HTTP_OK);
+    }
+
+    /** GET /requester/ranks: the active ranks to pick from, for a requester whose rank is not given by SAP / Vatican. */
+    public function ranks(): JsonResponse
+    {
+        $ranks = Rank::query()->where('is_active', true)->orderBy('id')->get(['id', 'name'])
+            ->map(fn (Rank $rank): array => ['id' => (int) $rank->id, 'name' => (string) $rank->name])
+            ->values()
+            ->all();
+
+        return response()->json(['data' => $ranks], Response::HTTP_OK);
     }
 }

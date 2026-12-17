@@ -12,7 +12,7 @@ class ExportSysRefJsonBucketCommand extends Command
 {
     protected $signature = 'exportSysRefJson:bucket {--sync}';
 
-    protected $description = 'Write the r2b system references file to the bucket (hatch-off path).';
+    protected $description = 'Write the r2b system references file to the bucket: the settings with is_exported false, which stay false for the FTP export.';
 
     public function handle(): int
     {

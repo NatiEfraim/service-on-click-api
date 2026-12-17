@@ -27,9 +27,9 @@ class AttachmentTest extends ImportJsonTestCase
         return $this->actingAsPersonalNumber($personalNumber);
     }
 
-    private function import(): array
+    private function import(): void
     {
-        return app(ImportBookingService::class)->importFromBucket(sync: true);
+        app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
     /** A booking with two files (a pdf and a document) and one image, as the mobile export names them: no extension. */
@@ -53,10 +53,8 @@ class AttachmentTest extends ImportJsonTestCase
     {
         $this->putBookingWithAttachments();
 
-        $first = $this->import();
+        $this->import();
 
-        $this->assertSame([], $first['errors']);
-        $this->assertSame(3, $first['files'][0]['stats']['attachments_added']);
         $this->assertSame(2, File::count());
         $this->assertSame(1, Image::count());
 
@@ -68,11 +66,15 @@ class AttachmentTest extends ImportJsonTestCase
         $this->assertSame(self::FILES_DIRECTORY . '/' . self::PDF, File::where('name', self::PDF)->value('path'));
 
         // The same file read again (the mobile side sends full records again after a restart): nothing is added, nothing changes.
+        $beforeBooking = $booking->getAttributes();
+        $beforeFiles = File::orderBy('id')->get()->toArray();
+        $beforeImages = Image::orderBy('id')->get()->toArray();
         $this->putBookingWithAttachments();
-        $second = $this->import();
+        $this->import();
 
-        $this->assertSame(0, $second['files'][0]['stats']['attachments_added']);
-        $this->assertSame(1, $second['files'][0]['stats']['unchanged']);
+        $this->assertSame($beforeBooking, $booking->fresh()->getAttributes());
+        $this->assertSame($beforeFiles, File::orderBy('id')->get()->toArray());
+        $this->assertSame($beforeImages, Image::orderBy('id')->get()->toArray());
         $this->assertSame(2, File::count());
         $this->assertSame(1, Image::count());
     }
@@ -83,10 +85,11 @@ class AttachmentTest extends ImportJsonTestCase
         $this->import();
 
         $this->putBookingFile([$this->foodBooking(2001, ['files' => [['file_id' => 7, 'path' => self::PDF], ['file_id' => 9, 'path' => 'SrvOnClickFiles_new_one']]])]);
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['attachments_added']);
-        $this->assertSame(1, $result['files'][0]['stats']['updated']);
+        $this->assertSame(3, File::count());
+        $this->assertSame(1, Image::count());
+        $this->assertEqualsCanonicalizing([self::PDF, self::DOC, 'SrvOnClickFiles_new_one'], Booking::where('serial_number', 2001)->firstOrFail()->files()->pluck('name')->all());
         $this->assertSame(3, Booking::where('serial_number', 2001)->firstOrFail()->files()->count());
     }
 
@@ -103,10 +106,10 @@ class AttachmentTest extends ImportJsonTestCase
             ]]),
         ]);
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame([], $result['errors']);
-        $this->assertSame(1, $result['files'][0]['stats']['created']);
+        $this->assertSame(1, Booking::where('serial_number', 2002)->count());
+        $this->assertSame(['SrvOnClickFiles_ok_1'], Booking::where('serial_number', 2002)->firstOrFail()->files()->pluck('name')->all());
         $this->assertSame(['SrvOnClickFiles_ok_1'], File::pluck('name')->all());
     }
 
@@ -125,7 +128,8 @@ class AttachmentTest extends ImportJsonTestCase
         $this->assertTrue($pdf['available']);
         $this->assertSame('application/pdf', $pdf['mime']);
         $this->assertTrue($pdf['inline']);
-        $this->assertSame(self::API . '/bookings/2001/attachments/file/' . $pdf['id'], $pdf['url']);
+        $this->assertStringContainsString(self::PDF . '.pdf', $pdf['url']);
+        $this->assertStringContainsString('expiration=', $pdf['url']);
 
         $this->assertFalse($attachments[self::DOC]['available']);
         $this->assertNull($attachments[self::DOC]['url']);

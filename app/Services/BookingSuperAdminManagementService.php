@@ -526,6 +526,7 @@ class BookingSuperAdminManagementService
 
             $optionsBefore = $this->optionSnapshot($formFieldId);
 
+            $this->assertOptionTreeOwnership($formFieldId, $fieldOptions, true);
             foreach ($fieldOptions as $optionData) {
                 $this->saveOrUpdateOptionRecursively(data: $optionData, formFieldId: $formFieldId,parentId: null,SelectedFieldTypes: $SelectedFieldTypes);
             }
@@ -560,6 +561,7 @@ class BookingSuperAdminManagementService
             if (!is_array($roots))
                 $roots = [];
 
+            $this->assertOptionTreeOwnership($formFieldId, $roots);
             foreach ($roots as $node) {
                 $this->syncOptionRecursively(options: $node, formFieldId: $formFieldId, parentId: null);
             }
@@ -1197,12 +1199,68 @@ class BookingSuperAdminManagementService
     }
 
 
+    private function ownedOption(?int $formFieldId, mixed $id): OptionField
+    {
+        if (!$formFieldId || filter_var($id, FILTER_VALIDATE_INT) === false) {
+            throw new DomainError('Invalid option ownership', 422);
+        }
+        $option = OptionField::query()->where('form_field_id', $formFieldId)->find($id);
+        if (!$option) {
+            throw new DomainError('Invalid option ownership', 422);
+        }
+        return $option;
+    }
+
+    /** Validate the final graph before writing; moves inside this field remain allowed. */
+    private function assertOptionTreeOwnership(int $formFieldId, array $nodes, bool $explicitParents = false): void
+    {
+        $parents = [];
+        $walk = function (array $nodes, int|string|null $parent = null) use (&$walk, &$parents, $formFieldId, $explicitParents): void {
+            foreach ($nodes as $node) {
+                if (!is_array($node)) {
+                    throw new DomainError('Invalid option tree', 422);
+                }
+                $id = isset($node['option_id']) ? (int) $this->ownedOption($formFieldId, $node['option_id'])->id : 'new:' . count($parents);
+                if (array_key_exists($id, $parents)) {
+                    throw new DomainError('Duplicate option in tree', 422);
+                }
+                $explicit = isset($node['parent_option_id']) ? (int) $this->ownedOption($formFieldId, $node['parent_option_id'])->id : null;
+                if ($parent !== null && $explicit !== null && $explicit !== $parent) {
+                    throw new DomainError('Conflicting option parent', 422);
+                }
+                // The legacy updater retains existing parents rather than moving existing options.
+                $parents[$id] = $explicitParents && is_int($id)
+                    ? $this->ownedOption($formFieldId, $id)->option_field_id
+                    : ($explicitParents ? ($explicit ?? $parent) : $parent);
+                $children = $node['option_fields'] ?? [];
+                if (!is_array($children)) {
+                    throw new DomainError('Invalid option tree', 422);
+                }
+                $walk($children, $id);
+            }
+        };
+        $walk($nodes);
+        foreach (array_keys($parents) as $id) {
+            $visited = [];
+            while ($id !== null) {
+                if (isset($visited[$id])) {
+                    throw new DomainError('Cyclic option ancestry', 422);
+                }
+                $visited[$id] = true;
+                $id = array_key_exists($id, $parents) ? $parents[$id] : $this->ownedOption($formFieldId, $id)->option_field_id;
+            }
+        }
+    }
+
     /** Recursively creates or updates options and their children. */
     public function syncOptionRecursively(array $options, ?int $formFieldId = null, ?int $parentId = null): void
     {
         
         try {
 
+            if ($parentId !== null) {
+                $this->ownedOption($formFieldId, $parentId);
+            }
             $children = $options['option_fields'] ?? [];
             $hasChildren = is_array($children) && count($children) > 0;
             $hasCategory = (int) ($options['has_category'] ?? 0);
@@ -1215,7 +1273,7 @@ class BookingSuperAdminManagementService
 
             $option = null;
             if (!empty($optionId)) {
-                $option = OptionField::where('id', $optionId)->first(); 
+                $option = $this->ownedOption($formFieldId, $optionId);
             }
             
             $code = array_key_exists('code', $options) ? (trim((string) $options['code']) === '' ? null : trim((string) $options['code'])) : null;
@@ -1307,7 +1365,7 @@ class BookingSuperAdminManagementService
 
         $data['option_field_id'] = $data['parent_option_id'] ?? $parentId;
         $option = isset($data['option_id'])
-            ? OptionField::where('id',$data['option_id'])->first() ?? null
+            ? $this->ownedOption($formFieldId, $data['option_id'])
             : null;
     
 

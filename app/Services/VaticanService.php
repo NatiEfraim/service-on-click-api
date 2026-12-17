@@ -13,7 +13,7 @@ class VaticanService
     private const USER_COLUMNS = 'firstName,surname,personalId,phoneNumber,population,rank,unit,division,branch,section';
 
     /** What the nightly user sync needs of each person of a unit (vatican:sync-users). */
-    private const UNIT_USER_COLUMNS = 'personalNumber,firstName,surname,personalId,phoneNumber';
+    private const UNIT_USER_COLUMNS = 'personalNumber,firstName,surname,personalId,phoneNumber,rank';
 
     /** A guard against a paging that never ends: far above any unit's head count. */
     private const MAX_PAGES = 1000;
@@ -53,9 +53,48 @@ class VaticanService
     }
 
     /**
-     * Every person of a Vatican unit, all pages: [['personal_number', 'personal_id', 'full_name', 'phone'], ...].
+     * Every rank Vatican knows (GET /api/ranks, one list): [['vatican_id' => '1', 'name' => 'טוראי', 'sap_id' => '91'], ...].
+     * Read like the units: the id as `value` or `id`, the name as `name` or `label`, a rank Vatican deleted (deleted_at
+     * set) left out. Only the id is a must - a rank without a name or a sap_id comes with null there. An id listed twice
+     * counts once (the first).
+     * @return HttpStatusCodeEnum|array<int, array{vatican_id: string, name: ?string, sap_id: ?string}>
+     */
+    public function ranks(): HttpStatusCodeEnum|array
+    {
+        $result = $this->request('/api/ranks');
+
+        if ($result instanceof HttpStatusCodeEnum) {
+            return $result;
+        }
+
+        $ranks = [];
+
+        foreach ($this->rows($result) as $row) {
+            if (!is_array($row) || !empty($row['deleted_at'] ?? ($row['deletedAt'] ?? null))) {
+                continue;
+            }
+
+            $id = $this->text($row['value'] ?? ($row['id'] ?? null));
+
+            if ($id === null || isset($ranks[$id])) {
+                continue;
+            }
+
+            $ranks[$id] = [
+                'vatican_id' => $id,
+                'name' => $this->text($row['name'] ?? ($row['label'] ?? null)),
+                'sap_id' => $this->text($row['sap_id'] ?? ($row['sapId'] ?? null)),
+            ];
+        }
+
+        return array_values($ranks);
+    }
+
+    /**
+     * Every person of a Vatican unit, all pages: [['personal_number', 'personal_id', 'full_name', 'phone', 'rank'], ...],
+     * rank as rankOf() gives it.
      * Fails as a whole (an HttpStatusCodeEnum) when any page fails, so a half-read unit is never taken for the whole of it.
-     * @return HttpStatusCodeEnum|array<int, array{personal_number: ?string, personal_id: ?string, full_name: ?string, phone: ?string}>
+     * @return HttpStatusCodeEnum|array<int, array{personal_number: ?string, personal_id: ?string, full_name: ?string, phone: ?string, rank: ?array{vatican_id: ?string, name: ?string}}>
      */
     public function unitUsers(string $vaticanUnitId): HttpStatusCodeEnum|array
     {
@@ -98,7 +137,7 @@ class VaticanService
         return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
     }
 
-    /** @return array{personal_number: ?string, personal_id: ?string, full_name: ?string, phone: ?string} */
+    /** @return array{personal_number: ?string, personal_id: ?string, full_name: ?string, phone: ?string, rank: ?array{vatican_id: ?string, name: ?string}} */
     private function personRow(array $row): array
     {
         $firstName = $this->text($row['first_name'] ?? ($row['firstName'] ?? null));
@@ -110,7 +149,21 @@ class VaticanService
             'personal_id' => UserService::normalizePersonalId($row['personal_id'] ?? ($row['personalId'] ?? null)),
             'full_name' => $parts === [] ? null : implode(' ', $parts),
             'phone' => PhoneNumber::normalize($row['phone_number'] ?? ($row['phoneNumber'] ?? null)),
+            'rank' => $this->rankOf($row['rank'] ?? null),
         ];
+    }
+
+    /**
+     * A person's rank as Vatican gives it - an object: its id (as `value` or `id`, like the rank list) and its name; a
+     * bare name is read too. Null when Vatican gives none.
+     * @return ?array{vatican_id: ?string, name: ?string}
+     */
+    private function rankOf(mixed $rank): ?array
+    {
+        $id = is_array($rank) ? $this->text($rank['value'] ?? ($rank['id'] ?? null)) : null;
+        $name = is_array($rank) ? $this->text($rank['name'] ?? ($rank['label'] ?? null)) : $this->text($rank);
+
+        return $id === null && $name === null ? null : ['vatican_id' => $id, 'name' => $name];
     }
 
     /** The rows of an answer: a plain list, or the list under `data` / `items`. */

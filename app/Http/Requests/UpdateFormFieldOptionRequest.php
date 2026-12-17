@@ -47,6 +47,9 @@ class UpdateFormFieldOptionRequest extends FormRequest
             ];
            
             $optionFields = $this->input('option_fields');
+            if (!is_array($optionFields)) {
+                throw ValidationException::withMessages(['option_fields' => 'Invalid option tree']);
+            }
             $multiSelectedOptions=[
                 FieldTypeEnum::SELECT->value,
                 FieldTypeEnum::RADIO->value,
@@ -99,61 +102,24 @@ class UpdateFormFieldOptionRequest extends FormRequest
     {
        
 
-        foreach ($data as $key => $value) {
-        
-            if (!isset($value['has_category'])) {
+        foreach ($data as $value) {
+            if (!is_array($value) || !isset($value['has_category'])
+                || !in_array($value['has_category'], [true, false, 0, 1, '0', '1'], true)) {
                 return false;
             }
-
-            if (!isset($value['option_fields']) && ($value['has_category'] == false)) {
-
-                if (!isset($value['option_name'])) {
-                   return false;
+            foreach (['option_id', 'parent_option_id'] as $key) {
+                if (isset($value[$key]) && (filter_var($value[$key], FILTER_VALIDATE_INT) === false
+                    || !OptionField::query()->where('form_field_id', $formFieldId)->whereKey($value[$key])->exists())) {
+                    return false;
                 }
-                return true;
             }
-
-            if (isset($value['option_id'])) {
-
-                $optionField = OptionField::where('id', $value['option_id'])
-                    ->where('form_field_id', $formFieldId)
-                    ->first();
-
-                if (!$optionField) {
-                    return false;
-                }
-
-                if (in_array($optionField->field_type_id, $multySelectedOptions) && $value['has_category'] == true) {
-
-                    if (!isset($value['option_fields']) || (!is_array($value['option_fields']))) {
-                        return false;
-                    }
-
-                    $valid = $this->validateSelectOptionsRecursive(
-                        formFieldId: $formFieldId,
-                        data: $value['option_fields'],
-                        multySelectedOptions: $multySelectedOptions
-                    );
-
-                    if (!$valid) {
-                        return false;
-                    }
-                } 
-            }else if ($value['has_category'] == true) {
-                if (isset($value['option_fields']) && !is_array($value['option_fields'])) {
-                   return false;
-                }
-                $valid = $this->validateSelectOptionsRecursive(
-                    formFieldId: $formFieldId,
-                    data: $value['option_fields'],
-                    multySelectedOptions: $multySelectedOptions
-                );
-                if (!$valid) {
-                    return false;
-                }
-            } 
-
-           
+            if (!isset($value['option_id']) && (!isset($value['option_name']) || !is_string($value['option_name']) || trim($value['option_name']) === '')) {
+                return false;
+            }
+            if (isset($value['option_fields']) && (!is_array($value['option_fields'])
+                || !$this->validateSelectOptionsRecursive($formFieldId, $value['option_fields'], $multySelectedOptions))) {
+                return false;
+            }
         }
         return true;
     }

@@ -9,11 +9,12 @@ use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * Nightly at 00:15 (routes/console.php), after the units: the people of חט"ל from Vatican.
+ * Nightly at 00:15 (routes/console.php), after the units and the ranks: the people of חט"ל from Vatican, each with their
+ * rank (users.rank_id); a סגן or a סרן gets role USER with user_1, so they can book a car in both applications.
  *
  * By hand: `php artisan vatican:sync-users --dry-run` pulls the real people and runs the whole sync - who would be
  * created, updated, restored and deleted - then undoes every change. Run vatican:sync-units first (for real) if the
- * Vatican list is still empty, or חט"ל is not linked yet.
+ * Vatican list is still empty, or חט"ל is not linked yet, and vatican:sync-ranks if the ranks table is still empty.
  *
  * `--report="C:\path\file.xlsx"` also writes every person the sync touched to an Excel file, with each one's
  * details before and after. With --dry-run it shows what WOULD happen.
@@ -31,9 +32,11 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
         'personal_id' => 'ת"ז',
         'full_name' => 'שם מלא',
         'phone' => 'טלפון',
+        'rank' => 'דרגה',
         'unit_id' => 'יחידה (id)',
         'is_deleted' => 'מחוק',
         'roles' => 'תפקידים',
+        'car_booking' => 'הזמנת רכב',
         'bookings' => 'קריאות',
     ];
 

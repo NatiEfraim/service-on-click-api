@@ -111,15 +111,15 @@ class Unit extends Model
                 static::releaseApplicationId((int) $unit->application_id, (int) $unit->getKey());
             }
         });
+    }
 
-        // A field the org file carries changed: the unit goes out again in the next org file - a deleted unit too, one
-        // last time, with is_deleted true. The letter counts because it answers while application_name is empty.
-        // markExported() writes with toBase(), which fires no event, so marking a unit as sent does not reset it here.
-        static::updating(function (Unit $unit): void {
-            if ($unit->isDirty(['name', 'application_id', 'application_name', 'is_deleted']) && !$unit->isDirty('is_exported')) {
-                $unit->is_exported = false;
-            }
-        });
+    /**
+     * MarksExportedRows: the fields of the org file. A deleted unit goes out too, one last time, with is_deleted true. The
+     * letter counts because it answers while application_name is empty.
+     */
+    protected static function exportedFields(): array
+    {
+        return ['name', 'application_id', 'application_name', 'is_deleted'];
     }
 
     /** Display name: the internal name, else the unit's letter. */

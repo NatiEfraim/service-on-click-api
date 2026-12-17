@@ -95,11 +95,7 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->assertSame('transition 1->3 not allowed', $denied->reason);
     }
 
-<<<<<<< HEAD
-    public function test_the_admin_and_the_approver_wait_for_the_vice_approver(): void
-=======
     public function test_the_approver_may_skip_the_vice_approver_and_approve_finally(): void
->>>>>>> e3c4e757eabb7565ca69cfefec5252e95b7bd336
     {
         $booking = $this->booking();
 
@@ -702,12 +698,6 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->bookingWithDateAndTime();
         $url = '/api/bookings-approver-management/bookings/800000001/values';
 
-<<<<<<< HEAD
-        // The booking is at the approver's stage: the vice approver (a handler) does not even see it; the approver and the admin share that turn.
-        $this->as(self::VICE_APPROVER)->putJson('/api/bookings-approver-management/bookings/800000001/values', $body)->assertNotFound();
-        $this->as(self::APPROVER)->putJson('/api/bookings-approver-management/bookings/800000001/values', $body)->assertOk();
-        $this->as(self::ADMIN)->putJson('/api/bookings-approver-management/bookings/800000001/values', ['values' => ['3' => '13:00'], 'version' => 2])->assertOk();
-=======
         // The booking is at the approver's stage: the vice approver (a handler) does not even see it, and the admin holds the turn.
         $this->as(self::VICE_APPROVER)->putJson($url, ['values' => ['3' => '12:00'], 'version' => 1])->assertNotFound();
         $this->as(self::ADMIN)->putJson($url, ['values' => ['3' => '12:00'], 'version' => 1])->assertOk();
@@ -716,7 +706,6 @@ class BookingWorkflowTest extends ManagementTestCase
         Booking::where('serial_number', self::SERIAL)->update(['status_id' => 1]);
         $this->as(self::APPROVER)->putJson($url, ['values' => ['3' => '13:00'], 'version' => 2])->assertForbidden();
         $this->as(self::VICE_APPROVER)->putJson($url, ['values' => ['3' => '13:00'], 'version' => 2])->assertOk();
->>>>>>> e3c4e757eabb7565ca69cfefec5252e95b7bd336
     }
 
     //----------------------------- Audit -------------------------------------//

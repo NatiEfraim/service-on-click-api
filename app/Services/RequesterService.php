@@ -11,6 +11,7 @@ use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
+use App\Http\Middleware\ApplyViewAs;
 use App\Http\Requests\StoreBookingRequest;
 use App\Http\Resources\RequesterFormResource;
 use App\Models\ApplicationLog;
@@ -143,61 +144,78 @@ class RequesterService
         $user = Auth::user();
         $unitId = (int) $user->unit_id;
 
-        return DB::transaction(function () use ($request, $bookingTypeId, $user, $unitId): Booking {
-            $webOnly = BookingTypeEnum::isWebOnlyId($bookingTypeId);
+        $uploadedKeys = [];
 
-            $fields = FormField::where('booking_type_id', $bookingTypeId)
-                ->where('unit_id', $unitId)
-                ->get()
-                ->keyBy('id');
+        try {
+            return DB::transaction(function () use ($request, $bookingTypeId, $user, $unitId, &$uploadedKeys): Booking {
+                $webOnly = BookingTypeEnum::isWebOnlyId($bookingTypeId);
 
-            [$values, $lookup, $person] = $this->applyPersonLookup($fields, $request->input('values', []));
+                $fields = FormField::where('booking_type_id', $bookingTypeId)
+                    ->where('unit_id', $unitId)
+                    ->get()
+                    ->keyBy('id');
 
-            // The gate reads the looked-up person, never the browser: it must run after the lookup and before the status.
-            $gate = $this->infosecGate($bookingTypeId, $fields, $values, $person);
-            $initialStatus = app(Workflow::class)->initialStatus($bookingTypeId, $gate['required']);
+                [$values, $lookup, $person] = $this->applyPersonLookup($fields, $request->input('values', []));
 
-            $booking = Booking::create([
-                'unit_id' => $unitId,
-                'booking_type_id' => $bookingTypeId,
-                'user_id' => $user->id,
-                'status_id' => $initialStatus->value,
-                'status_source' => 'web',
-                'status_changed_at' => now(),
-                'is_exported' => false,
-                'is_status_exported' => $webOnly,
-                'needs_infosec_approval' => $gate['required'],
-            ]);
+                // The gate reads the looked-up person, never the browser: it must run after the lookup and before the status.
+                $gate = $this->infosecGate($bookingTypeId, $fields, $values, $person);
+                $initialStatus = app(Workflow::class)->initialStatus($bookingTypeId, $gate['required']);
 
-            $this->storeValues($booking, $values, $fields, $request->input('option_values', []));
-            if (BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)) {
-                $this->storeFiles($booking, $request->file('files', []));
+                $booking = Booking::create([
+                    'unit_id' => $unitId,
+                    'booking_type_id' => $bookingTypeId,
+                    'user_id' => $user->id,
+                    'status_id' => $initialStatus->value,
+                    'status_source' => 'web',
+                    'status_changed_at' => now(),
+                    'is_exported' => false,
+                    'is_status_exported' => $webOnly,
+                    'needs_infosec_approval' => $gate['required'],
+                ]);
+
+                $this->storeValues($booking, $values, $fields, $request->input('option_values', []));
+                if (BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)) {
+                    $this->storeFiles($booking, $request->file('files', []), $uploadedKeys);
+                }
+                $this->storeComment($booking, $request->input('comment'));
+
+                ApplicationLog::query()->create([
+                    'booking_id' => $booking->id,
+                    'action_type_id' => ActionTypeEnum::STORE_BOOKING->value,
+                    'status_id' => $initialStatus->value,
+                    'source' => 'web',
+                    'correlation_id' => (string) Str::uuid(),
+                    'user_id' => $user->id,
+                    'is_exported' => false,
+                ]);
+
+                $this->audit->record([
+                    'action' => 'booking.create',
+                    'entity_type' => 'booking',
+                    'entity_id' => $booking->serial_number,
+                    'booking_serial' => $booking->serial_number,
+                    'unit_id' => $unitId,
+                    'booking_type_id' => $bookingTypeId,
+                    'after' => ['status_id' => $initialStatus->value, 'lookup' => $lookup, 'infosec_gate' => $gate['reason']],
+                    'source' => 'web',
+                ], $user);
+
+                return $booking->load(['bookingType', 'status']);
+            });
+        } catch (\Throwable $e) {
+            // Bucket objects are outside the transaction: remove completed uploads on any later failure.
+            foreach ($uploadedKeys as $objectKey) {
+                try {
+                    if (!$this->storageService->deleteFile($objectKey)) {
+                        Log::warning('RequesterService: could not clean up a rolled-back attachment');
+                    }
+                } catch (\Throwable $cleanupError) {
+                    Log::warning('RequesterService: attachment cleanup failed: ' . $cleanupError->getMessage());
+                }
             }
-            $this->storeComment($booking, $request->input('comment'));
 
-            ApplicationLog::query()->create([
-                'booking_id' => $booking->id,
-                'action_type_id' => ActionTypeEnum::STORE_BOOKING->value,
-                'status_id' => $initialStatus->value,
-                'source' => 'web',
-                'correlation_id' => (string) Str::uuid(),
-                'user_id' => $user->id,
-                'is_exported' => false,
-            ]);
-
-            $this->audit->record([
-                'action' => 'booking.create',
-                'entity_type' => 'booking',
-                'entity_id' => $booking->serial_number,
-                'booking_serial' => $booking->serial_number,
-                'unit_id' => $unitId,
-                'booking_type_id' => $bookingTypeId,
-                'after' => ['status_id' => $initialStatus->value, 'lookup' => $lookup, 'infosec_gate' => $gate['reason']],
-                'source' => 'web',
-            ], $user);
-
-            return $booking->load(['bookingType', 'status']);
-        });
+            throw $e;
+        }
     }
 
     // GET /requester/counters
@@ -234,11 +252,20 @@ class RequesterService
     public function availableBookingTypeIds(User $user): array
     {
         $unitIds = UnitHasBookingType::where('unit_id', $user->unit_id)->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->all();
-        $permissionNames = $user->validPermissionNames();
         $requesterRolesByType = $this->requesterRolesByType();
 
-        $isSuperAdmin = $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
-        $hasSpecialRole = $user->getRoleNames()->contains(fn (string $name): bool => $name !== RoleEnum::USER->toSpatieRoleName());
+        // "תצוגה כ...": the signed-in commander looking through a role sees what that role may open, not their own.
+        $viewAs = $user->is(Auth::user()) ? ApplyViewAs::of(request()) : null;
+
+        if ($viewAs !== null) {
+            $permissionNames = $viewAs->permissionNames();
+            $isSuperAdmin = $viewAs->isSuperAdmin();
+            $hasSpecialRole = $viewAs->role !== RoleEnum::USER;
+        } else {
+            $permissionNames = $user->validPermissionNames();
+            $isSuperAdmin = $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
+            $hasSpecialRole = $user->getRoleNames()->contains(fn (string $name): bool => $name !== RoleEnum::USER->toSpatieRoleName());
+        }
 
         $topicTypeIds = ($hasSpecialRole || $isSuperAdmin)
             ? GroupBookingType::whereNotNull('topic')->with('bookingTypes:id')->get()->flatMap(fn ($group) => $group->bookingTypes->pluck('id'))->map(fn ($id): int => (int) $id)->all()
@@ -513,9 +540,8 @@ class RequesterService
         return $wanted === [] ? $parentValue !== '' : in_array($parentLabel, $wanted, true);
     }
 
-    private function storeFiles(Booking $booking, array $files): void
+    private function storeFiles(Booking $booking, array $files, array &$uploadedKeys): void
     {
-        $disk = config('filesystems.storage_service');
         $folder = 'portal-uploads/' . $booking->uuid;
 
         foreach ($files as $uploadedFile) {
@@ -523,16 +549,12 @@ class RequesterService
             $originalName = Str::slug(pathinfo($uploadedFile->getClientOriginalName(), PATHINFO_FILENAME));
             $fileName = ($originalName ?: Str::uuid()) . '.' . $extension;
 
-            try {
-                $objectKey = $this->storageService->putLocalFileToBucket(
-                    $uploadedFile->getRealPath(),
-                    $fileName,
-                    $folder
-                );
-            } catch (\Throwable $e) {
-                Log::error('RequesterService::storeFiles upload failed: ' . $e->getMessage());
-                continue;
-            }
+            $objectKey = $this->storageService->putLocalFileToBucket(
+                $uploadedFile->getRealPath(),
+                $fileName,
+                $folder
+            );
+            $uploadedKeys[] = $objectKey;
 
             $isImage = in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
 

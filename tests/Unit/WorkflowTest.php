@@ -161,26 +161,6 @@ class WorkflowTest extends TestCase
         $this->assertSame([], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_2'], 1));
     }
 
-<<<<<<< HEAD
-    public function test_the_admin_decides_in_the_domain_commanders_turns_only(): void
-    {
-        // the same moves as the domain commander, on every status
-        foreach (S::cases() as $status) {
-            foreach ([1, 5, 8, 11] as $bookingTypeId) {
-                $this->assertSame(
-                    $this->targets($status, ["approver_{$bookingTypeId}"], $bookingTypeId),
-                    $this->targets($status, ["admin_{$bookingTypeId}"], $bookingTypeId),
-                    "admin vs approver on type {$bookingTypeId}, status {$status->value}",
-                );
-            }
-        }
-
-        // not in the handler's or the control officer's turn, and only in their own domain
-        $this->assertSame([], $this->targets(S::RECEIVED, ['admin_1'], 1));
-        $this->assertSame([], $this->targets(S::RECEIVED, ['admin_8'], 8));
-        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['admin_1'], 1));
-        $this->assertSame([], $this->targets(S::VICE_APPROVER_APPROVED, ['admin_2'], 1));
-=======
     public function test_the_admin_holds_every_turn_of_the_type_they_administer(): void
     {
         // The same moves as whoever's turn it is: vice approver, approver and (in transportation) control officer, then the final decision (3, 4)
@@ -210,7 +190,6 @@ class WorkflowTest extends TestCase
         // The permission is per booking type.
         $this->assertSame([], $this->targets(S::RECEIVED, ['admin_2'], 1));
         $this->assertSame([], $this->targets(S::RECEIVED, ['admin_1'], 2));
->>>>>>> e3c4e757eabb7565ca69cfefec5252e95b7bd336
     }
 
     public function test_a_person_with_two_roles_on_one_type_acts_on_each_own_turn(): void
