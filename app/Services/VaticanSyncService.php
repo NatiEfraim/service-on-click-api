@@ -206,7 +206,7 @@ class VaticanSyncService
 
     /**
      * Vatican's rank list into `ranks`, found again by vatican_id. Name and sap_id follow Vatican (null included); a
-     * rank that is new, changed, or no longer listed waits for the export (is_exported false - Rank::booted() for the
+     * rank that is new, changed, or no longer listed waits for the export (is_exported false - MarksExportedRows for the
      * changes, the bulk deactivation sets it itself). Rows are never deleted: one Vatican stops listing (or deletes) is
      * only marked is_active false, and is active again if it comes back.
      */

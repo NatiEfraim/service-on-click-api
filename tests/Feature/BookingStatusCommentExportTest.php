@@ -245,9 +245,10 @@ class BookingStatusCommentExportTest extends HatchTestCase
         $this->assertNull($this->exportedRow(5001)['comment'], 'a unit name never crosses');
         $this->assertNull($this->exportedRow(5002)['comment'], 'a department that the mobile app does not share never crosses');
 
-        // The decisions themselves went out: only the comments were left behind.
+        // The decisions themselves go out: only the comments are left behind.
         $this->assertSame(15, $this->exportedRow(5001)['status_id']);
         $this->assertSame(15, $this->exportedRow(5002)['status_id']);
+        $this->assertSame(2, app(BookingStatusSnapshotService::class)->export()['marked']);
         $this->assertTrue($first->fresh()->is_status_exported);
         $this->assertTrue($second->fresh()->is_status_exported);
     }
@@ -277,7 +278,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_row_written_before_the_comment_existed_is_given_the_key(): void
     {
         // Today's file as a run of the previous version left it: four keys, no comment.
-        $this->bucket()->put('export-json/booking-status/' . $this->statusFileName(), json_encode([
+        $this->bucket()->put('export-json/ftp/booking-status/' . $this->statusFileName(), json_encode([
             'bookings' => [['serial_number' => 4999, 'status_id' => 3, 'personal_id' => '123456789', 'updated_at' => '1791784345']],
         ], JSON_UNESCAPED_UNICODE));
 

@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Builder;
+use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Model;
 
 class SystemReference extends Model
 {
+    use MarksExportedRows;
+
     protected $fillable = [
         'booking_type_id',
         'unit_id',
@@ -53,31 +55,13 @@ class SystemReference extends Model
         return is_array($value) ? $value : [];
     }
 
-    public static function markExported(array $versions): int
+    /**
+     * MarksExportedRows: the fields of the system references file. The blocked dates are rows of their own
+     * (booking_restriction_dates): whoever changes them calls markChanged().
+     */
+    protected static function exportedFields(): array
     {
-        $marked = 0;
-
-        $idsByVersion = [];
-        foreach ($versions as $id => $updatedAt) {
-            $idsByVersion[(string) $updatedAt][] = $id;
-        }
-
-        foreach ($idsByVersion as $updatedAt => $ids) {
-            foreach (array_chunk($ids, 2000) as $chunk) {
-                $marked += static::query()
-                    ->whereIn('id', $chunk)
-                    ->where('is_exported', false)
-                    ->when(
-                        (string) $updatedAt === '',
-                        fn (Builder $query) => $query->whereNull('updated_at'),
-                        fn (Builder $query) => $query->where('updated_at', $updatedAt),
-                    )
-                    ->toBase()
-                    ->update(['is_exported' => true]);
-            }
-        }
-
-        return $marked;
+        return ['booking_type_id', 'unit_id', 'name', 'value'];
     }
 
     public function bookingType()

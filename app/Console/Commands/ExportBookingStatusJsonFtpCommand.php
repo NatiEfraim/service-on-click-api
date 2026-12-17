@@ -9,7 +9,7 @@ class ExportBookingStatusJsonFtpCommand extends DigitalHatchSendCommand
 {
     protected $signature = 'exportBookingStatusJson:ftp {--force} {--sync}';
 
-    protected $description = 'Send the r2b booking status file to the digital hatch FTP.';
+    protected $description = 'Send the r2b booking status file to the digital hatch FTP: the bookings with is_status_exported false, which then turn true.';
 
     protected function runService(bool $force): array
     {

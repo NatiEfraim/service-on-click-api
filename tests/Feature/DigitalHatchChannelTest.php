@@ -24,8 +24,7 @@ class DigitalHatchChannelTest extends HatchTestCase
         $data = $this->as(self::SUPER_ADMIN)->postJson(self::BASE . '/export-users?channel=bucket')->assertOk()->json('data');
 
         $this->assertSame('bucket', $data['channel']);
-        // The old guard would have answered skipped=digital_hatch; the explicit bucket channel runs anyway.
-        $this->assertArrayNotHasKey('skipped', $data['result']);
+        $this->assertTrue($data['result']['built']['written']);
         $this->assertSame([], Storage::disk('digital-hatch')->allFiles());
     }
 
@@ -37,7 +36,7 @@ class DigitalHatchChannelTest extends HatchTestCase
 
         $this->assertSame('bucket', $data['channel']);
         $this->assertTrue($data['result']['built']['written']);
-        $this->assertGreaterThan(0, $data['result']['marked']);
+        $this->assertSame(0, SystemReference::where('is_exported', true)->count(), 'the bucket export marks nothing');
 
         // Only the bucket ledger row: nothing reached the hatch.
         $this->assertSame(1, DigitalHatchSentFile::where('destination', DigitalHatchSentFile::DESTINATION_BUCKET)->count());

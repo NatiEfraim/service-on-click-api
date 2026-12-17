@@ -79,7 +79,7 @@ class ManagementDigitalHatchController extends Controller
                 return $this->queued($channel, new ExportUsersJsonBucketJob());
             }
 
-            return $this->ran($channel, $this->usersExport->exportToBucket(evenWhileHatchOn: true));
+            return $this->ran($channel, $this->usersExport->exportToBucket());
         }
 
         if (!$this->hatchOn()) {
@@ -128,7 +128,7 @@ class ManagementDigitalHatchController extends Controller
                 return $this->queued($channel, new ExportOrgJsonBucketJob());
             }
 
-            return $this->ran($channel, $this->orgExport->exportToBucket(evenWhileHatchOn: true));
+            return $this->ran($channel, $this->orgExport->exportToBucket());
         }
 
         if (!$this->hatchOn()) {
