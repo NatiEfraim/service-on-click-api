@@ -215,8 +215,9 @@ class StoreBookingRequest extends FormRequest
             $unitField = $unitFieldName !== null
                 ? $rootFields->firstWhere('field_name', $unitFieldName)
                 : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
-            // A form that asks for no unit (מתן סיווג ביטחוני) offers the departments of every wired unit.
+            // A form that asks for no unit (מתן סיווג ביטחוני) offers the departments of the form's person's unit.
             $unitIds = $units->pluck('id');
+            $personUnitId = null;
 
             if ($unitField !== null) {
                 $unitValue = trim((string) ($submitted[(string) $unitField->id] ?? ''));
@@ -227,6 +228,19 @@ class StoreBookingRequest extends FormRequest
                 }
 
                 $unitIds = collect([$unit->id]);
+            }
+
+            if ($unitField === null) {
+                $personUnitId = $this->personUnitId($rootFields, $submitted, $units);
+
+                if ($personUnitId !== null) {
+                    $inUnit = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [$personUnitId]);
+
+                    // A unit with no departments of its own falls back to every wired unit's, like the form does.
+                    if ($inUnit->exists()) {
+                        $unitIds = collect([$personUnitId]);
+                    }
+                }
             }
 
             $departments = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, $unitIds->map(fn ($id): int => (int) $id)->all());
@@ -242,5 +256,42 @@ class StoreBookingRequest extends FormRequest
         }
 
         return null;
+    }
+
+    /**
+     * The unit whose departments a unit-less form offers: the unit of the person the form's person-lookup field names
+     * (local user first, then Vatican's unit name matched to a wired unit), else the submitter's own unit.
+     */
+    private function personUnitId($rootFields, array $submitted, $units): ?int
+    {
+        $own = Auth::user()->unit_id === null ? null : (int) Auth::user()->unit_id;
+        $lookupField = $rootFields->first(fn (FormField $other): bool => $other->lookup_source === 'person');
+        $number = $lookupField === null ? '' : trim((string) ($submitted[(string) $lookupField->id] ?? ''));
+
+        if ($number === '') {
+            return $own;
+        }
+
+        $local = \App\Models\User::query()->where('personal_number', $number)->where('is_deleted', false)->orderBy('id')->first();
+
+        if ($local !== null && $local->unit_id !== null) {
+            return (int) $local->unit_id;
+        }
+
+        try {
+            $name = trim((string) (app(\App\Services\PersonLookupService::class)->byPersonalNumber($number)['person']['unit'] ?? ''));
+        } catch (\Throwable) {
+            $name = '';
+        }
+
+        if ($name !== '') {
+            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $name || $row->name === $name);
+
+            if ($unit !== null) {
+                return (int) $unit->id;
+            }
+        }
+
+        return $own;
     }
 }

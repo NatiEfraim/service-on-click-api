@@ -6,6 +6,7 @@ use App\Enums\HttpStatusCodeEnum;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\TestImportRequest;
 use App\Services\ImportBookingService;
+use App\Support\PeopleFilter;
 use App\Services\StorageService;
 use App\Services\UserService;
 use App\Traits\ImportsApplicationLogJson;
@@ -44,10 +45,11 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    public function index(?string $identifier = null): JsonResponse
+    public function index(Request $request, ?string $identifier = null): JsonResponse
     {
         $result = $this->userService->index(
-            identifier: $identifier
+            identifier: $identifier,
+            filters: PeopleFilter::from($request),
         );
 
         if ($result instanceof HttpStatusCodeEnum) {

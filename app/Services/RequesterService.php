@@ -125,7 +125,32 @@ class RequesterService
         // The classification never reaches the browser: it is the server's own input to InfosecGate, not a form value.
         $person = $result['person'] === null ? null : array_diff_key($result['person'], ['clearance_level' => true]);
 
+        // The unit the form's departments are limited to: the same answer the booking check gives, so the form never offers a department the server rejects.
+        if ($person !== null) {
+            $person['unit_id'] = $this->personUnitId($bookingTypeId, $personalNumber, $person['unit'] ?? null);
+        }
+
         return ['found' => $result['found'], 'available' => $result['available'], 'person' => $person];
+    }
+
+    private function personUnitId(int $bookingTypeId, string $personalNumber, ?string $vaticanUnit): ?int
+    {
+        $local = \App\Models\User::query()->where('personal_number', $personalNumber)->where('is_deleted', false)->orderBy('id')->first();
+
+        if ($local !== null && $local->unit_id !== null) {
+            return (int) $local->unit_id;
+        }
+
+        $name = trim((string) $vaticanUnit);
+
+        if ($name === '') {
+            return null;
+        }
+
+        $unit = \App\Http\Resources\RequesterFormResource::wiredUnits($bookingTypeId)
+            ->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $name || $row->name === $name);
+
+        return $unit === null ? null : (int) $unit->id;
     }
 
     public function hasPersonLookup(int $bookingTypeId, ?int $unitId): bool
