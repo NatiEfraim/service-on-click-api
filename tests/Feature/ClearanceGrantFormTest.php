@@ -27,6 +27,20 @@ class ClearanceGrantFormTest extends ManagementTestCase
         parent::setUp();
 
         $this->createDomainPeople();
+        // The department is picked from the wired units' departments.
+        \App\Models\Department::query()->firstOrCreate(['unit_id' => UnitEnum::H->value, 'name' => 'מחלקת מבצעים'], ['is_active' => true]);
+    }
+
+    public function test_a_resend_with_the_same_idempotency_key_returns_the_booking_already_made(): void
+    {
+        $send = fn (array $overrides = []) => $this->as(self::SECURITY_OFFICER)
+            ->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues($overrides)], ['Idempotency-Key' => 'key-1']);
+        $before = Booking::count();
+
+        $first = $send()->assertCreated()->json('data.uuid');
+        $this->assertSame($first, $send()->assertCreated()->json('data.uuid'));
+        $send(['branch' => 'ענף אחר'])->assertStatus(422);
+        $this->assertSame($before + 1, Booking::count());
     }
 
     /** Send the next request as another person (the test client keeps the guard of the one before). */

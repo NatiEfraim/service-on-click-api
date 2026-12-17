@@ -215,15 +215,28 @@ class StoreBookingRequest extends FormRequest
             $unitField = $unitFieldName !== null
                 ? $rootFields->firstWhere('field_name', $unitFieldName)
                 : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
-            $unitValue = trim((string) ($submitted[(string) ($unitField?->id)] ?? ''));
-            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
+            // A form that asks for no unit (מתן סיווג ביטחוני) offers the departments of every wired unit.
+            $unitIds = $units->pluck('id');
 
-            if ($unit === null) {
-                return 'יש לבחור יחידה לפני בחירת המחלקה';
+            if ($unitField !== null) {
+                $unitValue = trim((string) ($submitted[(string) $unitField->id] ?? ''));
+                $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
+
+                if ($unit === null) {
+                    return 'יש לבחור יחידה לפני בחירת המחלקה';
+                }
+
+                $unitIds = collect([$unit->id]);
             }
 
-            return RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [(int) $unit->id])
-                ->where('name', trim($value))->exists()
+            $departments = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, $unitIds->map(fn ($id): int => (int) $id)->all());
+
+            // With no unit asked and no department wired there is nothing to choose from, so the typed name stands.
+            if ($unitField === null && !(clone $departments)->exists()) {
+                return null;
+            }
+
+            return $departments->where('name', trim($value))->exists()
                     ? null
                     : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
         }

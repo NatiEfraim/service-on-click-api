@@ -46,6 +46,21 @@ class VaticanSyncController extends Controller
         return $this->start('users', $unit?->id);
     }
 
+    /** POST .../vatican/sync-users/preview: what the people sync would add and delete; nothing is written. */
+    public function previewUsers(VaticanSyncUsersRequest $request): JsonResponse
+    {
+        $unitId = $request->validated('unit_id');
+        $preview = $this->vaticanSyncService->previewUsers($unitId === null ? null : Unit::withVatican()->findOrFail($unitId));
+
+        if (!$preview['ok']) {
+            $status = ($preview['guard'] ?? false) ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_BAD_GATEWAY;
+
+            return response()->json(['ok' => false, 'message' => $preview['message']], $status);
+        }
+
+        return response()->json(['data' => $preview['counts']], Response::HTTP_OK);
+    }
+
     /** GET .../vatican/sync-runs/active: the runs that are queued or going. */
     public function activeRuns(): JsonResponse
     {

@@ -227,6 +227,28 @@ class Booking extends Model
         return $this->hasMany(SyncConflict::class);
     }
 
+    /**
+     * In the application as it is here: created there, its status sent and no value changed since. The one rule for
+     * "ממתינה לשליחה לאפליקציה" (sync_state 'pending', sent_to_application false).
+     */
+    public function isSentToApplication(): bool
+    {
+        return (bool) $this->is_exported && (bool) $this->is_status_exported && !$this->is_updated_value;
+    }
+
+    public function scopeSentToApplication(Builder $query): Builder
+    {
+        return $query->where('is_exported', true)->where('is_status_exported', true)->where('is_updated_value', false);
+    }
+
+    public function scopeWaitingForApplication(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $w) => $w
+            ->where('is_exported', false)
+            ->orWhere('is_status_exported', false)
+            ->orWhere('is_updated_value', true));
+    }
+
     public static function markValuesAsUpdated(int $bookingId): void
     {
         static::query()

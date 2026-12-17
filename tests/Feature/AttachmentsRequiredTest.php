@@ -27,6 +27,7 @@ class AttachmentsRequiredTest extends ManagementTestCase
 
         Storage::fake('minio');
         $this->createDomainPeople();
+        \App\Models\Department::query()->firstOrCreate(['unit_id' => 1, 'name' => 'מחלקת מבצעים'], ['is_active' => true]);
         $this->createPerson(self::INFOSEC_COMMANDER, RoleEnum::ADMIN_INFOSEC);
         $this->createPerson(self::ICT_COMMANDER, RoleEnum::ADMIN_ICT);
     }

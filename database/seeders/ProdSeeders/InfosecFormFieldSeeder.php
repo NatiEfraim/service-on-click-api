@@ -75,8 +75,9 @@ class InfosecFormFieldSeeder extends Seeder
             'required' => 'יש לספק מספר טלפון',
             PhoneNumber::RULE => 'מספר טלפון לא תקין (נייד 05 או קו 02/03/04/08/09)',
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
-        // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
+        // A choice among the departments of the units wired to this form, prefilled from Vatican's placement when the
+        // names match and open for the requester to change.
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department', autofillLocked: false, optionsSource: 'unit_departments');
         // 2026-12-03: מותיקן but OPEN - a branch is often spelled with digits ("ענף 3") and the registry's spelling is
         // not always the one the requester needs. Free text with no regex beyond string/max, so 0-9 pass.
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch', autofillLocked: false);
@@ -197,6 +198,7 @@ class InfosecFormFieldSeeder extends Seeder
         ?string $autofillKey = null,
         bool $autofillLocked = true,
         ?string $hint = null,
+        ?string $optionsSource = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -240,6 +242,7 @@ class InfosecFormFieldSeeder extends Seeder
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
             'hint' => $hint,
+            'options_source' => $optionsSource,
         ])->save();
     }
 
