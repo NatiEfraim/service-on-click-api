@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Support\PermissionRules;
+use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -16,7 +17,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable, HasRoles;
+    use HasApiTokens, HasFactory, Notifiable, HasRoles, MarksExportedRows;
 
     protected string $guard_name = "passport";
 
@@ -31,6 +32,8 @@ class User extends Authenticatable
         'phone',
         'unit_id',
         'department_id',
+        'rank_id',
+        'is_rank_from_vatican',
         'is_deleted',
     ];
 
@@ -44,6 +47,8 @@ class User extends Authenticatable
     protected $casts = [
         'is_deleted' => 'boolean',
         'is_exported_role' => 'boolean',
+        'in_app' => 'boolean',
+        'is_rank_from_vatican' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -53,15 +58,18 @@ class User extends Authenticatable
                 $user->uuid = (string) Str::uuid();
             }
         });
+    }
 
-        // A field the users file carries changed: the person goes out again in the next users file. Role and permission
-        // changes already call markRolesChanged(); markRolesExported() writes with toBase(), which fires no event, so
-        // marking a person as sent does not reset them here.
-        static::updating(function (User $user) {
-            if ($user->isDirty(['personal_id', 'phone', 'unit_id', 'department_id']) && !$user->isDirty('is_exported_role')) {
-                $user->is_exported_role = false;
-            }
-        });
+    /** MarksExportedRows: the flag of the users file. */
+    protected static function exportFlag(): string
+    {
+        return 'is_exported_role';
+    }
+
+    /** MarksExportedRows: the fields of the users file. The roles are in other tables: whoever changes them calls markRolesChanged(). */
+    protected static function exportedFields(): array
+    {
+        return ['personal_id', 'phone', 'unit_id', 'department_id'];
     }
 
     public function booking()
@@ -82,6 +90,12 @@ class User extends Authenticatable
     public function department()
     {
         return $this->belongsTo(Department::class, 'department_id');
+    }
+
+    /** The person's rank, one of Vatican's (vatican:sync-users fills rank_id); null while Vatican gives none. */
+    public function rank()
+    {
+        return $this->belongsTo(Rank::class, 'rank_id');
     }
 
     public function actorId(): ?string
@@ -140,48 +154,25 @@ class User extends Authenticatable
         return !$this->hasAnyRole($actor->unmanageableRoleNames());
     }
 
+    /** The person goes out in the next users file, with everything they hold by then. */
     public function markRolesChanged(): void
     {
-        $this->forceFill(['is_exported_role' => false])->touch();
+        $this->markChanged();
     }
 
     /**
      * markRolesChanged() for everybody of one unit or one department at once: the users file carries the unit's and
      * the department's application id, so when one of those changes, each of its people has a new value to send.
-     * updated_at moves with the flag - it is the version markRolesExported() compares, so a run that is reading these
-     * people right now leaves them waiting.
      */
     public static function markRolesChangedFor(string $column, int $id): int
     {
-        return static::query()->where($column, $id)->toBase()->update(['is_exported_role' => false, 'updated_at' => now()]);
+        return static::markWaiting(static::query()->where($column, $id)->pluck('id')->all());
     }
 
+    /** @param array<int, string|null> $versions user id => the raw updated_at the export read */
     public static function markRolesExported(array $versions): int
     {
-        $idsByVersion = [];
-
-        foreach ($versions as $id => $updatedAt) {
-            $idsByVersion[(string) $updatedAt][] = $id;
-        }
-
-        $marked = 0;
-
-        foreach ($idsByVersion as $updatedAt => $ids) {
-            foreach (array_chunk($ids, 2000) as $chunk) {
-                $marked += static::query()
-                    ->whereIn('id', $chunk)
-                    ->where('is_exported_role', false)
-                    ->when(
-                        (string) $updatedAt === '',
-                        fn (Builder $query) => $query->whereNull('updated_at'),
-                        fn (Builder $query) => $query->where('updated_at', $updatedAt),
-                    )
-                    ->toBase()
-                    ->update(['is_exported_role' => true]);
-            }
-        }
-
-        return $marked;
+        return static::markExported($versions);
     }
 
     public function validPermissionNames(): array

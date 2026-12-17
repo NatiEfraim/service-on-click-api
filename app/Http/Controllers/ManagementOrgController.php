@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\SaveDepartmentRequest;
 use App\Http\Requests\SaveUnitRequest;
 use App\Http\Requests\SetUserDepartmentRequest;
+use App\Http\Requests\SetUserDetailsRequest;
 use App\Http\Requests\SetUserUnitRequest;
 use App\Http\Requests\SyncBookingTypesRequest;
 use App\Services\OrgService;
@@ -46,6 +47,12 @@ class ManagementOrgController extends Controller
     public function vaticanUnits(): JsonResponse
     {
         return response()->json(['data' => $this->orgService->vaticanUnits($this->accessScope())], Response::HTTP_OK);
+    }
+
+    /** Vatican's ranks, synced nightly, with their people and their number in the application. */
+    public function ranks(): JsonResponse
+    {
+        return response()->json(['data' => $this->orgService->ranks($this->accessScope())], Response::HTTP_OK);
     }
 
     public function departments(int $unitId): JsonResponse
@@ -127,5 +134,19 @@ class ManagementOrgController extends Controller
         );
 
         return response()->json(['data' => $result, 'message' => 'שיוך היחידה עודכן'], Response::HTTP_OK);
+    }
+
+    /** A person's phone, and their rank while Vatican gives none. Only the fields sent change. */
+    public function setUserDetails(string $uuid, SetUserDetailsRequest $request): JsonResponse
+    {
+        $result = $this->userAdminService->setDetails($this->accessScope(), $uuid, $request->safe()->only(['phone', 'rank_id']));
+
+        return response()->json(['data' => $result, 'message' => 'פרטי המשתמש עודכנו'], Response::HTTP_OK);
+    }
+
+    /** The active ranks, for the rank select of a person Vatican gives no rank for. */
+    public function userRanks(): JsonResponse
+    {
+        return response()->json(['data' => $this->userAdminService->ranks($this->accessScope())], Response::HTTP_OK);
     }
 }

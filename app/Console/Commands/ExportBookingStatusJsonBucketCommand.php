@@ -12,7 +12,7 @@ class ExportBookingStatusJsonBucketCommand extends Command
 {
     protected $signature = 'exportBookingStatusJson:bucket {--sync : Write the files here, instead of queueing a job}';
 
-    protected $description = 'Write the r2b booking status file to the bucket.';
+    protected $description = 'Write the r2b booking status file to the bucket: the bookings with is_status_exported false, which stay false for the FTP export.';
 
     public function handle(): int
     {

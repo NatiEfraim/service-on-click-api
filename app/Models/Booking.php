@@ -59,18 +59,12 @@ class Booking extends Model
             return $query;
         }
 
-        $managed = $scope->managedBookingTypeIds();
-        // Reached only as the ביטחון מידע gate: those types open just the requests that actually waited for them.
-        $gateOnly = $scope->infosecGateOnlyBookingTypeIds();
-
-        return $query->where(fn (Builder $where) => $where
-            ->where('user_id', $user->id)
-            ->orWhere(fn (Builder $managedBookings) => $managedBookings
-                ->where('unit_id', $user->unit_id)
-                ->whereIn('booking_type_id', $managed ?: [-1])
-                ->when($gateOnly !== [], fn (Builder $gated) => $gated->where(fn (Builder $either) => $either
-                    ->whereNotIn('booking_type_id', $gateOnly)
-                    ->orWhere('needs_infosec_approval', true)))));
+        return $query->where(function (Builder $where) use ($scope, $user): void {
+            $where->where('user_id', $user->id)
+                ->orWhere(function (Builder $managedBookings) use ($scope): void {
+                    $scope->applyToBookings($managedBookings);
+                });
+        });
     }
 
     /** The assigned handler (מטפל) of a route-type request. */

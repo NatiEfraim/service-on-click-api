@@ -49,7 +49,7 @@ class UserService
     public function index(?string $identifier = null): mixed
     {
         try {
-            $query = User::with(['roles', 'permissions', 'unit', 'department'])->where('is_deleted', false);
+            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
 
             $actor = Auth::user();
             $query->manageableBy($actor);
@@ -184,11 +184,12 @@ class UserService
         }
     }
 
-    public function ensureUserRole(User $user): void
+    /** @param array<int, BookingTypeEnum> $except types left out of the permissions (grantRequesterPermissions()) */
+    public function ensureUserRole(User $user, array $except = []): void
     {
         if ($user->roles()->doesntExist()) {
             $user->assignRole(RoleEnum::USER->value);
-            $this->grantRequesterPermissions($user);
+            $this->grantRequesterPermissions($user, $except);
         }
     }
 
@@ -207,9 +208,16 @@ class UserService
             ->all();
     }
 
-    public function grantRequesterPermissions(User $user): array
+    /**
+     * user_{id} on every type of the person's unit that takes a plain requester, as far as they do not have it yet.
+     * @param array<int, BookingTypeEnum> $except types left out: the Vatican sync leaves car booking to the person's
+     *     rank (VaticanSyncService::grantCarBookingByRank())
+     * @return array<int, string> the permissions given
+     */
+    public function grantRequesterPermissions(User $user, array $except = []): array
     {
-        $typeIds = $this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id);
+        $exceptIds = array_map(fn (BookingTypeEnum $type): int => (int) $type->getBookingTypeId(), $except);
+        $typeIds = array_values(array_diff($this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id), $exceptIds));
 
         if ($typeIds === []) {
             return [];

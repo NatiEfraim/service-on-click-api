@@ -65,20 +65,23 @@ class UserBookingsTest extends ManagementTestCase
         $own = Booking::where('user_id', $this->userId(self::PLAIN_USER))->pluck('uuid')->all();
         $someoneElses = Booking::where('user_id', $this->userId(self::OTHER_PLAIN_USER))->pluck('uuid')->all();
 
-        // More bookings than a page holds, so the second page is needed too.
-        $this->assertGreaterThan(PaginationEnum::PER_PAGE->value, count($own));
+        // Read every page required by the current fixtures, without assuming a fixed fixture count.
+        $pageSize = PaginationEnum::PER_PAGE->value;
+        $this->assertGreaterThan($pageSize, count($own));
+        $pageCount = (int) ceil(count($own) / $pageSize);
+        $listed = [];
 
-        $firstPage = $this->actingAsPersonalNumber(self::PLAIN_USER)->getJson('/api/bookings/my-bookings')
-            ->assertOk()->json('data');
+        for ($page = 1; $page <= $pageCount; $page++) {
+            $this->app['auth']->forgetGuards();
 
-        $this->app['auth']->forgetGuards();
+            $rows = $this->actingAsPersonalNumber(self::PLAIN_USER)
+                ->getJson('/api/bookings/my-bookings?page=' . $page)
+                ->assertOk()->json('data');
 
-        $secondPage = $this->actingAsPersonalNumber(self::PLAIN_USER)->getJson('/api/bookings/my-bookings?page=2')
-            ->assertOk()->json('data');
+            $this->assertCount(min($pageSize, count($own) - ($page - 1) * $pageSize), $rows);
+            $listed = [...$listed, ...array_column($rows, 'uuid')];
+        }
 
-        $listed = array_column([...$firstPage, ...$secondPage], 'uuid');
-
-        $this->assertCount(PaginationEnum::PER_PAGE->value, $firstPage);
         $this->assertEqualsCanonicalizing($own, $listed);
         $this->assertEmpty(array_intersect($someoneElses, $listed), "nobody else's booking is listed");
     }
@@ -286,15 +289,14 @@ class UserBookingsTest extends ManagementTestCase
         $this->actingAsPersonalNumber(self::PLAIN_USER)->postJson('/api/logout')->assertOk();
     }
 
-    public function test_a_plain_user_cannot_change_a_booking_or_create_one(): void
+    public function test_a_plain_user_cannot_change_or_delete_a_booking(): void
     {
         $booking = $this->bookingOf(self::PLAIN_USER);
 
-        // Changing a status and placing a booking belong to the mobile app; the web API has no route for them
-        // (404: no such URL, 405: the URL exists for another method) and a refusal carries the one vague message.
+        // The requester API exposes creation, but no status-update or deletion routes.
+        // 404 means no such URL; 405 means the URL exists for another method.
         foreach ([
             ['putJson', '/api/bookings/change-status/' . $booking->uuid, ['status_id' => 6]],
-            ['postJson', '/api/bookings/1', []],
             ['putJson', '/api/bookings/' . $booking->uuid, ['status_id' => 6]],
             ['deleteJson', '/api/bookings/' . $booking->uuid, []],
         ] as [$method, $uri, $body]) {
@@ -311,6 +313,18 @@ class UserBookingsTest extends ManagementTestCase
             $booking->fresh()->status_id,
             'the booking is untouched'
         );
+    }
+
+    public function test_a_plain_user_cannot_create_a_booking_with_an_invalid_empty_payload(): void
+    {
+        $before = Booking::count();
+
+        $this->actingAsPersonalNumber(self::PLAIN_USER)
+            ->postJson('/api/bookings/1', [])
+            ->assertUnprocessable()
+            ->assertJsonStructure(['message', 'errors']);
+
+        $this->assertSame($before, Booking::count(), 'invalid creation adds no booking');
     }
 
     public function test_a_person_with_no_role_reaches_their_bookings_once_they_have_logged_in(): void

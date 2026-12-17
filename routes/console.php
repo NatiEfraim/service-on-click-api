@@ -13,6 +13,7 @@ use App\Console\Commands\ImportBookingJsonBucketCommand;
 use App\Console\Commands\ImportBookingJsonFtpCommand;
 use App\Console\Commands\ImportFileBucketCommand;
 use App\Console\Commands\ImportFileFtpCommand;
+use App\Console\Commands\VaticanSyncRanksCommand;
 use App\Console\Commands\VaticanSyncUnitsCommand;
 use App\Console\Commands\VaticanSyncUsersCommand;
 use Illuminate\Support\Facades\Schedule;
@@ -23,9 +24,16 @@ Schedule::command(AdvanceWorkflowCommand::class)
     ->onOneServer()
     ->withoutOverlapping(10);
 
-// Vatican, nightly: the unit list at midnight, then the people of חט"ל a quarter of an hour later (they need the list).
+// Vatican, nightly: the unit list at midnight, the rank list at 00:05, then the people of חט"ל a quarter of an hour
+// after midnight (they need the unit list).
 Schedule::command(VaticanSyncUnitsCommand::class)
     ->dailyAt('00:00')
+    ->timezone(config('app.timezone'))
+    ->onOneServer()
+    ->withoutOverlapping(30);
+
+Schedule::command(VaticanSyncRanksCommand::class)
+    ->dailyAt('00:05')
     ->timezone(config('app.timezone'))
     ->onOneServer()
     ->withoutOverlapping(30);

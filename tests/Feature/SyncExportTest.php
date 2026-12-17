@@ -69,7 +69,7 @@ class SyncExportTest extends ImportJsonTestCase
 
     //----------------------------- Export ------------------------------------//
 
-    public function test_a_decision_goes_back_to_the_mobile_app_as_a_cumulative_daily_file(): void
+    public function test_a_decision_goes_back_to_the_mobile_app_in_the_days_file(): void
     {
         $booking = $this->importBooking();
         $this->assertTrue($booking->is_status_exported, 'an imported booking has nothing to send');
@@ -88,15 +88,38 @@ class SyncExportTest extends ImportJsonTestCase
         $this->assertSame('123456789', $file['content']['bookings'][0]['personal_id'], 'the ID number of whoever decided');
         $this->assertMatchesRegularExpression('/^\d+$/', $file['content']['bookings'][0]['updated_at']);
 
-        $this->assertTrue($booking->fresh()->is_status_exported);
+        $this->assertFalse($booking->fresh()->is_status_exported, 'only the FTP export turns the flag');
         $this->assertSame(SyncFile::STATE_SENT, SyncFile::firstOrFail()->state);
 
         // Nothing new: the file is not written again.
         $this->assertSame('nothing_new', app(BookingStatusExportService::class)->run()['status']['reason']);
         $this->assertSame(1, SyncFile::count());
+
+        // Somebody removed it: it is written again.
+        Storage::disk('minio')->delete('export-json/booking-status/' . $file['name']);
+        $this->assertTrue(app(BookingStatusExportService::class)->run()['status']['sent']);
+        $this->assertSame($file, $this->statusFile());
     }
 
-    public function test_the_snapshot_holds_every_decision_the_mobile_app_has_not_confirmed(): void
+    public function test_the_file_goes_back_to_what_it_was_when_the_last_decision_no_longer_waits(): void
+    {
+        $this->importBooking(5001);
+        $this->importBooking(5002);
+        $this->viceApproverPassesItOn();
+        app(BookingStatusExportService::class)->run();
+        $alone = $this->statusFile();
+
+        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 15, 'version' => 1])->assertOk();
+        app(BookingStatusExportService::class)->run();
+        $this->assertCount(2, $this->statusFile()['content']['bookings']);
+
+        // 5002 went out by the FTP: the file holds 5001 alone again, though that very content was written before.
+        Booking::where('serial_number', 5002)->toBase()->update(['is_status_exported' => true]);
+        $this->assertTrue(app(BookingStatusExportService::class)->run()['status']['sent']);
+        $this->assertSame($alone, $this->statusFile());
+    }
+
+    public function test_the_file_holds_every_decision_that_waits(): void
     {
         $this->importBooking(5001);
         $this->putBookingFile([$this->foodBooking(5002)], 'SrvOnClick_b2r_export_bookings_2026-10-31.json');
@@ -207,7 +230,7 @@ class SyncExportTest extends ImportJsonTestCase
         $this->importBooking();
         $this->viceApproverPassesItOn();
 
-        $this->artisan('exportBookingStatusJson:mysql')->assertExitCode(0);
+        $this->artisan('exportBookingStatusJson:bucket', ['--sync' => true])->assertExitCode(0);
 
         $this->assertNotNull($this->statusFile());
     }
@@ -550,7 +573,7 @@ class SyncExportTest extends ImportJsonTestCase
         $this->as(self::SUPER_ADMIN)->postJson(self::SYNC . '/run')->assertOk()->assertJsonPath('data.status.sent', true);
 
         $after = $this->as(self::SUPER_ADMIN)->getJson(self::SYNC)->assertOk()->json('data');
-        $this->assertSame(0, $after['health']['pending_decisions']);
+        $this->assertSame(1, $after['health']['pending_decisions'], 'in the bucket, and still waiting for the FTP export');
         $this->assertNotNull($after['health']['last_sent_at']);
         $this->assertSame('booking_status', $after['files'][0]['kind']);
         $this->assertArrayNotHasKey('payload', $after['files'][0]);

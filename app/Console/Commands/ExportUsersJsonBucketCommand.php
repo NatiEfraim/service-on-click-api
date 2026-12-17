@@ -12,7 +12,7 @@ class ExportUsersJsonBucketCommand extends Command
 {
     protected $signature = 'exportUsersJson:bucket {--sync : Write the file here, instead of queueing a job}';
 
-    protected $description = 'Write the r2b users file to the bucket (hatch-off path).';
+    protected $description = 'Write the r2b users file to the bucket: the people with is_exported_role false, who stay false for the FTP export.';
 
     public function handle(): int
     {

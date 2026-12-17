@@ -32,6 +32,17 @@ class ApplyViewAs
         'api/logout',
     ];
 
+    /** Legacy GET/HEAD operations that import/export state or enqueue jobs. */
+    private const WRITES_THAT_GET = [
+        'api/bookings-super-admin-management/digital-hatch/export-booking-status',
+        'api/bookings-super-admin-management/digital-hatch/export-users',
+        'api/bookings-super-admin-management/digital-hatch/export-system-references',
+        'api/bookings-super-admin-management/digital-hatch/export-org',
+        'api/bookings-super-admin-management/digital-hatch/import-booking-json',
+        'api/bookings-super-admin-management/digital-hatch/import-application-log-json',
+        'api/bookings-super-admin-management/digital-hatch/import-files',
+    ];
+
     /** The view carried by this request, or null when the commander is simply themselves. */
     public static function of(Request $request): ?ViewAs
     {
@@ -111,6 +122,10 @@ class ApplyViewAs
 
     private function wouldWrite(Request $request): bool
     {
+        if (in_array($request->method(), ['GET', 'HEAD'], true) && $request->is(...self::WRITES_THAT_GET)) {
+            return true;
+        }
+
         if (in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
             return false;
         }
