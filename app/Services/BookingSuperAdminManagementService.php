@@ -146,7 +146,7 @@ class BookingSuperAdminManagementService
                 ->manageableBy(Auth::user())
                 // unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
                 ->with(['unit:id,internal_name,name', 'department:id,name'])
-                ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id');
+                ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
@@ -170,6 +170,7 @@ class BookingSuperAdminManagementService
                     'unit_name' => $admin->relationLoaded('unit') ? $admin->unit?->displayName() : null,
                     'department_id' => $admin->department_id === null ? null : (int) $admin->department_id,
                     'department_name' => $admin->relationLoaded('department') ? $admin->department?->name : null,
+                    'is_exported_role' => (bool) $admin->is_exported_role,
                 ];
             });
             return $admins->toArray();

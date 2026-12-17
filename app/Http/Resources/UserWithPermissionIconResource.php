@@ -29,6 +29,7 @@ class UserWithPermissionIconResource extends JsonResource
             'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
             'department_id' => $this->department_id === null ? null : (int) $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,
+            'is_exported_role' => (bool) $this->is_exported_role,
             'permissions' => $this->buildPermissions(),
         ];
     }

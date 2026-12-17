@@ -189,6 +189,43 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'user.create', 'entity_id' => '3000009']);
     }
 
+    /** The users screen marks whoever still waits for the users file ("ממתין לשליחה"), by the flag its three lists carry. */
+    public function test_the_lists_of_people_say_who_still_waits_for_the_users_file(): void
+    {
+        $waits = fn (string $path, string $personalNumber): bool => collect($this->as(self::SUPER_ADMIN)->getJson($path)->assertOk()->json('data'))
+            ->firstWhere('personal_number', $personalNumber)['is_exported_role'] === false;
+
+        $approverLists = [self::ADMIN_BASE . '/get-approvers', '/api/users/' . self::APPROVER];
+        $adminLists = [self::SUPER . '/get-admins', '/api/users/' . self::ADMIN];
+
+        User::query()->toBase()->update(['is_exported_role' => true]);
+
+        foreach ($approverLists as $path) {
+            $this->assertFalse($waits($path, self::APPROVER), $path);
+        }
+
+        foreach ($adminLists as $path) {
+            $this->assertFalse($waits($path, self::ADMIN), $path);
+        }
+
+        // A new phone goes to the application too, so that person waits again - and nobody else.
+        User::where('personal_number', self::APPROVER)->firstOrFail()->update(['phone' => '0509999999']);
+
+        foreach ($approverLists as $path) {
+            $this->assertTrue($waits($path, self::APPROVER), $path);
+        }
+
+        foreach ($adminLists as $path) {
+            $this->assertFalse($waits($path, self::ADMIN), $path);
+        }
+
+        User::where('personal_number', self::ADMIN)->firstOrFail()->markRolesChanged();
+
+        foreach ($adminLists as $path) {
+            $this->assertTrue($waits($path, self::ADMIN), $path);
+        }
+    }
+
     /** Vatican fills the new-user dialog with 054-3524993 as often as 0543524993: both are saved as plain digits. */
     public function test_a_new_user_takes_the_phone_in_the_spelling_vatican_returns_it(): void
     {
