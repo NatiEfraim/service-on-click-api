@@ -477,6 +477,9 @@ class RoleAccessTest extends ManagementTestCase
 
     public function test_a_person_with_no_role_gets_the_user_role_and_its_requests_at_the_first_login_and_a_manager_does_not(): void
     {
+        // unit 1 is חט"ל, as on the servers: a person of it gets the ביטחון מידע / תקשוב types too (HatalLoginPermissionsTest)
+        config(['services.vatican.hatal_unit_name' => 'חט"ל 99']);
+        \App\Models\Unit::withVatican()->whereKey(1)->update(['vatican_id' => '9001', 'vatican_name' => 'חט"ל 99', 'is_active' => true]);
         $this->as(self::NO_ROLE)->getJson('/api/requester/catalog')->assertForbidden();
 
         $this->app['auth']->forgetGuards();

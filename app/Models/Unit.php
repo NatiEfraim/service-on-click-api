@@ -123,6 +123,30 @@ class Unit extends Model
     }
 
     /** Display name: the internal name, else the unit's letter. */
+    /**
+     * חט"ל: the unit of ours linked to Vatican's unit named in services.vatican.hatal_unit_name ("חט"ל 99"), quotes
+     * and spaces aside. Null when no such unit is linked (vatican:sync-units has not run, or the name is wrong).
+     */
+    public static function hatal(): ?self
+    {
+        $wanted = self::normalizeVaticanName((string) config('services.vatican.hatal_unit_name', 'חט"ל'), keepNumber: true);
+
+        return self::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->get()
+            ->first(fn (self $unit): bool => self::normalizeVaticanName((string) $unit->vatican_name, keepNumber: true) === $wanted);
+    }
+
+    /**
+     * חט"ל, חט״ל and חט''ל are one name: quotes and gershayim are dropped, spaces collapsed. Vatican ends every unit
+     * name with the unit's number ("חט"ל 99"); without keepNumber that number is dropped too.
+     */
+    public static function normalizeVaticanName(string $name, bool $keepNumber = false): string
+    {
+        $name = str_replace(['"', "'", '״', '׳', '“', '”'], '', $name);
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+
+        return $keepNumber ? $name : trim((string) preg_replace('/\s+\d+$/u', '', $name));
+    }
+
     public function displayName(): string
     {
         return $this->internal_name ?: $this->name;
