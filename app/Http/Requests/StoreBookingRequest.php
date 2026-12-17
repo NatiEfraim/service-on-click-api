@@ -2,12 +2,14 @@
 
 namespace App\Http\Requests;
 
+use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
 use App\Http\Resources\RequesterFormResource;
 use App\Models\FormField;
 use App\Models\OptionField;
+use App\Services\PersonLookupService;
 use App\Services\RequesterService;
 use App\Support\AttachmentGuidance;
 use App\Support\FieldValueValidator;
@@ -201,6 +203,26 @@ class StoreBookingRequest extends FormRequest
 
     private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string
     {
+        if ($field->options_source === VaticanPlacement::UNITS) {
+            $units = VaticanPlacement::units()->pluck('vatican_name')->all();
+
+            // Typed until vatican:sync-units has loaded the list.
+            return $units === [] || in_array(trim($value), $units, true) || $this->isGivenByVatican($field, $value, $rootFields, $submitted)
+                ? FieldValueValidator::errorsFor($field, $value)[0] ?? null
+                : 'יש לבחור יחידה מהרשימה';
+        }
+
+        if ($field->options_source === VaticanPlacement::DEPARTMENTS) {
+            $unitField = $rootFields->firstWhere('options_source', VaticanPlacement::UNITS);
+            $departments = VaticanPlacement::departmentsOf(trim((string) ($submitted[(string) $unitField?->id] ?? '')));
+
+            if ($departments === []) {
+                return FieldValueValidator::errorsFor($field, $value)[0] ?? null;
+            }
+
+            return in_array(trim($value), $departments, true) ? null : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
+        }
+
         $bookingTypeId = (int) $this->route('bookingTypeId');
         $units = RequesterFormResource::wiredUnits($bookingTypeId);
 
@@ -229,5 +251,15 @@ class StoreBookingRequest extends FormRequest
         }
 
         return null;
+    }
+
+    /** Whether Vatican gives this very value to the person the request is about: it may know a unit our nightly list does not have yet. */
+    private function isGivenByVatican(FormField $field, string $value, $rootFields, array $submitted): bool
+    {
+        $lookupField = $rootFields->firstWhere('lookup_source', 'person');
+        $personalNumber = trim((string) ($submitted[(string) $lookupField?->id] ?? ''));
+
+        return $personalNumber !== ''
+            && (app(PersonLookupService::class)->byPersonalNumber($personalNumber)['person'][$field->autofill_key] ?? null) === trim($value);
     }
 }

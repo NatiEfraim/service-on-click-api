@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\InfosecGate;
 use App\Domain\Workflow\Workflow;
 use App\Enums\ActionTypeEnum;
@@ -413,6 +414,14 @@ class RequesterService
 
             if ($looked === null || $looked === '') {
                 continue;
+            }
+
+            if ($field->options_source === VaticanPlacement::DEPARTMENTS) {
+                $looked = VaticanPlacement::departmentFor($result['person']['unit'] ?? null, (string) $looked);
+
+                if ($looked === null) {
+                    continue;
+                }
             }
 
             // what the requester chose.

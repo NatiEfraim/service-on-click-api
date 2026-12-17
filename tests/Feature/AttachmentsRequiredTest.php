@@ -82,6 +82,7 @@ class AttachmentsRequiredTest extends ManagementTestCase
             'first_name' => 'ישראל',
             'last_name' => 'ישראלי',
             'phone' => '0521234567',
+            'unit' => 'מרכז 7149',
             'department' => 'מחלקת מבצעים',
             'branch' => 'ענף תכנון',
             'rank' => 'סרן',
