@@ -138,7 +138,7 @@ class BookingSuperAdminManagementService
         }
     }
 
-    public function getAdmins(?string $identifier = null): mixed
+    public function getAdmins(?string $identifier = null, array $filters = []): mixed
     {
         try {
 
@@ -147,6 +147,8 @@ class BookingSuperAdminManagementService
                 // unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
                 ->with(['unit:id,internal_name,name', 'department:id,name'])
                 ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
+
+            \App\Support\PeopleFilter::apply($query, $filters);
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));

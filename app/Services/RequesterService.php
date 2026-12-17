@@ -12,6 +12,7 @@ use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
+use App\Exceptions\DomainError;
 use App\Http\Middleware\ApplyViewAs;
 use App\Http\Requests\StoreBookingRequest;
 use App\Http\Resources\RequesterFormResource;
@@ -29,6 +30,7 @@ use App\Models\Image;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Support\MultiChoice;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -124,7 +126,32 @@ class RequesterService
         // The classification never reaches the browser: it is the server's own input to InfosecGate, not a form value.
         $person = $result['person'] === null ? null : array_diff_key($result['person'], ['clearance_level' => true]);
 
+        // The unit the form's departments are limited to: the same answer the booking check gives, so the form never offers a department the server rejects.
+        if ($person !== null) {
+            $person['unit_id'] = $this->personUnitId($bookingTypeId, $personalNumber, $person['unit'] ?? null);
+        }
+
         return ['found' => $result['found'], 'available' => $result['available'], 'person' => $person];
+    }
+
+    private function personUnitId(int $bookingTypeId, string $personalNumber, ?string $vaticanUnit): ?int
+    {
+        $local = \App\Models\User::query()->where('personal_number', $personalNumber)->where('is_deleted', false)->orderBy('id')->first();
+
+        if ($local !== null && $local->unit_id !== null) {
+            return (int) $local->unit_id;
+        }
+
+        $name = trim((string) $vaticanUnit);
+
+        if ($name === '') {
+            return null;
+        }
+
+        $unit = \App\Http\Resources\RequesterFormResource::wiredUnits($bookingTypeId)
+            ->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $name || $row->name === $name);
+
+        return $unit === null ? null : (int) $unit->id;
     }
 
     public function hasPersonLookup(int $bookingTypeId, ?int $unitId): bool
@@ -138,6 +165,56 @@ class RequesterService
     }
 
     // POST /bookings/{bookingTypeId}
+
+    /**
+     * createBooking() behind the Idempotency-Key header: a resend of the same request (the first answer was lost)
+     * gets the booking already made. The key is claimed first, so a resend that arrives while the first one is still
+     * running waits on the unique index and then reads its result.
+     */
+    public function createBookingOnce(StoreBookingRequest $request, int $bookingTypeId): Booking
+    {
+        $key = (string) $request->header('Idempotency-Key');
+
+        if ($key === '') {
+            return $this->createBooking($request, $bookingTypeId);
+        }
+
+        if (strlen($key) > 80) {
+            throw new DomainError('מפתח הפעולה ארוך מדי.', 422);
+        }
+
+        $userId = (int) Auth::id();
+        $hash = hash('sha256', (string) json_encode([
+            'booking.create', $bookingTypeId, $request->input('values'), $request->input('option_values'), $request->input('comment'),
+            array_map(fn ($file): array => [$file->getClientOriginalName(), $file->getSize()], array_values($request->file('files', []))),
+        ]));
+
+        try {
+            return DB::transaction(function () use ($request, $bookingTypeId, $userId, $key, $hash): Booking {
+                $id = DB::table('idempotency_keys')->insertGetId([
+                    'user_id' => $userId, 'key' => $key, 'request_hash' => $hash, 'response' => '{}',
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                $booking = $this->createBooking($request, $bookingTypeId);
+                DB::table('idempotency_keys')->where('id', $id)->update(['response' => json_encode(['booking_id' => $booking->id])]);
+
+                return $booking;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            $row = DB::table('idempotency_keys')->where('user_id', $userId)->where('key', $key)->first();
+
+            // Another unique index was hit (the key was never taken): that is its own error.
+            if ($row === null) {
+                throw $e;
+            }
+
+            if ($row->request_hash !== $hash) {
+                throw new DomainError('מפתח הפעולה כבר שימש לבקשה אחרת', 422);
+            }
+
+            return Booking::with(['bookingType', 'status'])->findOrFail(json_decode($row->response, true)['booking_id']);
+        }
+    }
 
     public function createBooking(StoreBookingRequest $request, int $bookingTypeId): Booking
     {

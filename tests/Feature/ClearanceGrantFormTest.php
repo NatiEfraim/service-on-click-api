@@ -32,6 +32,18 @@ class ClearanceGrantFormTest extends ManagementTestCase
         $this->createDomainPeople();
     }
 
+    public function test_a_resend_with_the_same_idempotency_key_returns_the_booking_already_made(): void
+    {
+        $send = fn (array $overrides = []) => $this->as(self::SECURITY_OFFICER)
+            ->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues($overrides)], ['Idempotency-Key' => 'key-1']);
+        $before = Booking::count();
+
+        $first = $send()->assertCreated()->json('data.uuid');
+        $this->assertSame($first, $send()->assertCreated()->json('data.uuid'));
+        $send(['branch' => 'ענף אחר'])->assertStatus(422);
+        $this->assertSame($before + 1, Booking::count());
+    }
+
     /** Send the next request as another person (the test client keeps the guard of the one before). */
     private function as(string $personalNumber): static
     {
@@ -96,6 +108,37 @@ class ClearanceGrantFormTest extends ManagementTestCase
         }
 
         return $values;
+    }
+
+    /** The form as it is on a database that has the department list but not the unit field yet (the seeder adds it). */
+    public function test_without_a_unit_field_the_department_is_limited_to_the_unit_of_the_forms_person(): void
+    {
+        $this->fields()['unit']->delete();
+        $this->fields()['department']->update(['options_source' => 'unit_departments', 'depends_on' => null, 'autofill_locked' => false]);
+
+        \App\Models\UnitHasBookingType::query()->firstOrCreate(['unit_id' => UnitEnum::M->value, 'booking_type_id' => self::TYPE]);
+        Department::query()->firstOrCreate(['unit_id' => UnitEnum::H->value, 'name' => 'מחלקת מבצעים'], ['is_active' => true]);
+        Department::query()->firstOrCreate(['unit_id' => UnitEnum::M->value, 'name' => 'מחלקה זרה'], ['is_active' => true]);
+        $send = fn (array $overrides) => $this->as(self::SECURITY_OFFICER)->postJson('/api/bookings/' . self::TYPE, ['values' => $this->validValues(['unit' => null, ...$overrides])]);
+
+        // No local person and Vatican off: the submitter's own unit (H) decides.
+        $send(['department' => 'מחלקה זרה'])->assertStatus(422);
+        $send(['department' => 'מחלקת מבצעים'])->assertCreated();
+
+        // A local person of unit M: the department must belong to M.
+        User::factory()->create(['personal_number' => '7654399', 'unit_id' => UnitEnum::M->value, 'is_deleted' => false]);
+        $send(['personal_number' => '7654399', 'department' => 'מחלקת מבצעים'])->assertStatus(422);
+        $send(['personal_number' => '7654399', 'department' => 'מחלקה זרה'])->assertCreated();
+    }
+
+    public function test_the_person_lookup_names_the_unit_the_departments_are_limited_to(): void
+    {
+        User::factory()->create(['personal_number' => '7654398', 'unit_id' => UnitEnum::M->value, 'is_deleted' => false]);
+
+        $this->as(self::SECURITY_OFFICER)
+            ->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=7654398')
+            ->assertOk()
+            ->assertJsonPath('data.person.unit_id', UnitEnum::M->value);
     }
 
     public function test_the_portal_form_is_the_requester_section_in_order_with_the_lookup_and_the_rules(): void
@@ -362,7 +405,7 @@ class ClearanceGrantFormTest extends ManagementTestCase
             ->json('data');
 
         $this->assertTrue($lookup['found']);
-        $this->assertSame(['personal_id' => '300000777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null, 'service_type' => null, 'unit' => null, 'department' => null, 'branch' => null, 'section' => null, 'requested_level' => null], $lookup['person']);
+        $this->assertSame(['personal_id' => '300000777', 'first_name' => 'משה אהרון', 'last_name' => 'כהן', 'rank' => null, 'phone' => null, 'service_type' => null, 'unit' => null, 'department' => null, 'branch' => null, 'section' => null, 'requested_level' => null, 'unit_id' => 1], $lookup['person']);
         $this->assertDatabaseHas('audit_log', ['action' => 'person.lookup', 'entity_id' => '7777777', 'booking_type_id' => self::TYPE]);
 
         $this->as(self::SECURITY_OFFICER)->getJson('/api/requester/person-lookup?booking_type_id=' . self::TYPE . '&personal_number=3000001')

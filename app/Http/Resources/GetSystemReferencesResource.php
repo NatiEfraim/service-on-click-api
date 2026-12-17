@@ -72,6 +72,8 @@ class GetSystemReferencesResource extends JsonResource
             'id' => $systemReference->id,
             'title' => $systemReference->title,
             'description' => $systemReference->description,
+            // false from a save until the system references export has written it into an export file.
+            'is_exported' => (bool) $systemReference->is_exported,
             'fieldType' => [
                 'id' => $systemReference->fieldType?->id,
                 'name' => $systemReference->fieldType?->name,
