@@ -1,11 +1,12 @@
-# Use the official PHP image with Apache
-FROM php:8.4.27-apache
+
+FROM php:8.4-apache
 
 WORKDIR /var/www/html
 
-# PHP extensions not built into the base image: gd + zip (images and spreadsheet exports), pdo_mysql,
-# ftp (digital hatch) and imagick (converts TIFF attachments from the hatch to PNG).
-# The installer pulls only the runtime libraries and removes the build dependencies afterwards.
+
+RUN php -v
+
+
 COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
 RUN install-php-extensions gd zip pdo_mysql ftp imagick
 
@@ -30,8 +31,7 @@ RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --pr
 # Copy Laravel project (owned by www-data at copy time - no extra chown layer)
 COPY --chown=www-data:www-data . .
 
-# The servers log in through ADFS: its AuthController and session config replace the local ones, then the folder goes.
-# A missing file fails the build on purpose - the local AuthController logs in by personal number alone.
+
 RUN mv ADFS/AuthController.php app/Http/Controllers/AuthController.php && \
     mv ADFS/session.php config/session.php && \
     rm -rf ADFS
