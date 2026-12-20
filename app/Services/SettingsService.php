@@ -89,6 +89,8 @@ class SettingsService
                     'title' => $reference->title,
                     'description' => $reference->description,
                     'field_type_id' => $reference->field_type_id,
+                    // false from a save until the system references export writes it; null for a type the app does not get.
+                    'is_exported' => $campType ? (bool) $reference->is_exported : null,
                     'value' => SystemReferenceEnum::isRestrictionDatesReference($bookingTypeId, (int) $reference->id)
                         ? array_replace($reference->decodedValue(), ['dates' => SystemReferenceEnum::getBookingRestrictionDates($bookingTypeId)])
                         : $reference->decodedValue(),

@@ -123,6 +123,20 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
         $this->getJson(self::BASE . '/sync-runs/active')->assertOk()->assertJson(['data' => []]);
     }
 
+    public function test_the_preview_counts_and_changes_nothing(): void
+    {
+        $this->linkTwoUnits();
+        $this->plainUser('7700010', 2);
+        $this->plainUser('7700011', 2);
+        $this->fakeVatican($this->units(), [self::OTHER => [$this->person('7700010', 'גל', 'אור'), $this->person('7700012', 'דן', 'לוי')]]);
+
+        $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users/preview', ['unit_id' => 2])
+            ->assertOk()->assertJson(['data' => ['created' => 1, 'existing' => 1, 'deleted' => 1]]);
+
+        $this->assertFalse($this->gone('7700011'));
+        $this->assertTrue($this->gone('7700012'), 'not created by a preview');
+    }
+
     public function test_a_failed_vatican_answer_is_a_failed_run(): void
     {
         $this->fakeVatican([]);

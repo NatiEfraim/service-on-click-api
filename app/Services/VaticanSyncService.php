@@ -55,6 +55,9 @@ class VaticanSyncService
     /** A sync from the screen runs in this many parts (RunVaticanSyncJob), so progress shows and no job runs long. */
     public const SLICES = 10;
 
+    /** The most one part holds: a long list gets more parts, so none of them outlasts the job's timeout. */
+    public const SLICE_MAX_ROWS = 200;
+
     /** @return array{ok: bool, message: string, counts: array<string, int>} */
     public function syncUnits(): array
     {
@@ -548,16 +551,10 @@ class VaticanSyncService
         $deleted = 0;
         $kept = 0;
 
-        $gone = User::query()
-            ->where('unit_id', $unit->id)
-            ->where(fn ($query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', array_values(array_unique($seen))))
-            ->with('roles')
-            ->get();
+        $gone = $this->goneFrom($unit, $seen);
 
         foreach ($gone as $user) {
-            $special = $user->roles->contains(fn ($role): bool => $role->name !== RoleEnum::USER->toSpatieRoleName());
-
-            if ($special) {
+            if ($this->isSpecial($user)) {
                 $kept++;
                 Log::info("vatican:sync-users: user {$user->id} ({$user->personal_number}) is not in Vatican but holds a managing role, so was kept.");
                 $this->changes[] = ['action' => 'kept_with_role', 'id' => (int) $user->id, 'before' => $this->snapshot($user), 'after' => $this->snapshot($user)];
@@ -574,6 +571,61 @@ class VaticanSyncService
         }
 
         return [$deleted, $kept];
+    }
+
+    /**
+     * What a people sync of this unit would do, asked of Vatican now and written nowhere.
+     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
+     */
+    public function previewUsers(?Unit $target = null): array
+    {
+        $plan = $this->prepare('users', $target);
+
+        if (!$plan['ok']) {
+            return $plan;
+        }
+
+        $valid = array_values(array_filter(
+            $plan['rows'],
+            fn (array $person): bool => preg_match(PersonLookupService::PERSONAL_NUMBER_REGEX, (string) $person['personal_number']) === 1,
+        ));
+        $numbers = array_values(array_unique(array_column($valid, 'personal_number')));
+        $ids = array_values(array_filter(array_column($valid, 'personal_id')));
+        // Found the way the sync finds a person: by personal number, else by ID number.
+        $knownNumbers = User::query()->whereIn('personal_number', $numbers)->pluck('personal_number')->map(fn ($n): string => (string) $n)->flip();
+        $knownIds = User::query()->whereIn('personal_id', $ids)->pluck('personal_id')->map(fn ($n): string => (string) $n)->flip();
+        $existing = count(array_filter($valid, fn (array $person): bool => isset($knownNumbers[(string) $person['personal_number']])
+            || ($person['personal_id'] !== null && isset($knownIds[(string) $person['personal_id']]))));
+
+        $gone = $this->goneFrom($plan['unit'], $numbers)
+            ->reject(fn (User $user): bool => $user->personal_id !== null && in_array((string) $user->personal_id, array_map('strval', $ids), true));
+        [$kept, $deleted] = $gone->partition(fn (User $user): bool => $this->isSpecial($user));
+
+        return ['ok' => true, 'message' => '', 'counts' => [
+            'total' => count($plan['rows']),
+            'created' => count($valid) - $existing,
+            'existing' => $existing,
+            'skipped' => count($plan['rows']) - count($valid),
+            'deleted' => $deleted->count(),
+            'deleted_bookings' => $deleted->isEmpty() ? 0 : DB::table('bookings')->whereIn('user_id', $deleted->pluck('id'))->count(),
+            'kept_with_role' => $kept->count(),
+        ]];
+    }
+
+    /** The unit's users whose personal number Vatican did not list. @param array<int, string> $seen */
+    private function goneFrom(Unit $unit, array $seen): Collection
+    {
+        return User::query()
+            ->where('unit_id', $unit->id)
+            ->where(fn ($query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', array_values(array_unique($seen))))
+            ->with('roles')
+            ->get();
+    }
+
+    /** Someone with a managing role is never deleted by a sync. */
+    private function isSpecial(User $user): bool
+    {
+        return $user->roles->contains(fn ($role): bool => $role->name !== RoleEnum::USER->toSpatieRoleName());
     }
 
     /** The value, when no other user holds it; else null (and a warning). */
@@ -597,10 +649,7 @@ class VaticanSyncService
     private function hatalVaticanUnit(): ?Unit
     {
         // By Vatican's full name, number included ("חט"ל 99"); only the quote spelling may differ.
-        $wanted = $this->normalizeName($this->hatalName(), keepNumber: true);
-
-        return Unit::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->get()
-            ->first(fn (Unit $unit): bool => $this->normalizeName((string) $unit->vatican_name, keepNumber: true) === $wanted);
+        return Unit::hatal();
     }
 
     private function hatalName(): string
@@ -615,10 +664,7 @@ class VaticanSyncService
      */
     private function normalizeName(string $name, bool $keepNumber = false): string
     {
-        $name = str_replace(['"', "'", '״', '׳', '“', '”'], '', $name);
-        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
-
-        return $keepNumber ? $name : trim((string) preg_replace('/\s+\d+$/u', '', $name));
+        return Unit::normalizeVaticanName($name, $keepNumber);
     }
 
     /** @return array{ok: bool, message: string, counts: array<string, int>} */

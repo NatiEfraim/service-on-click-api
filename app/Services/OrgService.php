@@ -48,6 +48,8 @@ class OrgService
             // The Vatican unit it was made from or linked to, and Vatican's name of it (null for a unit not linked yet).
             'vatican_id' => $unit->vatican_id,
             'vatican_name' => $unit->vatican_name,
+            // false until the org export has written the unit's current state into an export file.
+            'is_exported' => (bool) $unit->is_exported,
             'users' => (int) ($usersByUnit[$unit->id] ?? 0),
             'booking_type_ids' => ($unitTypes[$unit->id] ?? collect())->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->values()->all(),
             'departments' => ($departments[$unit->id] ?? collect())
@@ -109,6 +111,7 @@ class OrgService
             'application_name' => $department->applicationName(),
             'is_active' => $department->is_active,
             'is_shared' => DepartmentRules::isSharedWithMobile($department),
+            'is_exported' => (bool) $department->is_exported,
             'users' => (int) ($headCounts[$department->id] ?? 0),
             'booking_type_ids' => $departmentTypes === null
                 ? []
@@ -300,6 +303,7 @@ class OrgService
             'application_name' => $unit->applicationName(),
             'vatican_id' => $unit->vatican_id,
             'vatican_name' => $unit->vatican_name,
+            'is_exported' => (bool) $unit->is_exported,
         ];
     }
 
@@ -646,6 +650,8 @@ class OrgService
             'sap_id' => $rank->sap_id,
             'application_id' => $rank->applicationId(),
             'is_active' => (bool) $rank->is_active,
+            // false until the ranks export has written it into an export file.
+            'is_exported' => (bool) $rank->is_exported,
             'synced_at' => $rank->synced_at?->toIso8601String(),
             'users_count' => (int) ($rank->users_count ?? 0),
             'grants_car_booking' => $rank->grantsCarBooking(),
