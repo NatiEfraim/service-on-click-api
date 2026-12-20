@@ -185,10 +185,16 @@ class RequesterPortalLabTest extends ManagementTestCase
             if (!empty($field['options_source'])) {
                 $options = $field['options'] ?? [];
 
-                if ($field['options_source'] === 'unit_departments') {
-                    $unitField = collect($fields)->first(fn (array $other): bool => ($other['options_source'] ?? null) === 'units');
+                if (str_ends_with($field['options_source'], 'unit_departments')) {
+                    $unitField = collect($fields)->first(fn (array $other): bool => in_array($other['options_source'] ?? null, ['units', 'vatican_units'], true));
                     $chosenUnit = $unitField !== null ? ($values[(int) $unitField['id']] ?? null) : null;
                     $options = array_values(array_filter($options, fn (array $option): bool => $chosenUnit === null || ($option['unit_name'] ?? null) === $chosenUnit));
+                }
+
+                // The clearance grant's unit and department (2026-12-17) are typed where there is no list to choose from.
+                if ($options === [] && str_starts_with($field['options_source'], 'vatican_')) {
+                    $typedName = $this->textValueFor($name, $field['validations']);
+                    $options = [['id' => $typedName, 'name' => $typedName]];
                 }
 
                 if ($options === []) {
@@ -332,6 +338,7 @@ class RequesterPortalLabTest extends ManagementTestCase
         $this->assertSame(self::SECURITY_OFFICER, $types[14]['requester'] ?? null, 'the clearance grant is the קב"ט\'s, not the plain user\'s');
 
         $report = [];
+        $submitted = [];
 
         foreach ($types as $bookingTypeId => $meta) {
             $label = "type {$bookingTypeId} ({$meta['label']})";
@@ -362,6 +369,7 @@ class RequesterPortalLabTest extends ManagementTestCase
             }
 
             $this->assertSame(201, $created->status(), "{$label}: the portal submission is accepted - " . $created->content());
+            $submitted[] = $bookingTypeId;
             $uuid = $created->json('data.uuid');
             $this->assertNotEmpty($uuid, "{$label}: the created booking carries its uuid");
 
@@ -464,6 +472,8 @@ class RequesterPortalLabTest extends ManagementTestCase
                 'attachments' => $attachments->all(),
             ];
         }
+
+        $this->assertContains(14, $submitted, 'the clearance grant was really submitted, not set aside as a form nobody can fill');
 
         @mkdir(storage_path('framework/testing'), 0777, true);
         file_put_contents(

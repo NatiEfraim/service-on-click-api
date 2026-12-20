@@ -39,13 +39,13 @@ class BookingAdminManagementService
     }
 
 
-    public function getApprovers(?string $identifier = null): HttpStatusCodeEnum|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|array
+    public function getApprovers(?string $identifier = null, array $filters = []): HttpStatusCodeEnum|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|array
     {
         try {
             $roles = $this->getApproverManagementRoles();
             $permissionPrefixes = $roles->map(fn(RoleEnum $roleEnum) => $roleEnum->toPermissionEnum()->value)->all();
 
-            $users = $this->approversQuery($identifier)
+            $users = \App\Support\PeopleFilter::apply($this->approversQuery($identifier), $filters)
                 ->with([
                     'roles',
                     // internal_name AND name: Unit::displayName() reads both.

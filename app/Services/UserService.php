@@ -12,6 +12,7 @@ use App\Http\Resources\UserResource;
 use App\Models\BookingTypeHasRole;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
+use App\Support\PeopleFilter;
 use App\Support\PeopleSearch;
 use App\Traits\GrantsIctRequesterPermissions;
 use Spatie\Permission\Models\Permission;
@@ -46,7 +47,7 @@ class UserService
         }
     }
 
-    public function index(?string $identifier = null): mixed
+    public function index(?string $identifier = null, array $filters = []): mixed
     {
         try {
             $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
@@ -57,6 +58,8 @@ class UserService
             if (!$actor->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
                 $query->where('unit_id', $actor->unit_id);
             }
+
+            PeopleFilter::apply($query, $filters);
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));

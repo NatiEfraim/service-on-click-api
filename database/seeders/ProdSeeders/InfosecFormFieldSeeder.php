@@ -2,6 +2,7 @@
 
 namespace Database\Seeders\ProdSeeders;
 
+use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\Routes\ClearanceGrantFields;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Log;
  */
 class InfosecFormFieldSeeder extends Seeder
 {
+    private const UNIT = 'unit';
 
     public function run(): void
     {
@@ -35,6 +37,8 @@ class InfosecFormFieldSeeder extends Seeder
             $this->seedClearanceGrantFields();
             $this->seedRemovableMediaFields();
             $this->seedSecurityIncidentFields();
+            // Made last, so a fresh database gives every older field the same id the live databases hold.
+            $this->seedClearanceGrantUnitField();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -75,8 +79,10 @@ class InfosecFormFieldSeeder extends Seeder
             'required' => 'יש לספק מספר טלפון',
             PhoneNumber::RULE => 'מספר טלפון לא תקין (נייד 05 או קו 02/03/04/08/09)',
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
-        // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
+        // The unit (position 55) is made by seedClearanceGrantUnitField(). The department follows it (VaticanPlacement): one of the
+        // unit's own departments when it has any, typed when it has none. Vatican's division fills and locks it where that allows.
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department',
+            optionsSource: VaticanPlacement::DEPARTMENTS, dependsOn: ['field' => self::UNIT]);
         // 2026-12-03: מותיקן but OPEN - a branch is often spelled with digits ("ענף 3") and the registry's spelling is
         // not always the one the requester needs. Free text with no regex beyond string/max, so 0-9 pass.
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch', autofillLocked: false);
@@ -127,10 +133,37 @@ class InfosecFormFieldSeeder extends Seeder
         // request holds a value for them, deleted otherwise.
         $this->retireOtherFields($id, [
             ClearanceGrantFields::PERSONAL_ID, ClearanceGrantFields::PERSONAL_NUMBER, ClearanceGrantFields::FIRST_NAME, ClearanceGrantFields::LAST_NAME,
-            'phone', 'department', 'branch', ClearanceGrantFields::RANK, 'service_type', 'commander_name', 'commander_phone',
+            'phone', self::UNIT, 'department', 'branch', ClearanceGrantFields::RANK, 'service_type', 'commander_name', 'commander_phone',
             ClearanceGrantFields::REQUESTED_LEVEL, 'preferred_interview_location', 'candidate_role', 'role_characteristics', 'notes',
             ClearanceGrantFields::INTERVIEW_LOCATION, ClearanceGrantFields::INTERVIEW_DATE, ClearanceGrantFields::INTERVIEW_TIME,
         ]);
+    }
+
+    /** 2026-12-17: the candidate's unit, from Vatican - or chosen from the units Vatican knows when it holds none for the person. */
+    private function seedClearanceGrantUnitField(): void
+    {
+        $id = BookingTypeEnum::CLEARANCE_GRANT_BOOKING->getBookingTypeId();
+        if (!$id) {
+            return;
+        }
+
+        $this->create($id, self::UNIT, 'יחידה', FieldTypeEnum::TEXT, true, [
+            'required' => 'יש לבחור יחידה',
+            'string' => 'פורמט אינו תקין',
+            'max:255' => 'ניתן להזין עד 255 תווים',
+        ], position: 55, autofillKey: 'unit', optionsSource: VaticanPlacement::UNITS);
+
+        // A unit that was given this type earlier has a copy of the form as it was then (FormProvisioningService): the field joins it too.
+        $unitFields = FormField::query()->where('booking_type_id', $id)->where('field_name', self::UNIT)->get()->keyBy('unit_id');
+
+        foreach (FormField::query()->where('booking_type_id', $id)->where('field_name', 'department')->whereNotIn('unit_id', $unitFields->keys())->get() as $department) {
+            $copy = $unitFields[UnitEnum::H->getUnitId()]->replicate(['uuid']);
+            $copy->unit_id = $department->unit_id;
+            $copy->id = FormField::nextSeededIdFor(SystemDomainEnum::INFOSEC);
+            $copy->save();
+
+            $department->fill(['options_source' => VaticanPlacement::DEPARTMENTS, 'depends_on' => ['field' => self::UNIT]])->save();
+        }
     }
 
     private function seedRemovableMediaFields(): void
@@ -197,6 +230,8 @@ class InfosecFormFieldSeeder extends Seeder
         ?string $autofillKey = null,
         bool $autofillLocked = true,
         ?string $hint = null,
+        ?string $optionsSource = null,
+        ?array $dependsOn = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -240,6 +275,8 @@ class InfosecFormFieldSeeder extends Seeder
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
             'hint' => $hint,
+            'options_source' => $optionsSource,
+            'depends_on' => $dependsOn,
         ])->save();
     }
 

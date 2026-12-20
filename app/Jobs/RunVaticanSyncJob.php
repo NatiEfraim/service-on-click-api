@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * One step of a Vatican sync started from the screen; each step dispatches the next:
  *  - step 0 fetches Vatican's list (kept in the cache for the next steps);
- *  - steps 1..n save one part of it each (VaticanSyncService::SLICES parts) and record the progress;
+ *  - steps 1..n save one part of it each (at least VaticanSyncService::SLICES parts, none over SLICE_MAX_ROWS) and record the progress;
  *  - step n+1 deals with what Vatican no longer lists, so nothing is removed unless every part succeeded.
  */
 class RunVaticanSyncJob implements ShouldQueue
@@ -59,7 +59,7 @@ class RunVaticanSyncJob implements ShouldQueue
             return;
         }
 
-        $size = max(1, (int) ceil(count($rows) / VaticanSyncService::SLICES));
+        $size = max(1, min(VaticanSyncService::SLICE_MAX_ROWS, (int) ceil(count($rows) / VaticanSyncService::SLICES)));
         $parts = array_chunk($rows, $size);
         $counts = $run->counts;
 
