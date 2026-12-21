@@ -4,7 +4,6 @@ namespace App\Traits;
 
 use App\Enums\BookingTypeEnum;
 use App\Enums\PermissionEnum;
-use App\Enums\RoleEnum;
 use App\Exceptions\DomainError;
 use App\Models\User;
 use App\Services\AuditService;
@@ -30,7 +29,9 @@ trait AuditsPermissionChanges
 
         app(AuditService::class)->denied('user.permissions.change', 'user', $target->actorId(), 'protected_role', $actor, ['unit_id' => $target->unit_id]);
 
-        throw new DomainError('לא ניתן לשנות הרשאות של מנהל מערכת' . ($actor->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName()) ? '' : ' או של מפקד מחנה'), 403);
+        throw new DomainError($actor->isSuperAdmin()
+            ? 'לא ניתן לשנות הרשאות של מנהל מערכת'
+            : 'ניתן לשנות הרשאות רק למשתמשים שתחת אחריותך', 403);
     }
 
     protected function permissionNamesOf(User $user): array

@@ -35,6 +35,12 @@ class ManagementInsightController extends Controller
         return response()->json(['data' => $this->metricsService->overview($this->accessScope())], Response::HTTP_OK);
     }
 
+    /** The main screen: the figures of every booking type the person has there. */
+    public function statistics(): JsonResponse
+    {
+        return response()->json(['data' => $this->dashboardService->statistics($this->accessScope())], Response::HTTP_OK);
+    }
+
     /** Where the bookings wait (?days, ?types, ?unit). */
     public function bottlenecks(Request $request): JsonResponse
     {

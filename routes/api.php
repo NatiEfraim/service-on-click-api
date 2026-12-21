@@ -100,6 +100,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::get('/me', 'me');
             Route::get('/catalog', 'catalog');
             Route::get('/overview', 'overview');
+            Route::get('/statistics', 'statistics');
             Route::get('/bottlenecks', 'bottlenecks');
             Route::get('/domain-dashboard', 'domainDashboard');
         });

@@ -21,6 +21,9 @@ class UserWithPermissionIconResource extends JsonResource
 
         return [
             'uuid' => $this->uuid,
+            'is_super_admin' => $this->isSuperAdmin(),
+            // false = to be seen only (as in UserResource).
+            'can_manage' => !$this->isSuperAdmin(),
             'full_name' => $this->full_name,
             'personal_number' => $this->personal_number,
             'phone' => $this->phone,

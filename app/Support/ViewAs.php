@@ -166,24 +166,13 @@ final class ViewAs
         }
 
         return [
-            [[
-                RoleEnum::APPROVER,
-                RoleEnum::VICE_APPROVER,
-                RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
-                RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
-                RoleEnum::USER,
-            ], $real->adminOfBookingTypeIds()],
+            [[...RoleEnum::ADMIN->rolesUnder(), RoleEnum::USER], $real->adminOfBookingTypeIds()],
 
             // The תקשוב commander does not look as the ביטחון מידע officer, even on a gated type: that stage is
             // answered for by ביטחון מידע, not by them.
-            [[RoleEnum::VICE_APPROVER, RoleEnum::ICT_HANDLER, RoleEnum::USER], $real->ictAdminOfBookingTypeIds()],
+            [[...RoleEnum::ADMIN_ICT->rolesUnder(), RoleEnum::USER], $real->ictAdminOfBookingTypeIds()],
 
-            [[
-                RoleEnum::INFOSEC_OFFICER,
-                RoleEnum::INTERVIEW_COORDINATOR,
-                RoleEnum::DEPARTMENT_SECURITY_OFFICER,
-                RoleEnum::USER,
-            ], $real->infosecAdminOfBookingTypeIds()],
+            [[...RoleEnum::ADMIN_INFOSEC->rolesUnder(), RoleEnum::USER], $real->infosecAdminOfBookingTypeIds()],
         ];
     }
 

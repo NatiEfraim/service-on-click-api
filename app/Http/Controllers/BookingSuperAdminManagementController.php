@@ -167,7 +167,7 @@ class BookingSuperAdminManagementController extends Controller
             };
         }
 
-        return response()->json(['data' => $result], Response::HTTP_OK);
+        return response()->json(['data' => $result->items(), 'meta' => $this->pageMeta($result)], Response::HTTP_OK);
     }
 
     /** Booking types with the user's is_admin flag. */
