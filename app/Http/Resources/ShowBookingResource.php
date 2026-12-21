@@ -51,8 +51,8 @@ class ShowBookingResource extends JsonResource
             'booking_type' => $this->getBookingTypeData(),
             'status' => $this->getStatusData(),
             'user' => $this->getUserData(),
-            'created_at' => $this->formatDate($this->created_at),
-            'updated_at' => $this->formatDate($this->updated_at),
+            'created_at' => $this->resource->israelTime('created_at'),
+            'updated_at' => $this->resource->israelTime('updated_at'),
             'booking_values' => $this->bookingValueFormatterService->format($this->resource),
             'attachments' => app(AttachmentService::class)->describe($this->resource),
             'comments' => $this->getCommentsData(),
@@ -127,15 +127,6 @@ class ShowBookingResource extends JsonResource
         return $this->status
             ? StatusBookingEnum::from($this->status->id)?->getAdditionalMessage((int) $this->booking_type_id)
             : null;
-    }
-
-    private function formatDate(mixed $date): ?string
-    {
-        if (!$date) {
-            return null;
-        }
-
-        return Carbon::parse($date)->format('d/m/Y');
     }
 
     private function getCommentsData(): array
