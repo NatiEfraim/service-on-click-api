@@ -80,7 +80,7 @@ class OrgBookingTypesTest extends ManagementTestCase
             ->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'h'])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'שם עם סימן אסור!'])
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'שם, עם פסיק'])
             ->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => 0])
             ->assertUnprocessable();
@@ -143,12 +143,37 @@ class OrgBookingTypesTest extends ManagementTestCase
             ->assertJsonPath('data.application_id', $id)
             ->assertJsonPath('data.application_name', null);
 
-        // The shared six take these fields too - only their display name and state are locked.
+        // The shared six take these fields too, and a new name - only their state is locked.
         $shared = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('is_shared', true);
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name_en' => 'Borders', 'application_name' => 'גבולות'])
             ->assertOk()->assertJsonPath('data.name_en', 'Borders')->assertJsonPath('data.application_name', 'גבולות');
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $shared['id'], ['name' => 'שם אחר'])
-            ->assertUnprocessable();
+            ->assertOk()->assertJsonPath('data.name', 'שם אחר');
+    }
+
+    public function test_a_department_name_takes_only_the_characters_the_org_file_may_carry(): void
+    {
+        $department = self::SUPER . '/org/departments/' . Department::where('unit_id', 1)->orderBy('id')->value('id');
+
+        // Every sign of the schema's list goes in.
+        foreach (['לוגיסטיקה / רכש', 'אגף א\'-ב', 'צוות "אלפא" 2.0', 'LOG_1', 'מטה (צפון)', 'א: ב! @#$%'] as $name) {
+            $this->as(self::SUPER_ADMIN)->putJson($department, ['name' => $name, 'application_name' => $name])
+                ->assertOk()->assertJsonPath('data.name', $name)->assertJsonPath('data.application_name', $name);
+        }
+
+        // ׳ and ״ are saved as ' and ", in both names...
+        $this->as(self::SUPER_ADMIN)->putJson($department, ['name' => 'לי״ד ג׳', 'application_name' => 'לי״ד ג׳'])
+            ->assertOk()->assertJsonPath('data.name', 'לי"ד ג\'')->assertJsonPath('data.application_name', 'לי"ד ג\'');
+
+        // ...so a sibling's name spelled with them is still the sibling's name.
+        $this->as(self::SUPER_ADMIN)->putJson($department, ['name' => 'אדר״ת'])->assertUnprocessable();
+
+        // Anything else is refused, and nothing is written.
+        foreach (['רכש, לוגיסטיקה', 'רכש & לוגיסטיקה', 'רכש*', 'רכש?', 'חִינוּךְ', 'בית־ספר', "רכש\tמטה", 'א', str_repeat('א', 41)] as $name) {
+            $this->as(self::SUPER_ADMIN)->putJson($department, ['name' => $name])->assertUnprocessable();
+        }
+
+        $this->assertDatabaseHas('departments', ['id' => (int) basename($department), 'name' => 'לי"ד ג\'', 'application_name' => 'לי"ד ג\'']);
     }
 
     public function test_a_new_row_whose_id_another_row_already_answers_to_takes_the_first_free_number(): void

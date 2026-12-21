@@ -7,6 +7,7 @@ use App\Enums\DepartmentEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
+use App\Models\Department;
 use App\Models\Rank;
 use App\Models\User;
 use App\Services\ImportUsersXlsxService;
@@ -346,6 +347,18 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
         $this->assertSame(DepartmentEnum::LID->value, (int) $shir->fresh()->department_id);
         $this->assertFalse($admin->fresh()->hasRole(RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->toSpatieRoleName()));
+
+        // A department renamed on the organization screen is found by its new name, and by the one it was seeded with.
+        Department::whereKey(DepartmentEnum::ADERET->value)->firstOrFail()->update(['name' => 'מנהלה']);
+
+        foreach (['מנהלה' => DepartmentEnum::ADERET, 'לי"ד' => DepartmentEnum::LID, 'אדר"ת' => DepartmentEnum::ADERET] as $name => $department) {
+            $this->putXlsx('in_unit_food_booking.xlsx', [
+                [9810989, 312491517, 'חט"ל 99', 'שיר', 'ביטר מזרחי', $name, null, 507832388, 'עובד צה"ל'],
+            ], self::IN_UNIT_FOOD_HEADERS_WITHOUT_ID);
+
+            $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
+            $this->assertSame($department->value, (int) $shir->fresh()->department_id, $name);
+        }
     }
 
     public function test_existing_people_only_have_empty_fields_filled_and_a_second_run_changes_nothing(): void

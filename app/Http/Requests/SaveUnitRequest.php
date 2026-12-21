@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Domain\Org\OrgRules;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SaveUnitRequest extends FormRequest
@@ -42,8 +43,8 @@ class SaveUnitRequest extends FormRequest
             'name.string' => 'השם חייב להכיל בין 2 ל-40 תווים',
             'name.max' => 'השם חייב להכיל בין 2 ל-40 תווים',
             'application_id.integer' => 'המזהה באפליקציה חייב להיות מספר חיובי',
-            'application_name.string' => 'השם באפליקציה יכול להכיל עד 40 תווים: אותיות, ספרות, רווח והסימנים _ - . \' " /',
-            'application_name.max' => 'השם באפליקציה יכול להכיל עד 40 תווים: אותיות, ספרות, רווח והסימנים _ - . \' " /',
+            'application_name.string' => OrgRules::APPLICATION_NAME_ERROR,
+            'application_name.max' => OrgRules::APPLICATION_NAME_ERROR,
         ];
     }
 }

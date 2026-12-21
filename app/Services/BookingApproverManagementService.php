@@ -223,6 +223,7 @@ class BookingApproverManagementService
 
                 'bookingValue.optionField.fieldType',
                 'bookingValue.optionField.formField',
+                'bookingValue.optionField.department:id,name',
                 'bookingValue.optionField.parentOptionField.fieldType',
                 'bookingValue.optionField.parentOptionField.formField',
                 'bookingValue.optionField.parentOptionField.parentOptionField.fieldType',

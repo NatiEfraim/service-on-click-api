@@ -649,7 +649,8 @@ class BookingValueFormatterService
             'form_field_id' => $optionField->form_field_id,
             'option_id' => $optionField->id,
             'uuid' => $optionField->uuid,
-            'display_name' => $optionField->name,
+            // An option of "בחירת רמ"ד תו"ב" stands for a department and shows the name it has today.
+            'display_name' => $optionField->department?->name ?? $optionField->name,
             'field_type' => [
                 'id' => $optionField->fieldType?->id,
                 'name' => $optionField->fieldType?->name,

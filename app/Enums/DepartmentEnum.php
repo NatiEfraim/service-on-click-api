@@ -11,7 +11,7 @@ enum DepartmentEnum: int
     case LID = 5;
     case ADERET = 6;
 
-    /** The department name, e.g. "תקיפה ואש". */
+    /** The name the department is seeded with, e.g. "תקיפה ואש"; the super admin may rename it, so screens read departments.name. */
     public function displayName(): string
     {
         return match ($this) {
@@ -41,7 +41,7 @@ enum DepartmentEnum: int
         return null;
     }
 
-    private static function normalizeName(?string $name): string
+    public static function normalizeName(?string $name): string
     {
         return preg_replace('/[\s"\'״׳]+/u', '', (string) $name) ?? '';
     }

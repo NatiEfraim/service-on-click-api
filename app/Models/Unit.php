@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Org\OrgRules;
 use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
@@ -128,12 +129,10 @@ class Unit extends Model
         return $this->internal_name ?: $this->name;
     }
 
-    /** The name the application shows for the unit: what the super admin gave it, else the unit's letter. */
+    /** The name the application shows for the unit: what the super admin gave it, else - or when the org file's schema would refuse it - the unit's letter. */
     public function applicationName(): string
     {
-        $name = trim((string) $this->application_name);
-
-        return $name !== '' ? $name : (string) $this->name;
+        return OrgRules::exportableName($this->application_name) ?? (string) $this->name;
     }
 
     public function departments()

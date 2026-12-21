@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\DepartmentRules;
 use App\Enums\BookingTypeEnum;
 use App\Enums\DepartmentEnum;
 use App\Enums\PermissionEnum;
@@ -450,7 +451,7 @@ class ImportUsersXlsxService
             return $department;
         }
 
-        return DepartmentEnum::fromName($this->rawText($cells, $columns, 'department_name'));
+        return DepartmentRules::sharedByName($this->rawText($cells, $columns, 'department_name'));
     }
 
     private function grant(User $user, Collection $permissions, bool $departmentChanged = false): void

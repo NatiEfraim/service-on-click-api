@@ -392,6 +392,52 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame([1, 3, 4, 20], array_column($this->fileUnits(), 'application_id'));
     }
 
+    public function test_a_renamed_shared_department_goes_out_under_its_new_name_to_the_ftp_and_to_the_bucket(): void
+    {
+        $this->send();
+
+        $this->actingAsPersonalNumber(self::SUPER_ADMIN)
+            ->putJson(self::SUPER . '/org/departments/6', ['name' => 'אדר״ת צפון', 'application_name' => 'אדר״ת צפון'])
+            ->assertOk();
+
+        app(OrgExportService::class)->exportToBucket();
+        $this->send();
+
+        foreach (['bucket' => (string) $this->bucket()->get($this->bucketPath()), 'ftp' => $this->sentFile()] as $destination => $json) {
+            $departments = collect(json_decode($json, true)['units'])->firstWhere('application_name', 'H')['departments'];
+            $this->assertSame('אדר"ת צפון', collect($departments)->firstWhere('application_id', 6)['application_name'], $destination);
+        }
+    }
+
+    /** One name outside the schema's list has the whole file refused, so none ever leaves - however it got into the table. */
+    public function test_no_name_the_schema_refuses_ever_leaves(): void
+    {
+        Unit::where('name', 'M')->toBase()->update(['application_name' => 'חט״ל 99']);
+        Unit::where('name', 'N')->toBase()->update(['application_name' => 'כנף, צפון']);
+        Unit::where('name', 'R')->toBase()->update(['application_name' => str_repeat('א', 41)]);
+        Department::whereKey(5)->toBase()->update(['application_name' => 'לי״ד']);
+        Department::whereKey(6)->toBase()->update(['application_name' => 'אדר"ת & מטה']);
+
+        $this->send();
+
+        $units = array_column($this->fileUnits(), null, 'application_id');
+        $departments = array_column($units[1]['departments'], 'application_name', 'application_id');
+
+        $this->assertSame(['H', 'N', 'חט"ל 99', 'R'], array_column($units, 'application_name'), '״ goes out as ", and a name the schema refuses as the unit\'s letter');
+        $this->assertSame('לי"ד', $departments[5]);
+        $this->assertNull($departments[6], 'null: the application keeps the name it has');
+
+        // ORG_NAME_PATTERN and NAME_MAX_LENGTH of the mobile's UnitsJsonValidationService.
+        $pattern = '~^[א-תA-Za-z0-9 _.\'"/():!@#$%-]+$~uD';
+
+        foreach ($units as $unit) {
+            foreach ([$unit['application_name'], ...array_filter(array_column($unit['departments'], 'application_name'))] as $name) {
+                $this->assertMatchesRegularExpression($pattern, $name);
+                $this->assertLessThanOrEqual(40, mb_strlen($name));
+            }
+        }
+    }
+
     public function test_a_days_file_in_the_shape_of_before_is_rewritten_whole_in_the_new_one(): void
     {
         // What went out earlier the same day, before the upgrades: units by code_num / code_name (before 2026-12-10), and by

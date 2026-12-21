@@ -366,7 +366,7 @@ class OrgService
         }
 
         if (array_key_exists('application_name', $data)) {
-            $applicationName = trim((string) $data['application_name']);
+            $applicationName = OrgRules::plainQuotes((string) $data['application_name']);
             $row->application_name = $applicationName === '' ? null : $applicationName;
         }
 
@@ -383,7 +383,7 @@ class OrgService
             ? Department::query()->findOrFail($id)
             : new Department(['unit_id' => Unit::query()->where('is_deleted', false)->findOrFail($unitId)->id, 'is_active' => true]);
 
-        if ($id && ($error = DepartmentRules::refuseSharedChange($department, $data))) {
+        if ($id && ($error = DepartmentRules::refuseSharedSwitchOff($department, $data))) {
             throw new DomainError($error, 422);
         }
 
@@ -420,7 +420,7 @@ class OrgService
             $previousApplicationId = $department->exists ? $department->applicationId() : null;
 
             if (array_key_exists('name', $data)) {
-                $department->name = trim($data['name']);
+                $department->name = OrgRules::plainQuotes((string) $data['name']);
             }
 
             $this->fillApplicationFields($department, $data);
