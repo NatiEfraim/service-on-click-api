@@ -7,8 +7,9 @@ use App\Models\Department;
 use App\Models\User;
 
 /**
- * Who an admin and the super admin may see and change: nobody deals with a super admin through the API, and an admin sees no admin
- * (the admins are the super admin's to manage). See User::unmanageableRoleNames().
+ * Who an admin and the super admin may see and change: nobody changes a super admin through the API (the super admin sees
+ * the others, 2026-12-21), and an admin sees no admin (the admins are the super admin's to manage). See
+ * User::unmanageableRoleNames(); who is under which commander is in PeopleUnderCommanderTest.
  */
 class ProtectedRolesTest extends ManagementTestCase
 {
@@ -75,17 +76,21 @@ class ProtectedRolesTest extends ManagementTestCase
         $this->assertSame([self::APPROVER], $this->listedBy(self::ADMIN, self::APPROVER));
     }
 
-    public function test_the_super_admin_lists_the_admins_but_no_super_admin(): void
+    public function test_the_super_admin_lists_the_admins_and_the_super_admins_the_last_to_be_seen_only(): void
     {
         $this->otherAdmin();
 
         $listed = $this->listedBy(self::SUPER_ADMIN);
 
-        $this->assertNotContains(self::SUPER_ADMIN, $listed);
+        $this->assertContains(self::SUPER_ADMIN, $listed);
         $this->assertContains(self::ADMIN, $listed);
         $this->assertContains(self::OTHER_ADMIN, $listed);
         $this->assertSame([self::ADMIN], $this->listedBy(self::SUPER_ADMIN, self::ADMIN));
-        $this->assertSame([], $this->listedBy(self::SUPER_ADMIN, self::SUPER_ADMIN));
+
+        // can_manage says which rows may be changed: everybody's but a super admin's (the refusals themselves are below).
+        $canManage = collect($this->as(self::SUPER_ADMIN)->getJson('/api/users')->assertOk()->json('data'))->pluck('can_manage', 'personal_number');
+        $this->assertFalse($canManage[self::SUPER_ADMIN]);
+        $this->assertSame([self::SUPER_ADMIN], $canManage->reject(fn (bool $may): bool => $may)->keys()->map(fn ($number): string => (string) $number)->all());
     }
 
     public function test_what_the_list_shows_of_the_others_is_unchanged(): void
@@ -117,12 +122,13 @@ class ProtectedRolesTest extends ManagementTestCase
         $this->createDomainPeople();
         $this->createPerson('1000031', RoleEnum::ADMIN_ICT, ['full_name' => 'מפקד תקשוב']);
 
-        // The camp commander sees neither peer commander; the infosec HANDLER tier (קב"ט, מתאם) stays visible.
+        // The camp commander sees neither peer commander nor (since 2026-12-21) the people of the infosec system: the
+        // קב"ט and the מתאם are under the ביטחון מידע commander.
         $listed = $this->listedBy(self::ADMIN);
         $this->assertNotContains(self::INFOSEC_OFFICER, $listed);
         $this->assertNotContains('1000031', $listed);
-        $this->assertContains(self::SECURITY_OFFICER, $listed);
-        $this->assertContains(self::INTERVIEW_COORDINATOR, $listed);
+        $this->assertNotContains(self::SECURITY_OFFICER, $listed);
+        $this->assertNotContains(self::INTERVIEW_COORDINATOR, $listed);
 
         foreach ([self::INFOSEC_OFFICER, '1000031'] as $hidden) {
             $this->assertSame([], $this->listedBy(self::ADMIN, $hidden), "admin looked up {$hidden}");
@@ -135,11 +141,12 @@ class ProtectedRolesTest extends ManagementTestCase
         $approverNumbers = collect($this->as(self::ADMIN)->getJson(self::ADMIN_BASE . '/get-approvers')->assertOk()->json('data'))->pluck('personal_number')->all();
         $this->assertNotContains(self::INFOSEC_OFFICER, $approverNumbers);
 
-        // Symmetric: the ICT commander (who has the users screen) sees neither the camp commander nor the infosec officer.
+        // Symmetric: the ICT commander (who has the users screen) sees neither the camp commander nor the infosec
+        // officer, and not the camp's מפקד תחום either.
         $listedByIct = $this->listedBy('1000031');
         $this->assertNotContains(self::ADMIN, $listedByIct);
         $this->assertNotContains(self::INFOSEC_OFFICER, $listedByIct);
-        $this->assertContains(self::APPROVER, $listedByIct);
+        $this->assertNotContains(self::APPROVER, $listedByIct);
 
         // The infosec officer has no users screen at all.
         $this->as(self::INFOSEC_OFFICER)->getJson('/api/users')->assertForbidden();
@@ -239,13 +246,17 @@ class ProtectedRolesTest extends ManagementTestCase
         $this->assertTrue(User::where('personal_number', self::PLAIN_USER)->firstOrFail()->hasPermissionTo('approver_1'));
     }
 
-    public function test_the_admin_list_of_the_super_admin_still_shows_the_admins(): void
+    public function test_the_admin_list_of_the_super_admin_shows_the_admins_and_the_super_admins(): void
     {
         $this->otherAdmin();
 
-        $numbers = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/get-admins')->assertOk()->json('data'))->pluck('personal_number')->all();
+        $rows = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/get-admins')->assertOk()->json('data'))->keyBy('personal_number');
 
-        $this->assertEqualsCanonicalizing([self::ADMIN, self::OTHER_ADMIN], $numbers);
+        $this->assertEqualsCanonicalizing([self::SUPER_ADMIN, self::ADMIN, self::OTHER_ADMIN], $rows->keys()->map(fn ($number): string => (string) $number)->all());
+
+        // The super admins are told apart, and marked as not to be changed.
+        $this->assertSame([true, false], [$rows[self::SUPER_ADMIN]['is_super_admin'], $rows[self::SUPER_ADMIN]['can_manage']]);
+        $this->assertSame([false, true], [$rows[self::ADMIN]['is_super_admin'], $rows[self::ADMIN]['can_manage']]);
     }
 
     //----------------------------- Department ---------------------------------//

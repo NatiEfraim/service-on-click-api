@@ -10,11 +10,14 @@ use App\Models\Booking;
 use App\Models\BookingRestrictionDate;
 use App\Models\BookingType;
 use App\Models\BookingValue;
+use App\Models\SlaTarget;
 use App\Models\SystemReference;
 use App\Models\User;
 use App\Services\BookingQueryService;
 use App\Support\AccessScope;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\PermissionRegistrar;
 
 /** What a screen opens with, the figures, the settings view, and what blocking a date does - by role. */
 class ManagementInsightTest extends ManagementTestCase
@@ -254,6 +257,117 @@ class ManagementInsightTest extends ManagementTestCase
 
         // No management role: the route stops the request.
         $this->as(self::NO_ROLE)->getJson(self::BASE . '/overview')->assertForbidden();
+    }
+
+    //----------------------------- The main screen: every type side by side ---------------------------//
+
+    /** The statistics as the list rows give them: every booking the person sees, built into a full row, then counted. @return array<string, mixed> */
+    private function statisticsFromRows(string $personalNumber): array
+    {
+        $scope = new AccessScope(User::where('personal_number', $personalNumber)->firstOrFail());
+        $rows = $scope->applyToBookings(Booking::query())
+            ->with(['user:id,uuid,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name', 'handler:id,uuid,full_name'])
+            ->get()
+            ->map(fn (Booking $booking): array => app(BookingQueryService::class)->row($booking, $scope));
+
+        $types = [];
+
+        foreach ($scope->dashboardBookingTypeIds() as $typeId) {
+            $all = $rows->where('booking_type_id', $typeId);
+            // Open by its status, as the tiles and the calls list count it - a barber appointment that was approved (11) is.
+            $open = $all->whereNotIn('status_id', StatusBookingEnum::terminalIds());
+
+            $types[$typeId] = [
+                'total' => $all->count(),
+                'open' => $open->count(),
+                'closed' => $all->count() - $open->count(),
+                'overdue' => SlaTarget::where('booking_type_id', $typeId)->where('stage', SlaTarget::STAGE_TOTAL)->exists() ? $open->where('overdue', true)->count() : null,
+                'by_stage' => $open->countBy('stage')->all(),
+                'by_status' => $all->countBy('status_id')->all(),
+            ];
+        }
+
+        return json_decode(json_encode($types), true);
+    }
+
+    /** @return array<string, array{0: string, 1: ?array<int, int>}> who, and the types they get (null = all there are) */
+    public static function peopleOfTheMainScreen(): array
+    {
+        return [
+            'the super admin: every type' => [self::SUPER_ADMIN, null],
+            'the camp commander: the nine of the camp' => [self::ADMIN, [1, 2, 3, 4, 5, 8, 10, 11, 13]],
+            'the תקשוב commander: theirs' => ['1000040', [20, 21, 22, 23, 24, 25, 26]],
+            'the ביטחון מידע commander: theirs' => ['1000041', [14, 15, 16]],
+            // approver_{id} / vice_approver_{id}: the types their permissions name (the test people hold them all).
+            'an approver' => [self::APPROVER, [1, 2, 3, 4, 5, 8, 10, 11, 13]],
+            'a commander of two types only' => ['1000042', [1, 3]],
+        ];
+    }
+
+    /** @param ?array<int, int> $typeIds */
+    #[DataProvider('peopleOfTheMainScreen')]
+    public function test_the_statistics_are_of_every_type_the_person_has_permission_for(string $personalNumber, ?array $typeIds): void
+    {
+        $this->createPerson('1000040', RoleEnum::ADMIN_ICT);
+        $this->createPerson('1000041', RoleEnum::ADMIN_INFOSEC);
+        $this->createPerson('1000042', RoleEnum::ADMIN)->syncPermissions(['admin_1', 'admin_3']);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        SlaTarget::updateOrCreate(['booking_type_id' => 1, 'stage' => SlaTarget::STAGE_TOTAL], ['target_hours' => 24, 'warn_ratio' => 0.8]);
+        SlaTarget::updateOrCreate(['booking_type_id' => 20, 'stage' => SlaTarget::STAGE_TOTAL], ['target_hours' => 24, 'warn_ratio' => 0.8]);
+
+        // Open, closed, on hold (it stands where it was put on hold), late, of all three systems - and one of another unit.
+        foreach ([
+            [1, 1, null, 3], [1, 15, null, 0], [1, 5, null, 5], [1, 8, 15, 3], [3, 1, null, 9], [3, 4, null, 9], [8, 14, null, 1], [5, 1, null, 0],
+            [14, 101, null, 1], [15, 15, null, 1], [15, 5, null, 1], [20, 1, null, 3], [20, 151, null, 0], [24, 152, null, 0],
+        ] as $index => [$typeId, $statusId, $parked, $daysOld]) {
+            $this->booking(['serial_number' => 800000300 + $index, 'booking_type_id' => $typeId, 'status_id' => $statusId, 'parked_status_id' => $parked])
+                ->forceFill(['created_at' => now()->subDays($daysOld)])->save();
+        }
+
+        $this->booking(['serial_number' => 800000399, 'unit_id' => 2]);
+
+        $data = $this->as($personalNumber)->getJson(self::BASE . '/statistics')->assertOk()->json('data');
+
+        $this->assertSame(['totals', 'booking_types'], array_keys($data));
+        $this->assertSame($typeIds ?? BookingType::where('is_outsource', false)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all(), array_column($data['booking_types'], 'booking_type_id'));
+        $this->assertSame(['booking_type_id', 'name', 'total', 'open', 'closed', 'overdue', 'by_stage', 'by_status'], array_keys($data['booking_types'][0]));
+
+        // Each type says what its rows say, and the totals are their sum.
+        $expected = $this->statisticsFromRows($personalNumber);
+
+        foreach ($data['booking_types'] as $type) {
+            $this->assertEquals($expected[$type['booking_type_id']], array_diff_key($type, ['booking_type_id' => true, 'name' => true]), "type {$type['booking_type_id']}");
+            $this->assertSame(BookingType::find($type['booking_type_id'])->display_name, $type['name']);
+        }
+
+        foreach (['total', 'open', 'closed'] as $figure) {
+            $this->assertSame(array_sum(array_column($data['booking_types'], $figure)), $data['totals'][$figure], $figure);
+        }
+
+        $withTarget = array_filter(array_column($data['booking_types'], 'overdue'), fn (?int $overdue): bool => $overdue !== null);
+        $this->assertSame($withTarget === [] ? null : array_sum($withTarget), $data['totals']['overdue']);
+    }
+
+    public function test_the_statistics_name_no_overdue_without_a_target_and_stay_objects_when_empty(): void
+    {
+        SlaTarget::query()->delete();
+        Booking::query()->where('booking_type_id', 13)->delete();
+
+        $answer = $this->as(self::ADMIN)->getJson(self::BASE . '/statistics')->assertOk();
+
+        $this->assertNull($answer->json('data.totals.overdue'));
+        $this->assertStringContainsString('"name":"' . BookingType::find(13)->display_name . '","total":0,"open":0,"closed":0,"overdue":null,"by_stage":{},"by_status":{}', json_encode(json_decode($answer->getContent()), JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_who_has_no_main_screen_gets_no_statistics(): void
+    {
+        $this->createDomainPeople();
+
+        // Their only screen is the calls list (dashboard.view false), and a requester has no management screen at all.
+        $this->as(self::INTERVIEW_COORDINATOR)->getJson(self::BASE . '/statistics')->assertForbidden();
+        $this->as(self::PLAIN_USER)->getJson(self::BASE . '/statistics')->assertForbidden();
+        $this->as(self::NO_ROLE)->getJson(self::BASE . '/statistics')->assertForbidden();
     }
 
     public function test_a_control_officer_gets_their_own_types_on_the_main_screen(): void

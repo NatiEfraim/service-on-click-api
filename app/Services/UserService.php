@@ -53,9 +53,9 @@ class UserService
             $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
 
             $actor = Auth::user();
-            $query->manageableBy($actor);
+            $query->listedFor($actor);
 
-            if (!$actor->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+            if (!$actor->isSuperAdmin()) {
                 $query->where('unit_id', $actor->unit_id);
             }
 

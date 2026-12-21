@@ -31,6 +31,7 @@ use App\Support\AttachmentGuidance;
 use App\Support\PermissionRules;
 use App\Traits\AuditsConfigChanges;
 use App\Traits\AuditsPermissionChanges;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -138,15 +139,17 @@ class BookingSuperAdminManagementService
         }
     }
 
-    public function getAdmins(?string $identifier = null, array $filters = []): mixed
+    /** The three system commanders, and the super admins - whom the super admin sees and nobody changes (2026-12-21). */
+    public function getAdmins(?string $identifier = null, array $filters = []): HttpStatusCodeEnum|LengthAwarePaginator
     {
         try {
 
-            $query = User::role(array_map(fn (RoleEnum $commander): int => $commander->value, RoleEnum::commanderRoles()))
-                ->manageableBy(Auth::user())
-                // unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
-                ->with(['unit:id,internal_name,name', 'department:id,name'])
-                ->select('uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
+            $query = User::role(array_map(fn (RoleEnum $role): int => $role->value, [RoleEnum::SUPER_ADMIN, ...RoleEnum::commanderRoles()]))
+                ->listedFor(Auth::user())
+                ->where('is_deleted', false)
+                // id / unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
+                ->with(['roles', 'unit:id,internal_name,name', 'department:id,name'])
+                ->select('id', 'uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
 
             \App\Support\PeopleFilter::apply($query, $filters);
 
@@ -162,8 +165,7 @@ class BookingSuperAdminManagementService
                 PeopleSearch::apply($query, $identifier);
             }
 
-            $admins = $query->paginate(PaginationEnum::PER_PAGE->value);
-            $admins = $admins->map(function ($admin): array {
+            return $query->paginate(PaginationEnum::PER_PAGE->value)->through(function (User $admin): array {
                 return [
                     'uuid' => $admin->uuid,
                     'full_name' => $admin->full_name,
@@ -172,11 +174,11 @@ class BookingSuperAdminManagementService
                     'unit_name' => $admin->relationLoaded('unit') ? $admin->unit?->displayName() : null,
                     'department_id' => $admin->department_id === null ? null : (int) $admin->department_id,
                     'department_name' => $admin->relationLoaded('department') ? $admin->department?->name : null,
+                    'is_super_admin' => $admin->isSuperAdmin(),
+                    'can_manage' => !$admin->isSuperAdmin(),
                     'is_exported_role' => (bool) $admin->is_exported_role,
                 ];
             });
-            return $admins->toArray();
-     
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();

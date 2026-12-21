@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\StatusBookingEnum;
 use App\Support\AccessScope;
+use App\Support\JsonTimestamp;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Carbon\Carbon;
@@ -205,6 +206,14 @@ class Booking extends Model
     public function scopeAtPosition(Builder $query, array $statusIds): Builder
     {
         return $query->whereIn(DB::raw(self::positionSql()), $statusIds);
+    }
+
+    /** created_at or updated_at with its hour, on Israel's clock - the accessors above keep the day only. */
+    public function israelTime(string $column): ?string
+    {
+        $value = $this->getRawOriginal($column);
+
+        return $value ? Carbon::parse($value)->setTimezone(JsonTimestamp::FILE_TIMEZONE)->toIso8601String() : null;
     }
 
     public function openedAt(): Carbon

@@ -110,7 +110,7 @@ return [
             'timeout' => (int) env('DIGITAL_HATCH_SEND_SYSTEM_REFERENCES_JOB_TIMEOUT', 300),
         ],
 
-        // The organization tree (units + departments) changes rarely, so its own round is hourly, not every two minutes.
+        // The organization tree (units + departments). When it goes out is in routes/console.php: every 15 minutes.
         'digital_hatch_send_org' => [
             'cron' => env('DIGITAL_HATCH_SEND_ORG_CRON', '5 * * * *'),
             'tries' => (int) env('DIGITAL_HATCH_SEND_ORG_JOB_TRIES', 3),

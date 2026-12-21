@@ -5,6 +5,8 @@ use App\Console\Commands\ExportBookingStatusJsonBucketCommand;
 use App\Console\Commands\ExportBookingStatusJsonFtpCommand;
 use App\Console\Commands\ExportSysRefJsonBucketCommand;
 use App\Console\Commands\ExportSysRefJsonFtpCommand;
+use App\Console\Commands\ExportOrgJsonBucketCommand;
+use App\Console\Commands\ExportOrgJsonFtpCommand;
 use App\Console\Commands\ExportUsersJsonBucketCommand;
 use App\Console\Commands\ExportUsersJsonFtpCommand;
 use App\Console\Commands\ImportApplicationLogJsonBucketCommand;
@@ -45,6 +47,13 @@ Schedule::command(VaticanSyncUsersCommand::class)
     ->withoutOverlapping(60);
 
 
+// r2b: the organization file (units with their departments and booking types) - before the users file, whose people name
+// their unit and department by the ids it carries. Commands due in the same minute run in the order they are written.
+// Schedule::command(ExportOrgJsonFtpCommand::class)
+//     ->everyFifteenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(15);
 
 Schedule::command(ExportUsersJsonFtpCommand::class)
     ->everyFifteenMinutes()
@@ -64,6 +73,13 @@ Schedule::command(ExportSysRefJsonFtpCommand::class)
     ->onOneServer()
     ->withoutOverlapping(15);
 
+
+// r2b: the organization file to the bucket - every 10 minutes, before the users file.
+// Schedule::command(ExportOrgJsonBucketCommand::class)
+//     ->everyTenMinutes()
+//     ->timezone(config('app.timezone'))
+//     ->onOneServer()
+//     ->withoutOverlapping(10);
 
 // r2b: the users file to the bucket - every 10 minutes.
 // Schedule::command(ExportUsersJsonBucketCommand::class)

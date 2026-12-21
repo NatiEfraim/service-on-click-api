@@ -118,6 +118,32 @@ class UserBookingsTest extends ManagementTestCase
         $this->assertContains($car->uuid, array_column($bySerial, 'uuid'));
     }
 
+    public function test_the_requester_gets_the_date_and_time_of_their_booking_on_israels_clock(): void
+    {
+        $booking = $this->bookingOf(self::PLAIN_USER);
+
+        // Kept here in UTC: opened half an hour after midnight in Israel, changed at noon.
+        DB::table('bookings')->where('id', $booking->id)->update(['created_at' => '2026-12-20 22:30:00', 'updated_at' => '2026-12-21 10:01:00']);
+        $expected = ['2026-12-21T00:30:00+02:00', '2026-12-21T12:01:00+02:00'];
+
+        $row = $this->actingAsPersonalNumber(self::PLAIN_USER)
+            ->getJson('/api/bookings/my-bookings?serial_number=' . $booking->serial_number)
+            ->assertOk()->json('data.0');
+
+        $this->assertSame($expected, [$row['created_at'], $row['updated_at']]);
+
+        $this->app['auth']->forgetGuards();
+        $details = $this->actingAsPersonalNumber(self::PLAIN_USER)
+            ->getJson('/api/bookings/' . $booking->uuid)
+            ->assertOk()->json('data');
+
+        $this->assertSame($expected, [$details['created_at'], $details['updated_at']]);
+
+        // Summer time.
+        DB::table('bookings')->where('id', $booking->id)->update(['created_at' => '2026-07-01 09:00:00']);
+        $this->assertSame('2026-07-01T12:00:00+03:00', $booking->fresh()->israelTime('created_at'));
+    }
+
     public function test_the_requester_sees_where_a_parked_booking_left_from(): void
     {
         // Parked for an outside party (19) after the control officer's answer (17): the requester's timeline
