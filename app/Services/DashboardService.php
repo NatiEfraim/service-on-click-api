@@ -73,6 +73,90 @@ class DashboardService
         return ['domains' => $domains, 'by_type_stage' => $byTypeStage];
     }
 
+    /**
+     * The figures of every booking type the person has on their main screen, side by side (2026-12-21): the super admin
+     * gets them all, a commander the types they command (admin_{id} / admin_ict_{id} / admin_infosec_{id}), anybody else
+     * the types their own permissions name - and of each type only the bookings they may see, as on every other screen.
+     *
+     *   open        by the status, as home() and the calls list count it
+     *   by_stage    the open bookings by the stage they stand at (a booking on hold stands where it was put on hold);
+     *               an approved barber appointment is open and yet past every stage, so it is under "closed"
+     *   by_status   all the bookings, the closed ones too, by their status
+     *   overdue     open past the handling target of the type; null for a type without a target
+     */
+    public function statistics(AccessScope $scope): array
+    {
+        if (!$scope->can('dashboard.view')) {
+            throw new DomainError('הדשבורד אינו זמין בתפקידך', 403);
+        }
+
+        $typeIds = $scope->dashboardBookingTypeIds();
+        $targets = $this->targets();
+        $terminal = StatusBookingEnum::terminalIds();
+        $names = BookingType::query()->whereIn('id', $typeIds)->pluck('display_name', 'id');
+
+        $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
+
+        // Counted in the database, in two queries whatever the number of types.
+        $counted = (clone $base)
+            ->selectRaw('booking_type_id, status_id, ' . Booking::positionSql() . ' AS position_status_id, COUNT(*) AS total')
+            ->groupBy('booking_type_id', 'status_id', 'position_status_id')
+            ->toBase()
+            ->get()
+            ->groupBy('booking_type_id');
+
+        $lateQuery = clone $base;
+        $this->bookings->limitToOverdue($lateQuery, true);
+        $late = $lateQuery->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->toBase()->pluck('total', 'booking_type_id');
+
+        $types = array_map(function (int $typeId) use ($scope, $counted, $late, $targets, $terminal, $names): array {
+            $open = 0;
+            $total = 0;
+            $byStage = [];
+            $byStatus = [];
+
+            foreach ($counted[$typeId] ?? [] as $group) {
+                $count = (int) $group->total;
+                $statusId = (int) $group->status_id;
+
+                $total += $count;
+                $byStatus[$statusId] = ($byStatus[$statusId] ?? 0) + $count;
+
+                if (in_array($statusId, $terminal, true)) {
+                    continue;
+                }
+
+                $open += $count;
+                $stage = $scope->workflow()->stageOf(StatusBookingEnum::from((int) $group->position_status_id), $typeId)->value;
+                $byStage[$stage] = ($byStage[$stage] ?? 0) + $count;
+            }
+
+            return [
+                'booking_type_id' => $typeId,
+                'name' => $names[$typeId] ?? '',
+                'total' => $total,
+                'open' => $open,
+                'closed' => $total - $open,
+                'overdue' => isset($targets[$typeId]) ? (int) ($late[$typeId] ?? 0) : null,
+                // Objects, so that a type without bookings answers {} and not [].
+                'by_stage' => (object) $byStage,
+                'by_status' => (object) $byStatus,
+            ];
+        }, $typeIds);
+
+        $withTarget = array_filter(array_column($types, 'overdue'), fn (?int $overdue): bool => $overdue !== null);
+
+        return [
+            'totals' => [
+                'total' => array_sum(array_column($types, 'total')),
+                'open' => array_sum(array_column($types, 'open')),
+                'closed' => array_sum(array_column($types, 'closed')),
+                'overdue' => $withTarget === [] ? null : array_sum($withTarget),
+            ],
+            'booking_types' => $types,
+        ];
+    }
+
     public function domain(AccessScope $scope, array $requestedTypeIds, int $days = 30): array
     {
         if (!$scope->can('dashboard.view')) {

@@ -68,6 +68,33 @@ enum RoleEnum: int
         return in_array($this, self::commanderRoles(), true);
     }
 
+    /**
+     * The roles under this commander: whom they see and manage on the users screens (2026-12-21), besides the plain
+     * requester (USER), who is under all three. VICE_APPROVER is under two of them - the מש"ק תחום of the camp's booking
+     * types and, on the תקשוב types, the desk's handler (what ICT_HANDLER was before the desk) - so there the booking
+     * types of the person's permissions tell whose they are: see User::scopeWorkingUnder().
+     *
+     * @return array<int, self>
+     */
+    public function rolesUnder(): array
+    {
+        return match ($this) {
+            self::ADMIN => [
+                self::APPROVER,
+                self::VICE_APPROVER,
+                self::TRANSPORTATION_CONTROL_OFFICER,
+                self::OUT_UNIT_FOOD_CONTROL_OFFICER,
+            ],
+            self::ADMIN_ICT => [self::ICT_HANDLER, self::VICE_APPROVER],
+            self::ADMIN_INFOSEC => [
+                self::INFOSEC_OFFICER,
+                self::DEPARTMENT_SECURITY_OFFICER,
+                self::INTERVIEW_COORDINATOR,
+            ],
+            default => [],
+        };
+    }
+
     /** Maps a Spatie role name ("admin") to the enum. */
     public static function fromSpatieRole(string $roleName): ?self
     {

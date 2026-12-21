@@ -4,7 +4,6 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Carbon\Carbon;
 
 class MyBookingResource extends JsonResource
 {
@@ -19,12 +18,8 @@ class MyBookingResource extends JsonResource
                 'display_name' => $this->status?->display_name,
             ],
             'parked_status_id' => $this->parked_status_id !== null ? (int) $this->parked_status_id : null,
-            'created_at' => $this->created_at
-                ? Carbon::parse($this->created_at)->format('d/m/Y')
-                : null,
-            'updated_at' => $this->updated_at
-                ? Carbon::parse($this->updated_at)->format('d/m/Y')
-                : null,
+            'created_at' => $this->resource->israelTime('created_at'),
+            'updated_at' => $this->resource->israelTime('updated_at'),
             'booking_type' => [
                 'id' => $this->bookingType?->id,
                 'display_name' => $this->bookingType?->display_name,

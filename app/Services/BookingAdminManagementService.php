@@ -58,7 +58,7 @@ class BookingAdminManagementService
                             }
                         });
                     }
-                ])->paginate(PaginationEnum::PER_PAGE->value);
+                ])->where('is_deleted', false)->paginate(PaginationEnum::PER_PAGE->value);
             return UserWithPermissionIconResource::collection($users);
         } catch (\Exception $e) {
             Log::error($e->getMessage());
@@ -97,7 +97,7 @@ class BookingAdminManagementService
         return User::whereHas('roles', function ($query) use ($roleIds) {
             $query->whereIn('id', $roleIds);
         })
-            ->manageableBy(Auth::user())
+            ->listedFor(Auth::user())
             ->when(!$this->isSuperAdmin(), fn ($query) => $query->where('unit_id', Auth::user()->unit_id))
             // Any part of the name or of the numbers, best matches first (2026-12-13) - the rule of /users and get-admins.
             ->when(trim((string) $identifier) !== '', fn ($query) => PeopleSearch::apply($query, (string) $identifier));

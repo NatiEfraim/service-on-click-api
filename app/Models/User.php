@@ -121,15 +121,16 @@ class User extends Authenticatable
     }
 
     /**
-     * Roles this user may neither see nor change on somebody else. Nobody reaches a super admin through the API; the
-     * three system commanders are invisible to each other, since only the super admin appoints a commander; and the
-     * ביטחון מידע officer answers to the ביטחון מידע commander alone, who needs to appoint and remove them.
+     * Roles this user may not change on somebody else, and a commander does not even see. Nobody changes a super admin
+     * through the API (the super admin sees the others, scopeListedFor()); the three system commanders are invisible to
+     * each other, since only the super admin appoints a commander; and the ביטחון מידע officer answers to the ביטחון
+     * מידע commander alone, who needs to appoint and remove them.
      */
     public function unmanageableRoleNames(): array
     {
         $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
 
-        if ($this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
+        if ($this->isSuperAdmin()) {
             return $names;
         }
 
@@ -144,14 +145,74 @@ class User extends Authenticatable
         return $names;
     }
 
-    public function scopeManageableBy(Builder $query, User $actor): Builder
+    public function isSuperAdmin(): bool
     {
-        return $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
+        return $this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
+    /**
+     * Whom this person may change. The super admin: everybody but a super admin. A commander: the people under them -
+     * those who work in their own system, and those who work in none (plain requesters, and people with no role yet).
+     * Somebody who works only in another commander's system is that commander's (decided 2026-12-21).
+     */
+    public function scopeManageableBy(Builder $query, User $actor): Builder
+    {
+        $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
+
+        if ($actor->isSuperAdmin()) {
+            return $query;
+        }
+
+        $own = array_values(array_filter(
+            RoleEnum::commanderRoles(),
+            fn (RoleEnum $commander): bool => $actor->hasRole($commander->toSpatieRoleName()),
+        ));
+
+        return $query->where(fn (Builder $under) => $under
+            ->workingUnder($own)
+            ->orWhereNot(fn (Builder $inNoSystem) => $inNoSystem->workingUnder(RoleEnum::commanderRoles())));
+    }
+
+    /**
+     * The people who hold a role under one of these commanders (RoleEnum::rolesUnder()). VICE_APPROVER belongs to two
+     * systems, so it counts by the booking types it was given on, not by the role itself.
+     *
+     * @param array<int, RoleEnum> $commanders
+     */
+    public function scopeWorkingUnder(Builder $query, array $commanders): Builder
+    {
+        return $query->where(function (Builder $works) use ($commanders): void {
+            $works->whereRaw('1 = 0');
+
+            foreach ($commanders as $commander) {
+                $roles = array_filter($commander->rolesUnder(), fn (RoleEnum $role): bool => $role !== RoleEnum::VICE_APPROVER);
+
+                $works->orWhereHas('roles', fn (Builder $held) => $held
+                    ->whereIn('name', array_map(fn (RoleEnum $role): string => $role->toSpatieRoleName(), $roles)));
+
+                if (in_array(RoleEnum::VICE_APPROVER, $commander->rolesUnder(), true)) {
+                    $works->orWhereHas('permissions', fn (Builder $held) => $held->whereIn('name', array_map(
+                        fn (int $bookingTypeId): ?string => PermissionEnum::VICE_APPROVER->keyForId($bookingTypeId),
+                        $commander->commandedDomain()?->bookingTypeIds() ?? [],
+                    )));
+                }
+            }
+        });
+    }
+
+    /**
+     * Who shows in the people lists of this person: everybody they may change and, for the super admin, the other super
+     * admins too - to be seen only.
+     */
+    public function scopeListedFor(Builder $query, User $actor): Builder
+    {
+        return $actor->isSuperAdmin() ? $query : $query->manageableBy($actor);
+    }
+
+    /** The rule of scopeManageableBy() for one person: what the lists offer to change is exactly what the server lets through. */
     public function isManageableBy(User $actor): bool
     {
-        return !$this->hasAnyRole($actor->unmanageableRoleNames());
+        return static::query()->whereKey($this->getKey())->manageableBy($actor)->exists();
     }
 
     /** The person goes out in the next users file, with everything they hold by then. */

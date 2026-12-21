@@ -486,6 +486,21 @@ class HatchImportCommandsTest extends HatchTestCase
         $this->assertTrue($at('importFile:bucket') < $at('importApplicationLogJson:bucket'), 'files must be defined before the logs');
     }
 
+    public function test_the_organization_file_goes_to_the_ftp_every_15_minutes_before_the_users_file(): void
+    {
+        $events = $this->scheduled();
+        $find = fn (string $name) => $events->first(fn ($event) => str_contains($event->command, $name));
+        $at = fn (string $name) => $events->search(fn ($event) => str_contains($event->command, $name));
+
+        // 2026-12-21: on the clock like the users and the system references files, one run at a time on one server. The
+        // users name their unit and department by the ids of this file, so in the shared minute it goes first.
+        $org = $find('exportOrgJson:ftp');
+        $this->assertSame('*/15 * * * *', $org->expression);
+        $this->assertSame([true, true, 15], [$org->onOneServer, $org->withoutOverlapping, $org->expiresAt]);
+        $this->assertTrue($at('exportOrgJson:ftp') < $at('exportUsersJson:ftp'), 'the units before the people who belong to them');
+        $this->assertNull($find('exportOrgJson:bucket'), 'one channel at a time, as for the other files');
+    }
+
     public function test_both_export_channels_are_on_the_clock(): void
     {
         $events = $this->scheduled();

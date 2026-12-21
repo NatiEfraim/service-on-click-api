@@ -60,7 +60,7 @@ class UserController extends Controller
             };
         }
 
-        return response()->json(['data' => $result], Response::HTTP_OK);
+        return response()->json(['data' => $result, 'meta' => $this->pageMeta($result->resource)], Response::HTTP_OK);
     }
 
     public function lookupVatican(Request $request): JsonResponse
