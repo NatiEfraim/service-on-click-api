@@ -30,7 +30,7 @@ class ManagementOrgController extends Controller
     /** Add a unit (code = its letter, name = what people see). */
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'vatican_id', 'name_en', 'application_id', 'application_name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'vatican_id', 'name_en', 'application_id']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
@@ -38,7 +38,7 @@ class ManagementOrgController extends Controller
     /** Change a unit - its letter, its name, what the mobile application knows it by - or link it to Vatican, once. */
     public function updateUnit(int $id, SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'vatican_id', 'name_en', 'application_id', 'application_name']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'vatican_id', 'name_en', 'application_id']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }

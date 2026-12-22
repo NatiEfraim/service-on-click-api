@@ -165,19 +165,12 @@ class OrgService
         $code = strtoupper(trim($data['code']));
         $name = trim($data['name']);
 
-        // A unit always answers to a name in the application: left empty (a new unit, or a name the super admin
-        // cleared), it is the unit's letter - and it is checked like any name typed in.
-        if (trim((string) ($data['application_name'] ?? '')) === '' && (!$id || array_key_exists('application_name', $data))) {
-            $data['application_name'] = $code;
-        }
+        // The unit's name in the application is its letter (Unit::saving): validateUnit() above already checked it.
+        unset($data['application_name']);
 
         $data = $this->withDefaultApplicationId($data, $id);
 
-        $error = OrgRules::validateApplicationFields(
-            $data,
-            $otherUnits->map(fn (Unit $unit): int => $unit->applicationId())->all(),
-            $otherUnits->map(fn (Unit $unit): string => $unit->applicationName())->all(),
-        );
+        $error = OrgRules::validateApplicationFields($data, $otherUnits->map(fn (Unit $unit): int => $unit->applicationId())->all());
 
         if ($error) {
             throw new DomainError($error, 422);

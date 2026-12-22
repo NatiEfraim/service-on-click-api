@@ -351,13 +351,16 @@ class ImportBookingTypeUsersCommandTest extends TestCase
         // A department renamed on the organization screen is found by its new name, and by the one it was seeded with.
         Department::whereKey(DepartmentEnum::ADERET->value)->firstOrFail()->update(['name' => 'מנהלה']);
 
-        foreach (['מנהלה' => DepartmentEnum::ADERET, 'לי"ד' => DepartmentEnum::LID, 'אדר"ת' => DepartmentEnum::ADERET] as $name => $department) {
+        // Each file is a new one: a file identical to one already loaded is not imported again.
+        foreach (['מנהלה', 'אדר"ת'] as $name) {
+            User::whereKey($shir->id)->update(['department_id' => DepartmentEnum::LID->value]);
+
             $this->putXlsx('in_unit_food_booking.xlsx', [
                 [9810989, 312491517, 'חט"ל 99', 'שיר', 'ביטר מזרחי', $name, null, 507832388, 'עובד צה"ל'],
             ], self::IN_UNIT_FOOD_HEADERS_WITHOUT_ID);
 
             $this->artisan('importInUnitFoodBooking:xlsx')->assertSuccessful();
-            $this->assertSame($department->value, (int) $shir->fresh()->department_id, $name);
+            $this->assertSame(DepartmentEnum::ADERET->value, (int) $shir->fresh()->department_id, $name);
         }
     }
 

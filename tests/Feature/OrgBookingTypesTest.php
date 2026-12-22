@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Org\OrgRules;
 use App\Domain\Workflow\Routes\ClearanceGrantFields;
 use App\Enums\BookingTypeEnum;
 use App\Models\AuditLog;
@@ -41,7 +42,7 @@ class OrgBookingTypesTest extends ManagementTestCase
 
     //----------------------------- What the application knows a unit and a department by ------------------------------------//
 
-    public function test_a_unit_is_known_to_the_application_by_its_id_and_its_letter_until_the_super_admin_sets_others(): void
+    public function test_a_unit_is_known_to_the_application_by_its_id_and_by_its_letter_alone(): void
     {
         $id = (int) $this->as(self::SUPER_ADMIN)
             ->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף בדיקה'), 'name_en' => 'Test Wing'])
@@ -56,42 +57,46 @@ class OrgBookingTypesTest extends ManagementTestCase
         $row = $listing->firstWhere('id', $id);
 
         $this->assertSame('K', $row['code'], 'the letter stays this system\'s own code of the unit');
-        $this->assertSame('K', $row['application_name'], 'unset, the application name is the letter');
+        $this->assertSame('K', $row['application_name'], 'the application name is the letter');
         $this->assertSame($id, $row['application_id'], 'unset, the application id is the row id');
         $this->assertSame('Test Wing', $row['name_en']);
         $this->assertSame('כנף בדיקה', $row['display_name']);
         $this->assertArrayNotHasKey('code_num', $row);
         $this->assertArrayNotHasKey('code_name', $row);
 
-        // An explicit application id and name stick...
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף בדיקה', 'application_id' => 901, 'application_name' => 'כנף K-1'])
-            ->assertOk()
-            ->assertJsonPath('data.application_id', 901)
-            ->assertJsonPath('data.application_name', 'כנף K-1');
-
-        // ...a save that does not send them leaves them alone...
+        // An explicit application id sticks, and a save that does not send it leaves it alone...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף בדיקה', 'application_id' => 901])
+            ->assertOk()->assertJsonPath('data.application_id', 901);
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת'])
-            ->assertOk()
-            ->assertJsonPath('data.application_id', 901)
-            ->assertJsonPath('data.application_name', 'כנף K-1');
+            ->assertOk()->assertJsonPath('data.application_id', 901)->assertJsonPath('data.application_name', 'K');
 
-        // ...a number or a name another unit answers to is refused (H answers to 1 and to "H")...
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => 1])
+        // ...the application name is the letter: up to 4 capital English letters, typed in any case, and it follows the letter...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'kwnf', 'name' => 'כנף אחרת'])
+            ->assertOk()->assertJsonPath('data.code', 'KWNF')->assertJsonPath('data.application_name', 'KWNF');
+        $this->assertDatabaseHas('units', ['id' => $id, 'name' => 'KWNF', 'application_name' => 'KWNF']);
+
+        foreach (['ABCDE', 'K1', 'K-N', 'כנף', ''] as $code) {
+            $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => $code, 'name' => 'כנף אחרת'])
+                ->assertUnprocessable()->assertJsonPath('message', OrgRules::UNIT_CODE_ERROR);
+        }
+
+        // ...so a name of its own is refused, and so is a letter or a number another unit answers to (H answers to 1 and to "H")...
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'KWNF', 'name' => 'כנף אחרת', 'application_name' => 'כנף K-1'])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'h'])
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'Q', 'vatican_id' => $this->vaticanUnit('כנף שנייה'), 'application_name' => 'כנף'])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_name' => 'שם, עם פסיק'])
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'h', 'name' => 'כנף אחרת'])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => 0])
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'KWNF', 'name' => 'כנף אחרת', 'application_id' => 1])
+            ->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'KWNF', 'name' => 'כנף אחרת', 'application_id' => 0])
             ->assertUnprocessable();
 
-        // ...and sent empty, both go back to their defaults: the row id and the letter.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'K', 'name' => 'כנף אחרת', 'application_id' => '', 'application_name' => ''])
-            ->assertOk()
-            ->assertJsonPath('data.application_id', $id)
-            ->assertJsonPath('data.application_name', 'K');
+        // ...and an application id sent empty goes back to the row id.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/units/{$id}", ['code' => 'KWNF', 'name' => 'כנף אחרת', 'application_id' => ''])
+            ->assertOk()->assertJsonPath('data.application_id', $id)->assertJsonPath('data.application_name', 'KWNF');
 
-        $this->assertDatabaseHas('units', ['id' => $id, 'application_id' => $id, 'application_name' => 'K']);
+        $this->assertDatabaseHas('units', ['id' => $id, 'application_id' => $id, 'name' => 'KWNF', 'application_name' => 'KWNF']);
     }
 
     public function test_a_department_is_known_to_the_application_by_its_id_and_has_no_name_there_until_it_is_given_one(): void
@@ -217,7 +222,7 @@ class OrgBookingTypesTest extends ManagementTestCase
         User::query()->toBase()->update(['is_exported_role' => true]);
 
         // A change that is not the application id sends nobody.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'application_name' => 'North'])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'name_en' => 'North'])->assertOk();
         $this->assertTrue((bool) $inUnit->fresh()->is_exported_role);
 
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'application_id' => 22])->assertOk();

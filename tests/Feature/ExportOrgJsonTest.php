@@ -180,7 +180,7 @@ class ExportOrgJsonTest extends HatchTestCase
 
     public function test_a_unit_and_a_department_travel_as_their_application_id_and_application_name(): void
     {
-        Unit::where('name', 'M')->update(['application_id' => 777, 'application_name' => 'MK']);
+        Unit::where('name', 'M')->update(['application_id' => 777, 'name' => 'MK']);
         Department::where('name', 'תוא"ם')->update(['application_id' => 778, 'application_name' => 'TM', 'name_en' => 'Coordination']);
 
         $this->send();
@@ -198,12 +198,12 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $this->assertContains(['application_id' => 778, 'application_name' => 'TM', 'is_deleted' => false], $this->bare($unit)['departments']);
 
-        // What stays inside the system: the unit's letter and display name, the department's name and English name.
+        // What stays inside the system: the unit's display name, the department's name and English name. The unit's letter
+        // is its name in the application (2026-12-22).
         $raw = $this->sentFile();
         $this->assertStringNotContainsString('תוא', $raw);
         $this->assertStringNotContainsString('Coordination', $raw);
         $this->assertStringNotContainsString('מקטנא', $raw);
-        $this->assertStringNotContainsString('"M"', $raw);
 
         // A department nobody named for the application keeps the row id as its id, and has no name there yet.
         $this->assertContains(['application_id' => $this->departmentId('אחזקה והפעלה'), 'application_name' => null, 'is_deleted' => false], $this->bare($unit)['departments']);
@@ -238,13 +238,13 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame([1, 3, 4, 42], array_column($this->fileUnits(), 'application_id'));
         $this->assertSame(['H', 'M', 'R', 'N'], array_column($this->fileUnits(), 'application_name'), 'in the file by application_id');
 
-        // The application name is in the file too.
-        Unit::where('name', 'N')->firstOrFail()->update(['application_name' => 'North']);
-        $this->assertFalse($this->unitSent('N'));
+        // The letter is in the file too: it is the unit's name there.
+        Unit::where('name', 'N')->firstOrFail()->update(['name' => 'NO']);
+        $this->assertFalse($this->unitSent('NO'));
 
         $this->send();
 
-        $this->assertSame(42, $this->fileUnit('North')['application_id']);
+        $this->assertSame(42, $this->fileUnit('NO')['application_id']);
         $this->assertSame(self::UNITS, count($this->fileUnits()));
     }
 
@@ -372,10 +372,10 @@ class ExportOrgJsonTest extends HatchTestCase
         $departmentId = $this->departmentId('תוא"ם');
 
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)
-            ->putJson(self::SUPER . "/org/units/{$unitId}", ['code' => 'N', 'name' => 'נשר', 'application_id' => 20, 'application_name' => 'North'])
+            ->putJson(self::SUPER . "/org/units/{$unitId}", ['code' => 'NO', 'name' => 'נשר', 'application_id' => 20])
             ->assertOk()
             ->assertJsonPath('data.application_id', 20)
-            ->assertJsonPath('data.application_name', 'North');
+            ->assertJsonPath('data.application_name', 'NO');
 
         $this->app['auth']->forgetGuards();
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)
@@ -387,7 +387,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $second = $this->send();
 
         $this->assertSame(2, $second['built']['units'], 'N itself, and M for its department');
-        $this->assertSame(['application_id' => 20, 'application_name' => 'North', 'is_deleted' => false, 'departments' => []], $this->bare($this->fileUnit('North')));
+        $this->assertSame(['application_id' => 20, 'application_name' => 'NO', 'is_deleted' => false, 'departments' => []], $this->bare($this->fileUnit('NO')));
         $this->assertContains(['application_id' => 30, 'application_name' => 'תיאום', 'is_deleted' => false], $this->bare($this->fileUnit('M'))['departments']);
         $this->assertSame([1, 3, 4, 20], array_column($this->fileUnits(), 'application_id'));
     }
@@ -423,7 +423,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $units = array_column($this->fileUnits(), null, 'application_id');
         $departments = array_column($units[1]['departments'], 'application_name', 'application_id');
 
-        $this->assertSame(['H', 'N', 'חט"ל 99', 'R'], array_column($units, 'application_name'), '״ goes out as ", and a name the schema refuses as the unit\'s letter');
+        $this->assertSame(['H', 'N', 'M', 'R'], array_column($units, 'application_name'), 'a unit goes out as its letter, whatever the column holds');
         $this->assertSame('לי"ד', $departments[5]);
         $this->assertNull($departments[6], 'null: the application keeps the name it has');
 
@@ -436,6 +436,23 @@ class ExportOrgJsonTest extends HatchTestCase
                 $this->assertLessThanOrEqual(40, mb_strlen($name));
             }
         }
+    }
+
+    public function test_the_2026_12_22_migration_names_every_unit_by_its_letter_and_sends_the_ones_it_changed(): void
+    {
+        $this->send();
+        Unit::where('name', 'M')->toBase()->update(['application_name' => 'חט"ל 200 (צפון)']);
+        Unit::where('name', 'R')->toBase()->update(['application_name' => null]);
+
+        (require database_path('migrations/2026_12_22_120000_unit_application_name_is_its_letter.php'))->up();
+
+        $this->assertSame(['H', 'N', 'M', 'R'], Unit::query()->orderBy('id')->pluck('application_name')->all());
+        $this->assertSame(['M', 'R'], Unit::query()->where('is_exported', false)->orderBy('id')->pluck('name')->all(), 'only the ones it changed wait');
+
+        // Run again, it changes nothing.
+        $this->send();
+        (require database_path('migrations/2026_12_22_120000_unit_application_name_is_its_letter.php'))->up();
+        $this->assertSame(0, Unit::query()->where('is_exported', false)->count());
     }
 
     public function test_a_days_file_in_the_shape_of_before_is_rewritten_whole_in_the_new_one(): void

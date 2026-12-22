@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Domain\Org\OrgRules;
 use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
@@ -98,10 +97,18 @@ class Unit extends Model
             $query->where($query->getModel()->qualifyColumn('in_system'), true);
         });
 
-        // A new unit is known to the application by its letter until the super admin gives it another name there.
+        // A new unit is known to the application by its letter.
         static::creating(function (Unit $unit): void {
             if (trim((string) $unit->application_name) === '') {
                 $unit->application_name = mb_substr((string) $unit->name, 0, 40);
+            }
+        });
+
+        // A unit of the system is known to the application by its letter, and by nothing else (2026-12-22): the column
+        // follows the letter on every save.
+        static::saving(function (Unit $unit): void {
+            if ($unit->isKnownToTheApplication()) {
+                $unit->application_name = (string) $unit->name;
             }
         });
 
@@ -129,10 +136,10 @@ class Unit extends Model
         return $this->internal_name ?: $this->name;
     }
 
-    /** The name the application shows for the unit: what the super admin gave it, else - or when the org file's schema would refuse it - the unit's letter. */
+    /** The name the application shows for the unit: its letter (2026-12-22), 1 to 4 capital English letters. */
     public function applicationName(): string
     {
-        return OrgRules::exportableName($this->application_name) ?? (string) $this->name;
+        return (string) $this->name;
     }
 
     public function departments()

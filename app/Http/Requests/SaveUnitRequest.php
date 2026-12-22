@@ -22,9 +22,10 @@ class SaveUnitRequest extends FormRequest
             'vatican_id' => $this->isMethod('post') ? ['required', 'string', 'max:64'] : ['sometimes', 'nullable', 'string', 'max:64'],
             'name' => [$this->isMethod('post') ? 'prohibited' : 'required', 'string', 'max:100'],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
-            // What the mobile application knows the unit by; OrgRules checks the characters and that nobody else has them.
+            // What the mobile application knows the unit by; OrgRules checks it and that nobody else has it.
             'application_id' => ['sometimes', 'nullable', 'integer'],
-            'application_name' => ['sometimes', 'nullable', 'string', 'max:40'],
+            // The unit's name in the application is its letter (2026-12-22): there is nothing else to send.
+            'application_name' => ['prohibited'],
         ];
     }
 
@@ -32,9 +33,9 @@ class SaveUnitRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'code.required' => 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית',
-            'code.string' => 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית',
-            'code.max' => 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית',
+            'code.required' => OrgRules::UNIT_CODE_ERROR,
+            'code.string' => OrgRules::UNIT_CODE_ERROR,
+            'code.max' => OrgRules::UNIT_CODE_ERROR,
             'vatican_id.required' => 'יש לבחור יחידה מתוך רשימת Vatican',
             'vatican_id.string' => 'יש לבחור יחידה מתוך רשימת Vatican',
             'vatican_id.max' => 'יש לבחור יחידה מתוך רשימת Vatican',
@@ -43,8 +44,7 @@ class SaveUnitRequest extends FormRequest
             'name.string' => 'השם חייב להכיל בין 2 ל-40 תווים',
             'name.max' => 'השם חייב להכיל בין 2 ל-40 תווים',
             'application_id.integer' => 'המזהה באפליקציה חייב להיות מספר חיובי',
-            'application_name.string' => OrgRules::APPLICATION_NAME_ERROR,
-            'application_name.max' => OrgRules::APPLICATION_NAME_ERROR,
+            'application_name.prohibited' => 'השם של יחידה באפליקציה הוא האות שלה: יש לשנות את אות היחידה',
         ];
     }
 }

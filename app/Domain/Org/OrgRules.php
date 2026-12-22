@@ -4,6 +4,11 @@ namespace App\Domain\Org;
 
 final class OrgRules
 {
+    /** A unit's letter is also its name in the application (2026-12-22): 1 to 4 capital English letters. */
+    public const UNIT_CODE_MAX = 4;
+
+    public const UNIT_CODE_ERROR = 'אות היחידה היא שמה באפליקציה: 1 עד 4 אותיות גדולות באנגלית';
+
     /** A unit name taken from Vatican: units.internal_name holds up to this many characters. */
     public const VATICAN_NAME_MAX = 100;
 
@@ -13,8 +18,8 @@ final class OrgRules
         $code = strtoupper(trim((string) ($data['code'] ?? '')));
         $name = trim((string) ($data['name'] ?? ''));
 
-        if (!preg_match('/^[A-Z]{1,3}$/', $code)) {
-            return 'האות של היחידה חייבת להיות 1 עד 3 אותיות באנגלית';
+        if (!preg_match('/^[A-Z]{1,' . self::UNIT_CODE_MAX . '}$/D', $code)) {
+            return self::UNIT_CODE_ERROR;
         }
 
         if ($fromVatican) {
