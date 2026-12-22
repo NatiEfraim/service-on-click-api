@@ -55,5 +55,4 @@ trait GuardsDigitalHatchRuns
             $lock->release();
         }
     }
-
 }

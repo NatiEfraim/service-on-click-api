@@ -14,12 +14,9 @@ use Illuminate\Support\Facades\Log;
 
 class FormFieldSeeder extends Seeder
 {
-
     public function run(): void
     {
-
         try {
-
             DB::beginTransaction();
 
             $this->seedFormFields();
@@ -30,7 +27,6 @@ class FormFieldSeeder extends Seeder
             Log::error('FormFieldSeeder failed. message' . $e->getMessage());
             throw $e;
         }
-
     }
 
     private function seedFormFields(): void
@@ -72,7 +68,6 @@ class FormFieldSeeder extends Seeder
 
     private function seedEquipmentMaleBookingFields(): void
     {
-
         $bookingTypeId = BookingTypeEnum::EQUIPMENT_BOOKING_MALE->getBookingTypeId();
 
         $this->createFormFields(
@@ -121,10 +116,8 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
     private function seedInUnitFoodBookingFields(): void
     {
-
         $bookingTypeId = BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId();
 
         $this->createFormFields(
@@ -135,7 +128,6 @@ class FormFieldSeeder extends Seeder
 
     private function seedOutUnitFoodBookingFields(): void
     {
-
         $bookingTypeId = BookingTypeEnum::OUT_UNIT_FOOD_BOOKING->getBookingTypeId();
 
         $this->createFormFields(
@@ -146,7 +138,6 @@ class FormFieldSeeder extends Seeder
         $this->createOutUnitFoodTypeFoodFields($bookingTypeId);
 
         $this->createOutUnitFoodSensitivityFields($bookingTypeId);
-
     }
 
     private function seedBarberBookingFields(): void
@@ -169,7 +160,6 @@ class FormFieldSeeder extends Seeder
         $this->createConstructionFaultCategoryFields($bookingTypeId);
     }
 
-    /** Seed TRANSPORTATION_BOOKING form fields - the 4 selects are flat root fields, leaves live in OptionFieldSeeder. */
     private function seedTransportationBookingFields(): void
     {
         $this->createFormFields(
@@ -210,8 +200,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-
     private function seedFoodBookingFields(): void
     {
         $this->createFormFields(
@@ -220,11 +208,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    // Helper functions
-    // These fields are mobile-shared: the b2r booking files carry raw field ids, so every field here must hold the
-    // EXACT id the mobile app seeds it with. On a fresh database the seed order reproduces the mobile ids (1-105);
-    // a field added later to an existing database cannot rely on auto-increment - give its entry an 'id' key with
-    // the mobile id, or the guard below stops the seeding.
     private function createFormFields(int $bookingTypeId, array $formFields): void
     {
         foreach ($formFields as $field) {
@@ -266,10 +249,8 @@ class FormFieldSeeder extends Seeder
                 );
             }
         }
-
     }
 
-    // CAR-BOOKING
     private function carBookingFields(): array
     {
         return [
@@ -341,8 +322,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // IN-UNIT-FOOD-BOOKING
-    /** IN_UNIT_FOOD_BOOKING form fields. */
     private function inUnitFoodBookingFields(): array
     {
         return [
@@ -489,10 +468,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-
-    // OUT_UNIT_FOOD_BOOKING
-
-    /** OUT_UNIT_FOOD_BOOKING form fields. */
     private function outUnitFoodBookingFields(): array
     {
         return [
@@ -549,7 +524,6 @@ class FormFieldSeeder extends Seeder
                 'is_input' => 1,
                 'payload_section_id' => PayloadSectionEnum::INPUTS->value,
             ],
-
 
             [
                 'unit_id' => UnitEnum::H->value,
@@ -675,8 +649,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-
-    /** OUT_UNIT_FOOD_BOOKING type food child fields: type_food -> sandwiches / trays. */
     private function createOutUnitFoodTypeFoodFields(int $bookingTypeId): void
     {
         $this->createOutUnitFoodChildFormField(
@@ -698,8 +670,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-    /** OUT_UNIT_FOOD_BOOKING sensitivity child fields: sensitivities -> dairy / meat / parve. */
     private function createOutUnitFoodSensitivityFields(int $bookingTypeId): void
     {
         $this->createOutUnitFoodChildFormField(
@@ -730,7 +700,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** Create one OUT_UNIT_FOOD child field. */
     private function createOutUnitFoodChildFormField(
         int $bookingTypeId,
         string $parentFieldName,
@@ -783,8 +752,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-    // EQUIPMENT-BOOKING-MALE
     private function equipmentMaleBookingFields(): array
     {
         return [
@@ -799,7 +766,6 @@ class FormFieldSeeder extends Seeder
                 'is_input' => 0,
                 'payload_section_id' => PayloadSectionEnum::NONE->value,
             ],
-            // Root field: a sibling of equipment_male, not its child.
             [
                 'unit_id' => UnitEnum::H->value,
                 'field_name' => FormFieldEnum::REQUEST_REASON_MALE->getFormFieldName(),
@@ -816,9 +782,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-
-
-    /** EQUIPMENT_BOOKING_MALE category child fields: equipment_male -> clothing/footwear/related_products. */
     private function createEquipmentMaleCategoryFields(int $bookingTypeId): void
     {
         $this->createEquipmentCategoryChildFormField(
@@ -849,7 +812,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** EQUIPMENT_BOOKING_MALE promoted item child fields; sizes still live one level below as OptionFields. */
     private function createEquipmentMalePromotedItemFields(int $bookingTypeId): void
     {
         $this->createEquipmentCategoryChildFormField(
@@ -870,7 +832,6 @@ class FormFieldSeeder extends Seeder
             payloadSectionId: PayloadSectionEnum::NONE->value,
         );
 
-        // Cotton uniform sits under clothing; its children and sizes are OptionFields.
         $this->createEquipmentCategoryChildFormField(
             bookingTypeId: $bookingTypeId,
             parentFieldName: FormFieldEnum::CLOTHING_MALE->getFormFieldName(),
@@ -899,7 +860,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** EQUIPMENT_BOOKING_MALE child quantity fields. */
     private function createEquipmentMaleQuantityFields(int $bookingTypeId): void
     {
         $this->createQuantityChildFormField(
@@ -924,10 +884,8 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** EQUIPMENT_BOOKING_MALE request reason leaf fields; the 5 leaves carry no OptionField of their own. */
     private function createEquipmentMaleRequestReasonFields(int $bookingTypeId): void
     {
-        // request_reason_male is a root field created earlier; only its leaves are created here.
         foreach ($this->equipmentMaleRequestReasonLeafFields() as $leafField) {
             $this->createEquipmentCategoryChildFormField(
                 bookingTypeId: $bookingTypeId,
@@ -940,7 +898,6 @@ class FormFieldSeeder extends Seeder
         }
     }
 
-    /** @return array<int, array{enum: FormFieldEnum, display_name: string}> The 5 request reason leaves (male). */
     private function equipmentMaleRequestReasonLeafFields(): array
     {
         return [
@@ -952,7 +909,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    /** @return array<int, array{enum: FormFieldEnum, display_name: string}> The 5 request reason leaves (female). */
     private function equipmentFemaleRequestReasonLeafFields(): array
     {
         return [
@@ -964,7 +920,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // EQUIPMENT-BOOKING-FEMALE
     private function equipmentFemaleBookingFields(): array
     {
         return [
@@ -979,7 +934,6 @@ class FormFieldSeeder extends Seeder
                 'is_input' => 0,
                 'payload_section_id' => PayloadSectionEnum::NONE->value,
             ],
-            // Root field: a sibling of equipment_female, not its child.
             [
                 'unit_id' => UnitEnum::H->value,
                 'field_name' => FormFieldEnum::REQUEST_REASON_FEMALE->getFormFieldName(),
@@ -996,7 +950,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    /** EQUIPMENT_BOOKING_FEMALE category child fields: equipment_female -> clothing/footwear/related_products. */
     private function createEquipmentFemaleCategoryFields(int $bookingTypeId): void
     {
         $this->createEquipmentCategoryChildFormField(
@@ -1027,7 +980,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** EQUIPMENT_BOOKING_FEMALE promoted item child fields; sizes still live one level below as OptionFields. */
     private function createEquipmentFemalePromotedItemFields(int $bookingTypeId): void
     {
         $this->createEquipmentCategoryChildFormField(
@@ -1048,7 +1000,6 @@ class FormFieldSeeder extends Seeder
             payloadSectionId: PayloadSectionEnum::NONE->value,
         );
 
-        // Cotton uniform sits under clothing; its children and sizes are OptionFields.
         $this->createEquipmentCategoryChildFormField(
             bookingTypeId: $bookingTypeId,
             parentFieldName: FormFieldEnum::CLOTHING_FEMALE->getFormFieldName(),
@@ -1086,8 +1037,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-    /** EQUIPMENT_BOOKING_FEMALE child quantity fields. */
     private function createEquipmentFemaleQuantityFields(int $bookingTypeId): void
     {
         $this->createQuantityChildFormField(
@@ -1112,10 +1061,8 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** EQUIPMENT_BOOKING_FEMALE request reason leaf fields; same idea as the male version - no OptionField. */
     private function createEquipmentFemaleRequestReasonFields(int $bookingTypeId): void
     {
-        // request_reason_female is a root field created earlier; only its leaves are created here.
         foreach ($this->equipmentFemaleRequestReasonLeafFields() as $leafField) {
             $this->createEquipmentCategoryChildFormField(
                 bookingTypeId: $bookingTypeId,
@@ -1128,8 +1075,6 @@ class FormFieldSeeder extends Seeder
         }
     }
 
-    // Equipment helpers (male and female)
-    /** Create one equipment category child field. */
     private function createEquipmentCategoryChildFormField(
         int $bookingTypeId,
         string $parentFieldName,
@@ -1175,9 +1120,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-
-    /** Equipment category child form field. */
     private function equipmentCategoryChildFormField(
         string $fieldName,
         string $fieldDisplayName,
@@ -1201,7 +1143,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    /** Create one quantity child field for a parent form field. */
     private function createQuantityChildFormField(
         int $bookingTypeId,
         string $parentFieldName,
@@ -1243,8 +1184,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-
-    /** Quantity child form field. */
     private function quantityChildFormField(
         string $fieldName,
         int $parentFormFieldId,
@@ -1269,7 +1208,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // CAR-MAINTENANCE-BOOKING
     private function carMaintenanceBookingFields(): array
     {
         return [
@@ -1420,7 +1358,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // BARBER-BOOKING
     private function barberBookingFields(): array
     {
         return [
@@ -1455,8 +1392,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // CONSTRUCTION-BOOKING
-    /** CONSTRUCTION_BOOKING root-level fields; the fault type select's category children are created below. */
     private function constructionBookingFields(): array
     {
         return [
@@ -1465,7 +1400,6 @@ class FormFieldSeeder extends Seeder
                 'field_name' => FormFieldEnum::CONSTRUCTION_BUILDING_NUMBER->getFormFieldName(),
                 'field_display_name' => 'מספר מבנה',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
-                // 1-4 digits, no leading zero (1-9999) - the same rule the mobile app enforces, so neither side rejects the other's values.
                 'field_validations' => json_encode([
                     'required' => 'יש לספק מספר מבנה',
                     'regex:/^[1-9][0-9]{0,3}$/' => 'מספר מבנה חייב להיות בין 1 ל-9999',
@@ -1517,7 +1451,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    /** CONSTRUCTION_BOOKING fault category child fields; their leaf OptionFields live in OptionFieldSeeder. */
     private function createConstructionFaultCategoryFields(int $bookingTypeId): void
     {
         $this->createConstructionCategoryChildFormField(
@@ -1553,7 +1486,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    /** Create one construction fault category child field. */
     private function createConstructionCategoryChildFormField(
         int $bookingTypeId,
         string $parentFieldName,
@@ -1592,8 +1524,6 @@ class FormFieldSeeder extends Seeder
         );
     }
 
-    // TRANSPORTATION-BOOKING
-    /** TRANSPORTATION_BOOKING form fields; the 4 selects are flat root fields, leaves live in OptionFieldSeeder. */
     private function transportationBookingFields(): array
     {
         return [
@@ -1780,7 +1710,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // FOOD-BOOKING
     private function foodBookingFields(): array
     {
         return [
@@ -1884,7 +1813,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // WORK-SPACE-BOOKING
     private function lectureRoomBookingFields(): array
     {
         return $this->workSpaceBookingFields(
@@ -1981,8 +1909,6 @@ class FormFieldSeeder extends Seeder
         ];
     }
 
-    // EQUIPMENT_BOOKING_MALE | FEMALE - ATTACHED FILE FIELDS
-    /** Create the required exemption-reason FILE child of an equipment FormField (needed for custom shoes). */
     private function createEquipmentAttachedFileField(
         int $bookingTypeId,
         string $parentFieldName,
@@ -2020,5 +1946,4 @@ class FormFieldSeeder extends Seeder
             ]
         );
     }
-
 }

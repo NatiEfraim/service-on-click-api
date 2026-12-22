@@ -150,12 +150,6 @@ class WorkflowAutomationService
         return ['moved' => $moved, 'checked' => $checked];
     }
 
-    /**
-     * The candidate the registry is asked about. Keyed by the PERSONAL NUMBER (מ.א) - that is what the registry is
-     * indexed by, not the ID number.
-     *
-     * @return array{personal_number: ?string, requested_code: ?string}
-     */
     private function candidate(Booking $booking): array
     {
         $fields = FormField::query()

@@ -18,15 +18,12 @@ use App\Models\User;
 use App\Models\ViceApproverHasBooking;
 use Illuminate\Database\Seeder;
 
-/** Synthetic bookings for local development: one per booking type and reachable status. */
 class DevBookingSeeder extends Seeder
 {
-    /** At most this many bookings per booking type. */
     private const BOOKINGS_PER_TYPE = 6;
 
     public function run(): void
     {
-        // Users with the user role, and mobile-app users known by ID number.
         $owners = User::query()
             ->whereNotNull('personal_id')
             ->orWhereHas('roles', fn($query) => $query->where('name', RoleEnum::USER->toSpatieRoleName()))
@@ -37,7 +34,6 @@ class DevBookingSeeder extends Seeder
             return;
         }
 
-        // Optional: vice approver and comment author.
         $viceApprover = $this->firstUserWithRole(RoleEnum::VICE_APPROVER);
         $commenter = $viceApprover
             ?? $this->firstUserWithRole(RoleEnum::APPROVER)
@@ -92,7 +88,6 @@ class DevBookingSeeder extends Seeder
         }
     }
 
-    /** The first user (by id) that holds the role, if there is one. */
     private function firstUserWithRole(RoleEnum $role): ?User
     {
         return User::query()
@@ -101,7 +96,6 @@ class DevBookingSeeder extends Seeder
             ->first();
     }
 
-    /** A sample value for every top-level requester field (the handler fields of a route type stay empty); the first option for lists. */
     private function createValues(Booking $booking): void
     {
         $formFields = FormField::query()
@@ -133,12 +127,10 @@ class DevBookingSeeder extends Seeder
                 continue;
             }
 
-            // Uploads are not seeded: they need files in the bucket.
             if (in_array($fieldType, [FieldTypeEnum::FILE, FieldTypeEnum::IMAGE], true)) {
                 continue;
             }
 
-            // Plain fields are stored as a JSON scalar (array cast).
             BookingValue::create([
                 'booking_id' => $booking->id,
                 'form_field_id' => $formField->id,

@@ -32,7 +32,6 @@ class DashboardService
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
-        // Counted in the database: only the figures are read.
         $totals = (clone $base)->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->pluck('total', 'booking_type_id');
         $openByStatus = (clone $base)
             ->whereNotIn('status_id', $terminal)
@@ -73,17 +72,6 @@ class DashboardService
         return ['domains' => $domains, 'by_type_stage' => $byTypeStage];
     }
 
-    /**
-     * The figures of every booking type the person has on their main screen, side by side (2026-12-21): the super admin
-     * gets them all, a commander the types they command (admin_{id} / admin_ict_{id} / admin_infosec_{id}), anybody else
-     * the types their own permissions name - and of each type only the bookings they may see, as on every other screen.
-     *
-     *   open        by the status, as home() and the calls list count it
-     *   by_stage    the open bookings by the stage they stand at (a booking on hold stands where it was put on hold);
-     *               an approved barber appointment is open and yet past every stage, so it is under "closed"
-     *   by_status   all the bookings, the closed ones too, by their status
-     *   overdue     open past the handling target of the type; null for a type without a target
-     */
     public function statistics(AccessScope $scope): array
     {
         if (!$scope->can('dashboard.view')) {
@@ -97,7 +85,6 @@ class DashboardService
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
-        // Counted in the database, in two queries whatever the number of types.
         $counted = (clone $base)
             ->selectRaw('booking_type_id, status_id, ' . Booking::positionSql() . ' AS position_status_id, COUNT(*) AS total')
             ->groupBy('booking_type_id', 'status_id', 'position_status_id')
@@ -138,7 +125,6 @@ class DashboardService
                 'open' => $open,
                 'closed' => $total - $open,
                 'overdue' => isset($targets[$typeId]) ? (int) ($late[$typeId] ?? 0) : null,
-                // Objects, so that a type without bookings answers {} and not [].
                 'by_stage' => (object) $byStage,
                 'by_status' => (object) $byStatus,
             ];
@@ -179,7 +165,6 @@ class DashboardService
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
-        // and those that moved in the window.
         $totalAll = (clone $base)->count();
         $closedAll = (clone $base)->whereIn('status_id', $terminal)->count();
 
@@ -247,7 +232,6 @@ class DashboardService
             'stages' => $stages,
             'rates' => [
                 'closed' => $closedInWindow->count(),
-                // Completed, or the successful end of a type's own route.
                 'completed_pct' => $rate($scope->workflow()->completedStatusIds()),
                 'rejected_pct' => $rate([StatusBookingEnum::REJECTED->value]),
                 'canceled_by_user_pct' => $rate([StatusBookingEnum::CANCELED_BY_USER->value]),

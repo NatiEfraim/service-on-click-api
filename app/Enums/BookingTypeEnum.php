@@ -29,7 +29,6 @@ enum BookingTypeEnum
     case ENTRY_PERMISSION_BOOKING;
     case KITBAG_BOOKING;
 
-    // Workspaces
     case WE_WORK_BOOKING;
     case LARGE_COMMAND_ROOM_BOOKING;
     case SMALL_COMMAND_ROOM_BOOKING;
@@ -37,12 +36,10 @@ enum BookingTypeEnum
     case TECH_HAMAMA_FIRST_BOOKING;
     case TECH_HAMAMA_SECOND_BOOKING;
 
-    // ביטחון מידע (Infosec)
     case CLEARANCE_GRANT_BOOKING;
     case REMOVABLE_MEDIA_BOOKING;
     case SECURITY_INCIDENT_BOOKING;
 
-    // תקשוב (ICT): installations, faults, user management
     case SOFTWARE_INSTALL_BOOKING;
     case PRINTER_INSTALL_BOOKING;
     case EMAIL_FAULT_BOOKING;
@@ -76,8 +73,7 @@ enum BookingTypeEnum
             ->where('id', $bookingTypeId)
             ->first();
     }
-    
-    /** Route param to name, e.g. "car-booking" => "car_booking". */
+
     public static function normalizeBookingTypeName(string $bookingType): string
     {
         return Str::snake(str_replace(
@@ -87,7 +83,6 @@ enum BookingTypeEnum
         ));
     }
 
-    /** Name to route param, e.g. "car_booking" => "car-booking". */
     public static function formatBookingTypeRouteName(string $bookingTypeName): string
     {
         return str_replace(
@@ -97,7 +92,6 @@ enum BookingTypeEnum
         );
     }
 
-    /** Booking type id from a route name, e.g. "car-booking" => 1. */
     public static function getBookingTypeIdFromRouteName(string $bookingType): ?int
     {
         $bookingTypeName = self::normalizeBookingTypeName($bookingType);
@@ -132,8 +126,6 @@ enum BookingTypeEnum
             self::EQUIPMENT_BOOKING_MALE => 'equipment_booking_male',
             self::EQUIPMENT_BOOKING_FEMALE => 'equipment_booking_female',
 
-
-
             self::WE_WORK_BOOKING => 'we_work_booking',
             self::LARGE_COMMAND_ROOM_BOOKING => 'large_command_room_booking',
             self::SMALL_COMMAND_ROOM_BOOKING => 'small_command_room_booking',
@@ -156,7 +148,6 @@ enum BookingTypeEnum
         };
     }
 
-    /** Resolves the enum from the booking type name. */
     public static function fromBookingTypeName(string $name): ?self
     {
         return match ($name) {
@@ -178,14 +169,12 @@ enum BookingTypeEnum
             'shifts_booking' => self::SHIFTS_BOOKING,
             'digital_ticket_booking' => self::DIGITAL_TICKET_BOOKING,
             'discussion_room_schedule_booking' => self::DISCUSSION_ROOM_SCHEDULE_BOOKING,
-         
+
             'weapon_test_booking' => self::WEAPON_TEST_BOOKING,
             'weapon_form_booking' => self::WEAPON_FORM_BOOKING,
             'construction_booking' => self::CONSTRUCTION_BOOKING,
             'entry_permission_booking' => self::ENTRY_PERMISSION_BOOKING,
             'kitbag_booking' => self::KITBAG_BOOKING,
-
-
 
             'we_work_booking' => self::WE_WORK_BOOKING,
             'large_command_room_booking' => self::LARGE_COMMAND_ROOM_BOOKING,
@@ -209,10 +198,8 @@ enum BookingTypeEnum
         };
     }
 
-    /** Display name, with per-unit overrides. */
     public function getCustomDisplayName(int $unitId): string|bool
     {
-        /** @var BookingType|null $bookingType */
         $bookingType = null;
 
         try {
@@ -299,7 +286,6 @@ enum BookingTypeEnum
         }
     }
 
-    /** UI titles: nav title, form title and subtitle. */
     public function getSections(): array
     {
         return match ($this) {
@@ -342,7 +328,6 @@ enum BookingTypeEnum
         };
     }
 
-
     public function getManagementSettingsNavTitle(): ?string
     {
         return match ($this) {
@@ -365,7 +350,6 @@ enum BookingTypeEnum
 
     public static function getExpectedFieldCountById(int $bookingTypeId): ?array
     {
-
         $mapping = [
             self::CAR_BOOKING->getBookingTypeId() => ['exact' => 6],
             self::FOOD_BOOKING->getBookingTypeId() => ['exact' => 9],
@@ -422,7 +406,6 @@ enum BookingTypeEnum
         ];
     }
 
-    /** ICT types whose requests may wait for ביטחון מידע before they reach the service desk (InfosecGate decides). */
     public static function infosecGatedCases(): array
     {
         return [
@@ -431,7 +414,6 @@ enum BookingTypeEnum
         ];
     }
 
-    /** @return array<int, int> */
     public static function infosecGatedIds(): array
     {
         return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::infosecGatedCases())));
@@ -493,12 +475,6 @@ enum BookingTypeEnum
         ];
     }
 
-    /**
-     * The ids of the booking types the mobile app has (the מפקדת מחנה ones). Only they travel to the app: their
-     * booking statuses, the user permissions on them and their system references. ICT and ביטחון מידע never leave the web.
-     *
-     * @return array<int, int>
-     */
     public static function mobileSyncedIds(): array
     {
         return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::campCommandCases())));

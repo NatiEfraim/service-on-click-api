@@ -5,7 +5,6 @@ namespace Database\Factories;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/** @extends Factory<User> */
 class UserFactory extends Factory
 {
     public function definition(): array
@@ -20,7 +19,6 @@ class UserFactory extends Factory
         ];
     }
 
-    /** A person who places bookings in the mobile app: identified by an ID number, with a phone. */
     public function bookingOwner(): static
     {
         return $this->state(fn(array $attributes) => [
@@ -30,7 +28,6 @@ class UserFactory extends Factory
         ]);
     }
 
-    /** A user who was deleted: it can no longer log in. */
     public function deleted(): static
     {
         return $this->state(fn(array $attributes) => [

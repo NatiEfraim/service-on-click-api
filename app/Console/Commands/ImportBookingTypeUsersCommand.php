@@ -17,7 +17,6 @@ abstract class ImportBookingTypeUsersCommand extends Command
 
     abstract protected function bookingTypes(): array;
 
-    /** The name of the xlsx this command owns in import-xlsx. */
     abstract protected function defaultFileName(): string;
 
     protected function fileRoles(): array

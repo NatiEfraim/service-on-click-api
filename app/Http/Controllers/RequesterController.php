@@ -22,13 +22,11 @@ class RequesterController extends Controller
     {
     }
 
-    /** GET /requester/catalog */
     public function catalog(): JsonResponse
     {
         return response()->json(['data' => $this->requesterService->getCatalog()], Response::HTTP_OK);
     }
 
-    /** GET /requester/form/{bookingTypeId} */
     public function form(int $bookingTypeId): JsonResponse
     {
         $available = $this->requesterService->availableBookingTypeIds(Auth::user());
@@ -47,7 +45,6 @@ class RequesterController extends Controller
         ], Response::HTTP_OK);
     }
 
-    /** GET /requester/form-template/{bookingTypeId} - the blank form the requester fills in by hand and scans back. */
     public function formTemplate(int $bookingTypeId): Response
     {
         if (!in_array($bookingTypeId, $this->requesterService->availableBookingTypeIds(Auth::user()), true)) {
@@ -129,7 +126,6 @@ class RequesterController extends Controller
         ]], Response::HTTP_OK);
     }
 
-    /** POST /bookings/{bookingTypeId} */
     public function store(StoreBookingRequest $request, int $bookingTypeId): JsonResponse
     {
         $booking = $this->requesterService->createBooking($request, $bookingTypeId);
@@ -137,13 +133,11 @@ class RequesterController extends Controller
         return response()->json(['data' => $booking], Response::HTTP_CREATED);
     }
 
-    /** GET /requester/counters */
     public function counters(): JsonResponse
     {
         return response()->json(['data' => $this->requesterService->getCounters()], Response::HTTP_OK);
     }
 
-    /** GET /requester/ranks: the active ranks to pick from, for a requester whose rank is not given by SAP / Vatican. */
     public function ranks(): JsonResponse
     {
         $ranks = Rank::query()->where('is_active', true)->orderBy('id')->get(['id', 'name'])

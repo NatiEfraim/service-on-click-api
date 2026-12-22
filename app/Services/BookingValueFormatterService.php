@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-
 use App\Domain\Config\FormFieldRules;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
@@ -28,7 +27,6 @@ class BookingValueFormatterService
 
     public function format(Booking $booking)
     {
-
         try {
             $formattedValues = $booking->bookingValue
                 ->groupBy('form_field_id')
@@ -88,7 +86,6 @@ class BookingValueFormatterService
             Log::error($e->getMessage());
             $this->storageService->logToS3();
         }
-
     }
 
     private function appendUploadFormFieldValues(Booking $booking, array $formattedValues): array
@@ -185,7 +182,6 @@ class BookingValueFormatterService
             return false;
         }
 
-        // Only a date and a time can be corrected.
         if (!(bool) $formField->editable || !in_array((int) $formField->field_type_id, FormFieldRules::EDITABLE_TYPES, true)) {
             return false;
         }
@@ -206,7 +202,6 @@ class BookingValueFormatterService
         $merged = [];
 
         foreach ($items as $item) {
-
             if (!$this->isFormFieldTreeNode($item)) {
                 $merged[] = $item;
                 continue;
@@ -231,7 +226,6 @@ class BookingValueFormatterService
         return array_values($merged);
     }
 
-    /** A tree node has uuid + field_name and no field_uuid. */
     private function isFormFieldTreeNode(array $item): bool
     {
         return isset($item['uuid'])
@@ -496,7 +490,6 @@ class BookingValueFormatterService
         return $this->removeNullValues($regularPayload);
     }
 
-
     private function getFormFieldTreeIfNeeded(
         Booking $booking,
         FormField $formField,
@@ -514,7 +507,6 @@ class BookingValueFormatterService
             optionFields: $optionFields
         );
     }
-
 
     private function shouldShowFormFieldTree(Booking $booking, FormField $formField): bool
     {
@@ -550,7 +542,6 @@ class BookingValueFormatterService
         );
     }
 
-
     private function buildNestedFormFieldPath(
         Booking $booking,
         array $path,
@@ -558,7 +549,6 @@ class BookingValueFormatterService
         mixed $value = null,
         mixed $optionFields = null
     ): array {
-        /** @var FormField $formField */
         $formField = $path[$index];
 
         $isLeaf = $index === array_key_last($path);
@@ -649,7 +639,6 @@ class BookingValueFormatterService
             'form_field_id' => $optionField->form_field_id,
             'option_id' => $optionField->id,
             'uuid' => $optionField->uuid,
-            // An option of "בחירת רמ"ד תו"ב" stands for a department and shows the name it has today.
             'display_name' => $optionField->department?->name ?? $optionField->name,
             'field_type' => [
                 'id' => $optionField->fieldType?->id,
@@ -661,8 +650,6 @@ class BookingValueFormatterService
             'parent_option_id' => $optionField->option_field_id,
         ]);
     }
-
-
 
     private function decodeBookingValue(mixed $value): mixed
     {
@@ -712,5 +699,4 @@ class BookingValueFormatterService
     {
         return array_filter($data, fn($value) => !is_null($value));
     }
-
 }

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-
 use App\Enums\HttpStatusCodeEnum;
 use App\Exceptions\DomainError;
 use App\Http\Requests\AssignApproverRoleRequest;
@@ -13,13 +12,11 @@ use Illuminate\Http\Request;
 
 class BookingAdminManagementController extends Controller
 {
-
     public function __construct(
         private readonly BookingAdminManagementService $bookingAdminManagementService
     ) {
     }
 
-    /** List approvers/vice approvers, optional ?identifier filter. */
     public function getApprovers(Request $request): JsonResponse
     {
         $result = $this->bookingAdminManagementService->getApprovers(
@@ -52,7 +49,6 @@ class BookingAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** The user's approver role flags per managed booking type. */
     public function getApproverPermissions(string $userUuid): JsonResponse
     {
         $result = $this->bookingAdminManagementService->getApproverPermissions(userUuid: $userUuid);

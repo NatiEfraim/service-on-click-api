@@ -4,16 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * One row per run of a super admin's on-demand Vatican sync (POST /bookings-super-admin-management/vatican/sync-*):
- * the screen polls GET .../vatican/sync-runs/active and GET .../vatican/sync-runs/{id} to show what is running and how
- * it ended.
- *  - kind: units | ranks | users.
- *  - status: processing while it runs, then completed or failed.
- *  - progress / processed / total: null when the sync does not report them (the sync services run in one go).
- *  - counts: the same counts the POST response returns; message: the same message.
- *  - unit_id: the unit a users sync was run for (null otherwise).
- */
 return new class extends Migration
 {
     public function up(): void

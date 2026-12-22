@@ -14,7 +14,6 @@ enum BookingTypePositionEnum:string
     case OUT_UNIT_FOOD_BOOKING = '9'; 
     case IN_UNIT_FOOD_BOOKING = '10'; 
     case BARBER_BOOKING = '11';
-    // Work spaces
     case WORK_SPACES = '12';
     case LARGE_COMMAND_ROOM_BOOKING = '13';
     case SMALL_COMMAND_ROOM_BOOKING = '14';
@@ -34,12 +33,10 @@ enum BookingTypePositionEnum:string
     case WEAPON_FORM_BOOKING = '28';
     case ENTRY_PERMISSION_BOOKING = '29';
 
-    // ביטחון מידע (Infosec)
     case CLEARANCE_GRANT_BOOKING = '30';
     case REMOVABLE_MEDIA_BOOKING = '31';
     case SECURITY_INCIDENT_BOOKING = '32';
 
-    // תקשוב (ICT): installations, faults, user management
     case SOFTWARE_INSTALL_BOOKING = '36';
     case PRINTER_INSTALL_BOOKING = '37';
     case EMAIL_FAULT_BOOKING = '38';

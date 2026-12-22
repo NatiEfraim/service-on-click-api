@@ -5,17 +5,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * The 2026-12-01 schema, for LIVE databases (dev and prod upgrade with `php artisan migrate --force`, nothing is
- * dropped): the future-export fields on units and departments, the form_fields.options_source column, the
- * department_has_booking_types pivot, and the unit pivot's unique pair. The same definitions are also folded into the
- * create migrations (a fresh install / run:all builds them there), so EVERY step here is guarded - on a database that
- * already has a piece, that piece is skipped and the migration simply records itself.
- *
- * 2026-12-10: code_num and code_name were renamed application_id and application_name (2026_12_10_120000 does it on
- * a live database, and the create migration builds the new names). A database that already has the new name of a
- * column therefore has that piece, and is not given the old one beside it.
- */
 return new class extends Migration
 {
     public function up(): void
@@ -52,14 +41,11 @@ return new class extends Migration
 
         if (!Schema::hasColumn('form_fields', 'options_source')) {
             Schema::table('form_fields', function (Blueprint $table) {
-                // "units" / "unit_departments": a live choice list from the org tables (see the create migration's note).
                 $table->string('options_source', 30)->nullable()->after('depends_on');
             });
         }
 
         if (!Schema::hasIndex('unit_has_booking_types', 'unit_has_booking_types_unit_id_booking_type_id_unique')) {
-            // The seeder only ever updateOrCreates, but a live table owes nothing to the seeder: clear exact duplicate
-            // pairs (keeping the oldest row) before the unique lands, or the index creation itself would fail.
             $duplicateIds = DB::table('unit_has_booking_types as younger')
                 ->join('unit_has_booking_types as older', function ($join) {
                     $join->on('younger.unit_id', '=', 'older.unit_id')
@@ -86,7 +72,6 @@ return new class extends Migration
                 $table->foreignId('booking_type_id')->constrained('booking_types')->onDelete('cascade');
                 $table->timestamps();
 
-                // Named by hand: the auto-generated name is 66 characters and MySQL/MariaDB allows 64.
                 $table->unique(['department_id', 'booking_type_id'], 'department_booking_type_unique');
             });
         }

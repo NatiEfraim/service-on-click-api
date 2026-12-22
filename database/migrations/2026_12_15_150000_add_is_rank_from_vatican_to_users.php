@@ -5,11 +5,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * users.is_rank_from_vatican: whether users.rank_id came from Vatican (vatican:sync-users). A rank from Vatican is locked
- * in the web console; a person Vatican gives no rank for may get one there by hand (false), until Vatican gives one.
- * Every rank held so far came from the sync.
- */
 return new class extends Migration
 {
     public function up(): void

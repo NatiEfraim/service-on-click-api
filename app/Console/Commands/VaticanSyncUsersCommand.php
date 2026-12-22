@@ -8,17 +8,6 @@ use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 
-/**
- * Nightly at 00:15 (routes/console.php), after the units and the ranks: the people of חט"ל from Vatican, each with their
- * rank (users.rank_id); a סגן or a סרן gets role USER with user_1, so they can book a car in both applications.
- *
- * By hand: `php artisan vatican:sync-users --dry-run` pulls the real people and runs the whole sync - who would be
- * created, updated, restored and deleted - then undoes every change. Run vatican:sync-units first (for real) if the
- * Vatican list is still empty, or חט"ל is not linked yet, and vatican:sync-ranks if the ranks table is still empty.
- *
- * `--report="C:\path\file.xlsx"` also writes every person the sync touched to an Excel file, with each one's
- * details before and after. With --dry-run it shows what WOULD happen.
- */
 class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
 {
     protected $signature = 'vatican:sync-users
@@ -64,7 +53,6 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
         return $code;
     }
 
-    /** @param array<int, array{action: string, id: ?int, before: ?array<string, mixed>, after: ?array<string, mixed>}> $changes */
     private function writeReport(string $path, array $changes, bool $dryRun): void
     {
         $writer = new Writer(new Options());
@@ -75,7 +63,6 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
             $byAction[$change['action']][] = $change;
         }
 
-        // Summary first.
         $sheet = $writer->getCurrentSheet();
         $sheet->setName('סיכום');
         $sheet->setSheetView(new SheetView(rightToLeft: true));

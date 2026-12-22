@@ -15,11 +15,6 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Dropdown options of the ביטחון מידע system, allocated inside its own id block
- * (SystemDomainEnum::INFOSEC->optionRange(), 10001-29999). Safe to re-run. An option may carry a stable `code`
- * (option_fields.code) the code compares instead of the Hebrew name, which the option editor may rename.
- */
 class InfosecOptionFieldSeeder extends Seeder
 {
     public function run(): void
@@ -45,7 +40,6 @@ class InfosecOptionFieldSeeder extends Seeder
             return;
         }
 
-        // The codes rank the levels (ClearanceLevel) for the registry check.
         $levels = [
             'שמור' => ClearanceLevel::RESTRICTED,
             'סודי' => ClearanceLevel::SECRET,
@@ -55,10 +49,6 @@ class InfosecOptionFieldSeeder extends Seeder
         $this->seedOptions($bookingTypeId, ClearanceGrantFields::REQUESTED_LEVEL, $levels);
         $this->retireOtherOptions($bookingTypeId, ClearanceGrantFields::REQUESTED_LEVEL, array_keys($levels));
 
-        // סוג שירות mirrors Vatican's population list (GET /api/populations) EXACTLY BY NAME: a person-lookup returns
-        // service_type = the population's name, and the frontend locks the select onto the option whose name equals it.
-        // A name Vatican does not hold (a person it never met) leaves the select open for the requester to choose.
-        // The codes are stable ids for the option editor (which may rename the Hebrew) - no backend logic reads them.
         $serviceTypes = [
             'חובה' => 'mandatory',
             'קבע' => 'career',
@@ -68,10 +58,7 @@ class InfosecOptionFieldSeeder extends Seeder
             'פטור' => 'exempt',
         ];
         $this->seedOptions($bookingTypeId, 'service_type', $serviceTypes);
-        // Drop the old placeholder (אע"צ) and anything no longer in Vatican's list: archived if a request already used it, else deleted.
         $this->retireOtherOptions($bookingTypeId, 'service_type', array_keys($serviceTypes));
-        // 2026-12-03: the two places interviews are actually held; צפון/מרכז/דרום leave the form the same way - archived
-        // when a request already chose one, deleted otherwise.
         $interviewLocations = [
             'עיר הבה"דים' => 'bahadim_city',
             'גדעונים' => 'gideonim',
@@ -95,11 +82,6 @@ class InfosecOptionFieldSeeder extends Seeder
         ]);
     }
 
-    // ---------------------------------------------------------------------------
-    // Helper
-    // ---------------------------------------------------------------------------
-
-    /** @param array<int|string, string> $options a list of names, or name => code */
     private function seedOptions(int $bookingTypeId, string $fieldName, array $options): void
     {
         $formField = FormField::where('booking_type_id', $bookingTypeId)
@@ -122,7 +104,6 @@ class InfosecOptionFieldSeeder extends Seeder
                 ->where('name', $name)
                 ->first();
 
-            // Every ביטחון מידע option lives inside its own block - stop loudly on a row outside it.
             if ($option && ((int) $option->id < $floor || (int) $option->id > $ceiling)) {
                 throw new \RuntimeException(
                     "InfosecOptionFieldSeeder: option '{$name}' sits at id {$option->id}, outside the ביטחון מידע block {$floor}-{$ceiling} - "
@@ -146,12 +127,6 @@ class InfosecOptionFieldSeeder extends Seeder
         }
     }
 
-    /**
-     * Top-level options of the field that are not in $keep (by name): deactivated when a request already holds the
-     * value (so old requests still read), deleted otherwise. Mirrors BookingSuperAdminManagementService::discardOption.
-     *
-     * @param array<int, string> $keep
-     */
     private function retireOtherOptions(int $bookingTypeId, string $fieldName, array $keep): void
     {
         $formField = FormField::where('booking_type_id', $bookingTypeId)

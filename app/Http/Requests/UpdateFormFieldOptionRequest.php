@@ -14,12 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class UpdateFormFieldOptionRequest extends FormRequest
 {
-
- 
-
     public function __construct()
     {
-
     }
     public function authorize(): bool
     {
@@ -28,15 +24,13 @@ class UpdateFormFieldOptionRequest extends FormRequest
 
     public function rules(): array
     {
-
         try {
-
             $formFieldId = $this->route('formFieldId');
 
             if (!$formFieldId || !FormField::find($formFieldId)) {
                 throw ValidationException::withMessages(['message' => 'אחד או יותר מהשדות שנשלחו אינם תקינים']);
             }
-        
+
             $rules=[
                 'option_fields' => ['required', 'array'],
                 'option_fields.*.option_id' => ['nullable', 'integer', 'exists:option_fields,id'],
@@ -45,7 +39,7 @@ class UpdateFormFieldOptionRequest extends FormRequest
                 'option_fields.*.parent_option_id' => ['nullable', 'integer', 'exists:option_fields,id'],
                 'option_fields.*.code' => ['nullable', 'string', 'max:50', 'regex:/^[a-zA-Z0-9_\-]+$/'],
             ];
-           
+
             $optionFields = $this->input('option_fields');
             if (!is_array($optionFields)) {
                 throw ValidationException::withMessages(['option_fields' => 'Invalid option tree']);
@@ -56,16 +50,14 @@ class UpdateFormFieldOptionRequest extends FormRequest
                 FieldTypeEnum::CHECKBOX->value,
                 FieldTypeEnum::MULTI_SELECT->value,
             ];
-         
+
             $isValid=  $this->validateSelectOptionsRecursive(formFieldId: $formFieldId,data: $optionFields,multySelectedOptions: $multiSelectedOptions);
-            
+
             if (!$isValid) {
                 throw ValidationException::withMessages(['message' => 'ערכי הטופס אינם תקינים']);
             }
-     
 
             return $rules;
-
         } catch (ValidationException $ve) {
             throw $ve;
         } catch (\Exception $e) {
@@ -97,11 +89,8 @@ class UpdateFormFieldOptionRequest extends FormRequest
         ];
     }
 
-    /** Validates select options recursively. */
     private function validateSelectOptionsRecursive(int $formFieldId, array $data, array $multySelectedOptions = []): bool
     {
-       
-
         foreach ($data as $value) {
             if (!is_array($value) || !isset($value['has_category'])
                 || !in_array($value['has_category'], [true, false, 0, 1, '0', '1'], true)) {
@@ -125,5 +114,4 @@ class UpdateFormFieldOptionRequest extends FormRequest
     }
 
     private const NAME_REGEX = '/^[a-zA-Z0-9א-ת\s"\',\.\-()]+$/u';
-
 }

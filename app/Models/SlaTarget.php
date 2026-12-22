@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Model;
 
 class SlaTarget extends Model
 {
-    /** The only stage in use. */
     public const STAGE_TOTAL = 'total';
 
     protected $fillable = [

@@ -8,7 +8,6 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Models\SystemReference;
 
-
 class GetSystemReferencesResource extends JsonResource
 {
     private array $restrictionDatesBookingTypeIds;
@@ -72,7 +71,6 @@ class GetSystemReferencesResource extends JsonResource
             'id' => $systemReference->id,
             'title' => $systemReference->title,
             'description' => $systemReference->description,
-            // false from a save until the system references export has written it into an export file.
             'is_exported' => (bool) $systemReference->is_exported,
             'fieldType' => [
                 'id' => $systemReference->fieldType?->id,
@@ -108,7 +106,6 @@ class GetSystemReferencesResource extends JsonResource
             ->all();
     }
 
-    /** Restriction dates come from the booking type. */
     private function resolveValue(
         string $key,
         array $detailsValues,
@@ -127,7 +124,6 @@ class GetSystemReferencesResource extends JsonResource
         return $value;
     }
 
-    /** Hebrew labels for system_reference keys. */
     private function getLabelForKey(string $key): string
     {
         return match ($key) {

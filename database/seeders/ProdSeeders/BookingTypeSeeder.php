@@ -12,7 +12,6 @@ use Illuminate\Database\Seeder;
 
 class BookingTypeSeeder extends Seeder
 {
-    /** Ids match the mobile app's BookingTypeSeeder (outsourced types stay unused); exported bookings carry them. */
     public function run(): void
     {
         $bookingTypeGroups = [
@@ -139,7 +138,6 @@ class BookingTypeSeeder extends Seeder
                 ],
             ],
 
-            // ביטחון מידע – two sub-groups, both under topic='infosec'
             [
                 'group_booking_types' => [
                     0 => [
@@ -196,7 +194,6 @@ class BookingTypeSeeder extends Seeder
                 ],
             ],
 
-            // תקשוב – installations (the permissions group that held types 17-19 was removed by the product owner's decision; ids 17-19 stay unused)
             [
                 'group_booking_types' => [
                     0 => [
@@ -230,7 +227,6 @@ class BookingTypeSeeder extends Seeder
                 ],
             ],
 
-            // תקשוב – faults
             [
                 'group_booking_types' => [
                     0 => [
@@ -255,7 +251,6 @@ class BookingTypeSeeder extends Seeder
                 ],
             ],
 
-            // תקשוב – user management
             [
                 'group_booking_types' => [
                     0 => [

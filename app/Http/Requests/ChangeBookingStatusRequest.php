@@ -11,13 +11,11 @@ class ChangeBookingStatusRequest extends FormRequest
         return true;
     }
 
-    /** The Idempotency-Key header is validated like a field. */
     protected function prepareForValidation(): void
     {
         $this->merge(['idempotency_key' => $this->header('Idempotency-Key')]);
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -30,7 +28,6 @@ class ChangeBookingStatusRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         return [

@@ -7,12 +7,6 @@ use App\Services\VaticanSyncService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Nightly at 00:00 (routes/console.php): Vatican's unit list into units (rows with in_system false are Vatican-only).
- *
- * By hand: `php artisan vatican:sync-units --dry-run` asks the real Vatican and runs the whole sync, then undoes every
- * change and prints what would have happened - a safe check of the connection and of what Vatican returns.
- */
 class VaticanSyncUnitsCommand extends Command
 {
     protected $signature = 'vatican:sync-units {--dry-run : Ask Vatican and show what would change, without saving anything}';
@@ -24,10 +18,6 @@ class VaticanSyncUnitsCommand extends Command
         return $this->run_(fn (): array => $sync->syncUnits(), fn () => $this->showUnits());
     }
 
-    /**
-     * Runs the sync; with --dry-run inside a transaction that is rolled back after $show has printed the result.
-     * @param callable(): array{ok: bool, message: string, counts: array<string, int>} $sync
-     */
     protected function run_(callable $sync, callable $show): int
     {
         $dryRun = (bool) $this->option('dry-run');
@@ -52,7 +42,6 @@ class VaticanSyncUnitsCommand extends Command
         return $this->report($result, $dryRun);
     }
 
-    /** @param array{ok: bool, message: string, counts: array<string, int>} $result */
     protected function report(array $result, bool $dryRun = false): int
     {
         if (!$result['ok']) {
@@ -67,7 +56,6 @@ class VaticanSyncUnitsCommand extends Command
         return self::SUCCESS;
     }
 
-    /** What the list looks like after the sync: a sample, and which units of ours are linked. */
     private function showUnits(): void
     {
         $active = Unit::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->orderBy('vatican_name');

@@ -42,7 +42,6 @@ final class FieldValueValidator
             $messages['value.' . $name] = $message !== '' ? $message : self::GENERIC;
         }
 
-        // Type sanity, independent of the field's own rules.
         switch ($type) {
             case FieldTypeEnum::DATE:
                 $rules[] = 'date_format:Y-m-d';
@@ -59,7 +58,6 @@ final class FieldValueValidator
                 $messages['value.numeric'] ??= 'יש להזין מספר';
                 break;
             case FieldTypeEnum::CHECKBOX:
-                // A declaration checkbox (no options): ticked or not.
                 $rules[] = 'in:0,1,true,false';
                 $messages['value.in'] ??= self::GENERIC;
                 break;

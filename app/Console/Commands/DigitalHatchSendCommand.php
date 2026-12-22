@@ -8,10 +8,8 @@ use Illuminate\Support\Facades\Log;
 
 abstract class DigitalHatchSendCommand extends Command
 {
-    /** Calls the service and returns its result. */
     abstract protected function runService(bool $force): array;
 
-    /** @return class-string */
     abstract protected function jobClass(): string;
 
     public function handle(): int

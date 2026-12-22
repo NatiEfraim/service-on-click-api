@@ -14,19 +14,12 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * One step of a Vatican sync started from the screen; each step dispatches the next:
- *  - step 0 fetches Vatican's list (kept in the cache for the next steps);
- *  - steps 1..n save one part of it each (at least VaticanSyncService::SLICES parts, none over SLICE_MAX_ROWS) and record the progress;
- *  - step n+1 deals with what Vatican no longer lists, so nothing is removed unless every part succeeded.
- */
 class RunVaticanSyncJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 1;
 
-    /** Under the database queue's retry_after (90), so a running step is never picked up twice. */
     public int $timeout = 80;
 
     public function __construct(
@@ -132,7 +125,6 @@ class RunVaticanSyncJob implements ShouldQueue
         self::dispatch($this->runId, 1);
     }
 
-    /** @param array<string, mixed> $extra */
     private function end(VaticanSyncRun $run, string $status, string $message, array $extra = []): void
     {
         $run->update(['status' => $status, 'message' => mb_substr($message, 0, 500), 'finished_at' => now()] + $extra);

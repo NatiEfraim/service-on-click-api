@@ -45,7 +45,6 @@ class UserAdminService
                 ?? throw new DomainError('המחלקה אינה שייכת ליחידה של המשתמש', 422);
         }
 
-        // departments, never left without one (DepartmentRules).
         if ($error = DepartmentRules::refuseForControlOfficer($department, DepartmentRules::heldRolesRequiringDepartment($user))) {
             $this->audit->denied('user.department.change', 'user', $user->actorId(), 'department_required', $scope->user, ['unit_id' => $user->unit_id]);
 
@@ -95,8 +94,6 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
         }
 
-        // A unit linked to Vatican (units.vatican_id) is Vatican's: the person stays in it (2026-12-22). Only a person
-        // without one, or in a unit of ours Vatican does not know, is put in another unit here.
         $current = $user->unit()->first();
 
         if ($current?->vatican_id !== null && (int) $current->id !== $unitId) {
@@ -104,7 +101,6 @@ class UserAdminService
 
             throw new DomainError('היחידה מגיעה מ־Vatican ואינה ניתנת לעריכה', 422);
         }
-
 
         $unit = Unit::query()->where('id', $unitId)->where('is_deleted', false)->first()
             ?? throw new DomainError('היחידה אינה קיימת', 422);
@@ -151,10 +147,6 @@ class UserAdminService
         });
     }
 
-    /**
-     * A person's phone, and their rank while Vatican gives none (is_rank_from_vatican). Only the keys present change.
-     * @param array{phone?: ?string, rank_id?: ?int} $changes
-     */
     public function setDetails(AccessScope $scope, string $userUuid, array $changes): array
     {
         $user = User::query()->where('uuid', $userUuid)->where('is_deleted', false)->first();
@@ -169,7 +161,6 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות את פרטי המשתמש', 403);
         }
 
-        // A phone already there (Vatican's, which its nightly sync writes) stays as it is; only an empty one is filled here (2026-12-22).
         $phoneChanges = array_key_exists('phone', $changes) && (string) ($changes['phone'] ?? '') !== (string) (PhoneNumber::clean($user->phone) ?? $user->phone ?? '');
 
         if ($phoneChanges && trim((string) $user->phone) !== '') {
@@ -224,7 +215,6 @@ class UserAdminService
         });
     }
 
-    /** @return array<int, array{id: int, name: string}> the active ranks, for the rank select */
     public function ranks(AccessScope $scope): array
     {
         if (!$scope->can('users.manage')) {

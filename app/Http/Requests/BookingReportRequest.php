@@ -11,7 +11,6 @@ class BookingReportRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -19,13 +18,11 @@ class BookingReportRequest extends FormRequest
             'status_id' => ['nullable', 'integer', 'exists:statuses,id'],
             'from_created_at' => ['nullable', 'date_format:Y-m-d'],
             'to_created_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_created_at'],
-            // Used by the list only.
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         return [

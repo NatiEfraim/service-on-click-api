@@ -7,7 +7,6 @@ use App\Models\BookingTypeHasRole;
 
 final class PermissionRules
 {
-    /** @var ?array<string, true> "role id:booking type id" => true */
     private ?array $links = null;
 
     public function hasLink(int $roleId, int $bookingTypeId): bool

@@ -11,7 +11,6 @@ class StorageService
     public function logToS3(\Throwable|string|null $error = null): int
     {
         try {
-
             $diskName = config('filesystems.storage_service');
             $isProd = (bool) config('app.prod_stage');
 
@@ -36,7 +35,6 @@ class StorageService
 
             $fileName = 'laravel.log';
 
-            // Outside prod the bucket name is part of the object key.
             $prefix = !$isProd ? "{$bucket}/" : '';
             $objectPath = "{$prefix}{$folder}/{$fileName}";
 
@@ -79,7 +77,6 @@ class StorageService
     public function deleteImage(string $path): bool
     {
         try {
-
             $disk = Storage::disk(config('filesystems.storage_service'));
 
             if (!$disk->exists($path)) {
@@ -87,7 +84,6 @@ class StorageService
             }
 
             return $disk->delete($path);
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->logToS3();
@@ -135,7 +131,6 @@ class StorageService
             throw new \RuntimeException("JSON file {$fileKey} not found in the bucket");
         }
 
-        // Strip the UTF-8 BOM if present.
         $contents = preg_replace('/^\xEF\xBB\xBF/', '', (string) $disk->get($fileKey));
 
         if (trim($contents) === '') {
@@ -156,7 +151,6 @@ class StorageService
         return $this->putBucketFile($fileName, $remoteDirectory, $contents);
     }
 
-    /** Bytes of any kind - an image or a pdf taken out of a zip, not only json. */
     public function putBucketFile(string $fileName, string $remoteDirectory, string $contents): string
     {
         $fileKey = $this->buildBucketKey($remoteDirectory, $fileName);
@@ -168,7 +162,6 @@ class StorageService
         return $fileKey;
     }
 
-    /** Streams a bucket file to a local path, so a big one never has to sit in memory. False when it is not there. */
     public function copyBucketFileToLocal(string $fileName, string $remoteDirectory, string $localPath): bool
     {
         $disk = Storage::disk(config('filesystems.storage_service'));
@@ -239,7 +232,6 @@ class StorageService
         return $fileKey;
     }
 
-    /** The bytes of a bucket file; null when it is not there. */
     public function bucketFileContents(string $fileName, string $remoteDirectory): ?string
     {
         $disk = Storage::disk(config('filesystems.storage_service'));

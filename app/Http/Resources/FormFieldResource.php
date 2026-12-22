@@ -45,14 +45,12 @@ class FormFieldResource extends JsonResource
             'option_fields' => $this->getOptionFieldsByFormField($this->resource),
 
         ]);
-
     }
 
     private function removeNullValues(array $data): array
     {
         return array_filter($data, fn($value) => !is_null($value));
     }
-
 
     private function getFormFieldRecursive(?FormField $formField=null): ?array
     {
@@ -92,11 +90,8 @@ class FormFieldResource extends JsonResource
             ->toArray();
     }
 
-
-
     private function retrieveFieldTypeObject(): ?array
     {
-
         $formFieldIdByBookingType = match ($this->booking_type_id) {
             BookingTypeEnum::LECTURE_ROOM_BOOKING->getBookingTypeId() => FormFieldEnum::LECTURE_ROOM_TIME->getFormFieldId(),
             BookingTypeEnum::SMALL_COMMAND_ROOM_BOOKING->getBookingTypeId() => FormFieldEnum::SMALL_COMMAND_ROOM_TIME->getFormFieldId(),
@@ -122,9 +117,6 @@ class FormFieldResource extends JsonResource
         ];
     }
 
-
-
-    /** Defaults to the resource's own root field. */
     private function retrieveFormFieldSubDisplayName(?FormField $formField = null): ?string
     {
         $formField ??= $this->resource;
@@ -165,8 +157,6 @@ class FormFieldResource extends JsonResource
         };
     }
 
-
-
     public function resolveFieldRestrictions(): ?array
     {
         return $this->retrieveFieldRestrictionsByFormField($this->resource);
@@ -177,7 +167,6 @@ class FormFieldResource extends JsonResource
         if (!$formField->relationLoaded('systemReferences') || $formField->systemReferences->isEmpty()) {
             return null;
         }
-
 
         $restrictions = $formField->systemReferences
             ->map(function (SystemReference $systemReference) use ($formField) {
@@ -286,7 +275,6 @@ class FormFieldResource extends JsonResource
             }, []);
 
         return empty($restrictions) ? null : $restrictions;
-
     }
 
     private function resolveBarberBookingRestrictionsByFormField(
@@ -327,7 +315,6 @@ class FormFieldResource extends JsonResource
             default => null,
         };
     }
-
 
     private function resolveBlockedDatesByBookingType(int $bookingTypeId): array
     {
@@ -446,7 +433,6 @@ class FormFieldResource extends JsonResource
         };
     }
 
-
     private function resolveInUnitFoodBookingRestrictions(SystemReferenceEnum $enum, array $value): ?array
     {
         return match ($enum) {
@@ -482,7 +468,6 @@ class FormFieldResource extends JsonResource
     private function resolveWorkSpaceRestrictions(SystemReferenceEnum $enum, ?array $value): ?array
     {
         return match ($enum) {
-
             SystemReferenceEnum::LECTURE_ROOM_SERVICE_HOURS =>
             in_array($this->field_type_id, [FieldTypeEnum::TIME->value, FieldTypeEnum::MULTI_SELECT->value])
             ? ['service_hours' => $value]
@@ -561,7 +546,6 @@ class FormFieldResource extends JsonResource
         };
     }
 
-
     private function getOptionFieldsByFormField(FormField $formField): mixed
     {
         if (!$formField->relationLoaded('optionField') || $formField->optionField->isEmpty()) {
@@ -584,11 +568,8 @@ class FormFieldResource extends JsonResource
             ->values();
     }
 
-
-
     private function buildOptionFieldTreeByFormField($option, FormField $formField, array $allowedGenders = []): ?array
     {
-
         $optionData = [
             'option_id' => $option->id,
             'uuid' => $option->uuid,
@@ -612,7 +593,6 @@ class FormFieldResource extends JsonResource
         }
 
         if ($option->has_category) {
-
             $children = $option->childOptionField
                 ->whereIn('gender', $allowedGenders);
 
@@ -624,7 +604,5 @@ class FormFieldResource extends JsonResource
         }
 
         return $optionData;
-
     }
-
 }

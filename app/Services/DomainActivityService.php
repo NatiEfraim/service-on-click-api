@@ -59,8 +59,6 @@ class DomainActivityService
         $result = [];
 
         foreach (self::ROLES as $role) {
-            // A type without the role has no such permission (the תקשוב and ביטחון מידע types have no approver, the
-            // barber no vice approver), and Spatie throws on a permission that does not exist.
             if (!Permission::query()->where('name', "{$role}_{$typeId}")->exists()) {
                 $result[$role] = ['last_view' => null, 'last_action' => null];
                 continue;

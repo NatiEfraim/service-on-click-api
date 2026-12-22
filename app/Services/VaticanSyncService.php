@@ -14,33 +14,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Spatie\Permission\Models\Permission;
 
-/**
- * The nightly copies from Vatican (routes/console.php):
- *  - syncUnits (00:00, vatican:sync-units): Vatican's unit list into `units` - a unit only Vatican has is a row with
- *    in_system false, which the super admin may turn into a unit of the system. Vatican's name goes to vatican_name;
- *    our letter and display name stay. A unit that no longer comes back is only marked is_active false.
- *  - syncRanks (00:05, vatican:sync-ranks): Vatican's rank list into `ranks` - name and sap_id as Vatican has them, a
- *    new or changed rank waits for the export (is_exported false), one that no longer comes back is only marked
- *    is_active false.
- *  - syncUsers (00:15, vatican:sync-users): the people of חט"ל. Found by the name of the Vatican unit
- *    (services.vatican.hatal_unit_name), brought into the unit of ours linked to it (units.vatican_id): a person
- *    already here is updated, a new one is created as a plain user, and a plain user of that unit who is no longer in
- *    Vatican is marked deleted. Each person's rank goes to users.rank_id (so the ranks sync runs first), and a person
- *    whose rank grants car booking (Rank::CAR_BOOKING_NAMES: סגן, סרן) has role USER with user_1 - nobody else gets car
- *    booking from here.
- */
 class VaticanSyncService
 {
-    /**
-     * Every person syncUsers() touched, for the --report file: [action, user id, before, after]. before/after are
-     * snapshots (snapshot()); before is null for a new person. Kept in memory, so a dry run reports it too.
-     * @var array<int, array{action: string, id: ?int, before: ?array<string, mixed>, after: ?array<string, mixed>}>
-     */
     private array $changes = [];
 
     private ?Permission $carBookingPermission = null;
 
-    /** @return array<int, array{action: string, id: ?int, before: ?array<string, mixed>, after: ?array<string, mixed>}> */
     public function changes(): array
     {
         return $this->changes;
@@ -52,35 +31,25 @@ class VaticanSyncService
     ) {
     }
 
-    /** A sync from the screen runs in this many parts (RunVaticanSyncJob), so progress shows and no job runs long. */
     public const SLICES = 10;
 
-    /** The most one part holds: a long list gets more parts, so none of them outlasts the job's timeout. */
     public const SLICE_MAX_ROWS = 200;
 
-    /** @return array{ok: bool, message: string, counts: array<string, int>} */
     public function syncUnits(): array
     {
         return $this->inOneGo('units');
     }
 
-    /** @return array{ok: bool, message: string, counts: array<string, int>} */
     public function syncRanks(): array
     {
         return $this->inOneGo('ranks');
     }
 
-    /**
-     * With $target (the super admin's manual sync of one unit) its people are synced instead of חט"ל's; only that
-     * unit's users are ever touched. A unit that cannot be synced fails with 'guard' => true.
-     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
-     */
     public function syncUsers(?Unit $target = null): array
     {
         return $this->inOneGo('users', $target);
     }
 
-    /** The whole sync in this process (the nightly commands). Units and ranks stay all-or-nothing. */
     private function inOneGo(string $kind, ?Unit $target = null): array
     {
         $plan = $this->prepare($kind, $target);
@@ -100,10 +69,6 @@ class VaticanSyncService
         return $kind === 'users' ? $run() : DB::transaction($run);
     }
 
-    /**
-     * Step 1: asks Vatican for the list of this kind (units | ranks | users) and checks it, writing nothing.
-     * @return array{ok: bool, message: string, counts: array<string, int>, rows?: array<int, array<string, mixed>>, unit?: ?Unit, guard?: bool}
-     */
     public function prepare(string $kind, ?Unit $target = null): array
     {
         return match ($kind) {
@@ -113,16 +78,13 @@ class VaticanSyncService
         };
     }
 
-    /** Step 2, once, before the first slice. */
     public function begin(string $kind, array $rows, array &$counts): void
     {
-        // A unit of ours made before the Vatican list takes its Vatican id, so it is not added twice.
         if ($kind === 'units') {
             $counts['linked'] = DB::transaction(fn (): int => $this->linkExistingUnits($rows));
         }
     }
 
-    /** Step 3, per part of the list. */
     public function applySlice(string $kind, array $rows, array &$counts, ?Unit $unit = null): void
     {
         match ($kind) {
@@ -132,10 +94,6 @@ class VaticanSyncService
         };
     }
 
-    /**
-     * Step 4, once, after every slice: what Vatican no longer lists (needs the whole list).
-     * @return array{ok: bool, message: string, counts: array<string, int>}
-     */
     public function finish(string $kind, array $rows, array &$counts, ?Unit $unit = null): array
     {
         if ($kind === 'units') {
@@ -176,7 +134,6 @@ class VaticanSyncService
             return $this->failed('Vatican did not return the units (' . $units->name . '); nothing was changed.');
         }
 
-        // An empty list is a Vatican problem, not "every unit is gone": marking them all inactive would empty the select.
         if ($units === []) {
             return $this->failed('Vatican returned no units; nothing was changed.');
         }
@@ -192,7 +149,6 @@ class VaticanSyncService
             $unit = Unit::withVatican()->where('vatican_id', $row['vatican_id'])->first();
 
             if ($unit === null) {
-                // A unit only Vatican has: in the table for the "new unit" picker, invisible to the rest of the system.
                 $unit = new Unit(['name' => '', 'vatican_id' => $row['vatican_id'], 'in_system' => false, 'is_exported' => true, 'is_deleted' => false]);
             }
 
@@ -204,12 +160,6 @@ class VaticanSyncService
         }
     }
 
-    /**
-     * Vatican's rank list into `ranks`, found again by vatican_id. Name and sap_id follow Vatican (null included); a
-     * rank that is new, changed, or no longer listed waits for the export (is_exported false - MarksExportedRows for the
-     * changes, the bulk deactivation sets it itself). Rows are never deleted: one Vatican stops listing (or deletes) is
-     * only marked is_active false, and is active again if it comes back.
-     */
     private function prepareRanks(): array
     {
         $ranks = $this->vatican->ranks();
@@ -218,7 +168,6 @@ class VaticanSyncService
             return $this->failed('Vatican did not return the ranks (' . $ranks->name . '); nothing was changed.');
         }
 
-        // An empty list is a Vatican problem, not "every rank is gone": deactivating them all would gain nothing.
         if ($ranks === []) {
             return $this->failed('Vatican returned no ranks; nothing was changed.');
         }
@@ -241,7 +190,6 @@ class VaticanSyncService
         }
     }
 
-    /** Why this unit's people cannot be synced, or null when they can. */
     public function targetRefusal(Unit $target): ?array
     {
         if ($target->vatican_id === null) {
@@ -278,8 +226,6 @@ class VaticanSyncService
             return $this->failed('Vatican did not return the people of ' . $vaticanName . ' (' . $people->name . '); nothing was changed.');
         }
 
-        // Nobody at all is far likelier a Vatican problem than a unit that emptied overnight: deleting everyone on it
-        // would lock the whole unit out.
         if ($people === []) {
             return $this->failed('Vatican returned nobody for ' . $vaticanName . '; nothing was changed.');
         }
@@ -291,7 +237,6 @@ class VaticanSyncService
 
     private function savePeople(array $people, array &$counts, Unit $unit): void
     {
-        // Vatican gives a rank with its own id of it. Empty until vatican:sync-ranks has run.
         $ranks = Rank::query()->get()->keyBy('vatican_id');
         $unknownRanks = [];
 
@@ -325,12 +270,6 @@ class VaticanSyncService
         }
     }
 
-    /**
-     * Our row of the rank Vatican gave with a person: by Vatican's id of it, or - should Vatican give a bare name - by
-     * its name. Null when it gave none, or one vatican:sync-ranks has not brought in.
-     * @param ?array{vatican_id: ?string, name: ?string} $given
-     * @param Collection<string, Rank> $ranks by vatican_id
-     */
     private function rankOf(?array $given, Collection $ranks): ?Rank
     {
         if ($given === null) {
@@ -340,14 +279,6 @@ class VaticanSyncService
         return $given['vatican_id'] !== null ? ($ranks[$given['vatican_id']] ?? null) : $ranks->firstWhere('name', $given['name']);
     }
 
-    /**
-     * A unit of ours made before the Vatican list (חט"ל, unit 1, among them) has no vatican_id. It is linked to the
-     * Vatican unit of exactly its name (quotes aside) - only when exactly one Vatican unit has that name and no other
-     * unit of ours is linked to it already. Anything less certain is left for the super admin. Should Vatican's list
-     * already hold that unit as a row of its own (in_system false, nothing points at it), that row gives way.
-     *
-     * @param array<int, array{vatican_id: string, name: string}> $vaticanUnits
-     */
     private function linkExistingUnits(array $vaticanUnits): int
     {
         $linked = 0;
@@ -373,10 +304,6 @@ class VaticanSyncService
         return $linked;
     }
 
-    /**
-     * @param ?Rank $rank the person's rank by Vatican; null when it gives none, or one that is not in ranks
-     * @return array{0: string, 1: bool} the counter this person goes to, and whether their rank gave them car booking now
-     */
     private function upsertPerson(array $person, Unit $unit, ?Rank $rank): array
     {
         $user = User::query()->where('personal_number', $person['personal_number'])->first()
@@ -385,7 +312,6 @@ class VaticanSyncService
         if ($user === null) {
             $user = User::create([
                 'personal_number' => $person['personal_number'],
-                // An ID number another row already holds would break the unique key: the person is still created.
                 'personal_id' => $this->freeOrNull('personal_id', $person['personal_id'], null),
                 'full_name' => $person['full_name'],
                 'phone' => $person['phone'],
@@ -395,7 +321,6 @@ class VaticanSyncService
                 'is_deleted' => false,
             ]);
             $user->assignRole(RoleEnum::USER->value);
-            // Car booking comes from the rank alone (asked 2026-12-15); every other type of the unit as before.
             $this->users->grantRequesterPermissions($user, [BookingTypeEnum::CAR_BOOKING]);
             $carBooking = $this->grantCarBookingByRank($user, $rank);
             $this->record('created', $user, null);
@@ -406,7 +331,6 @@ class VaticanSyncService
         $before = $this->snapshot($user);
         $wasDeleted = (bool) $user->is_deleted;
 
-        // What Vatican knows wins; an empty answer never wipes what we have.
         foreach (['full_name', 'phone'] as $column) {
             if (!blank($person[$column])) {
                 $user->{$column} = $person[$column];
@@ -426,7 +350,6 @@ class VaticanSyncService
 
         $user->is_deleted = false;
 
-        // Someone of another unit here stays where they are: moving a person between units is the super admin's call.
         $inOtherUnit = $user->unit_id !== null && (int) $user->unit_id !== (int) $unit->id;
 
         if ($user->unit_id === null) {
@@ -440,7 +363,6 @@ class VaticanSyncService
             $this->users->ensureUserRole($user, [BookingTypeEnum::CAR_BOOKING]);
         }
 
-        // By the rank they have now - the one kept when Vatican gave none.
         $carBooking = $this->grantCarBookingByRank($user, $rank ?? $user->rank()->first());
 
         if ($wasDeleted) {
@@ -456,14 +378,6 @@ class VaticanSyncService
         return [$action, $carBooking];
     }
 
-    /**
-     * A person whose rank grants car booking (Rank::CAR_BOOKING_NAMES: סגן, סרן) is a requester of CAR_BOOKING in both
-     * applications: role USER and the permission user_1, given back whenever something took them away. A managing role
-     * stays beside USER, as everywhere; a super admin keeps no per-type permission, so is left alone. Never taken away
-     * here - not when the rank changes either; the car booking Excel (importCarBooking:xlsx) takes user_1 from whoever is
-     * not in its file, except the people of these ranks.
-     * @return bool whether anything was given (the person then goes out in the next users file)
-     */
     private function grantCarBookingByRank(User $user, ?Rank $rank): bool
     {
         if ($rank === null || !$rank->grantsCarBooking() || $user->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName())) {
@@ -495,7 +409,6 @@ class VaticanSyncService
         return $granted;
     }
 
-    /** user_1; null (and logged) when the permissions were never seeded. */
     private function carBookingPermission(): ?Permission
     {
         if ($this->carBookingPermission === null) {
@@ -510,13 +423,11 @@ class VaticanSyncService
         return $this->carBookingPermission;
     }
 
-    /** @param ?array<string, mixed> $before */
     private function record(string $action, User $user, ?array $before): void
     {
         $this->changes[] = ['action' => $action, 'id' => (int) $user->id, 'before' => $before, 'after' => $this->snapshot($user->fresh() ?? $user)];
     }
 
-    /** What the report shows of a person. @return array<string, mixed> */
     private function snapshot(User $user): array
     {
         return [
@@ -533,19 +444,6 @@ class VaticanSyncService
         ];
     }
 
-    /**
-     * DELETES FOR GOOD the people of the unit Vatican no longer lists (decided 2026-12-14: who is not in Vatican is no
-     * longer relevant) - plain users only: someone with a managing role (a commander, a handler, the super admin) is
-     * never removed by a nightly job; they are counted and logged instead.
-     *
-     * The database cascades the delete (ON DELETE CASCADE): the person's bookings - with their values, files, images,
-     * comments and sync rows - their comments, application logs, barber bookings and vice-approver links all go with
-     * them. A booking someone else opened and this person handled stays, its handler emptied. Roles and permissions are
-     * detached by Spatie; the person's API tokens are removed here (no foreign key). A person already marked deleted
-     * (by an older run, or by hand) is deleted for good too.
-     * @param array<int, string> $seen
-     * @return array{0: int, 1: int} deleted, kept because of a role
-     */
     private function deleteTheGone(Unit $unit, array $seen): array
     {
         $deleted = 0;
@@ -573,10 +471,6 @@ class VaticanSyncService
         return [$deleted, $kept];
     }
 
-    /**
-     * What a people sync of this unit would do, asked of Vatican now and written nowhere.
-     * @return array{ok: bool, message: string, counts: array<string, int>, guard?: bool}
-     */
     public function previewUsers(?Unit $target = null): array
     {
         $plan = $this->prepare('users', $target);
@@ -591,7 +485,6 @@ class VaticanSyncService
         ));
         $numbers = array_values(array_unique(array_column($valid, 'personal_number')));
         $ids = array_values(array_filter(array_column($valid, 'personal_id')));
-        // Found the way the sync finds a person: by personal number, else by ID number.
         $knownNumbers = User::query()->whereIn('personal_number', $numbers)->pluck('personal_number')->map(fn ($n): string => (string) $n)->flip();
         $knownIds = User::query()->whereIn('personal_id', $ids)->pluck('personal_id')->map(fn ($n): string => (string) $n)->flip();
         $existing = count(array_filter($valid, fn (array $person): bool => isset($knownNumbers[(string) $person['personal_number']])
@@ -612,7 +505,6 @@ class VaticanSyncService
         ]];
     }
 
-    /** The unit's users whose personal number Vatican did not list. @param array<int, string> $seen */
     private function goneFrom(Unit $unit, array $seen): Collection
     {
         return User::query()
@@ -622,13 +514,11 @@ class VaticanSyncService
             ->get();
     }
 
-    /** Someone with a managing role is never deleted by a sync. */
     private function isSpecial(User $user): bool
     {
         return $user->roles->contains(fn ($role): bool => $role->name !== RoleEnum::USER->toSpatieRoleName());
     }
 
-    /** The value, when no other user holds it; else null (and a warning). */
     private function freeOrNull(string $column, ?string $value, ?int $userId): ?string
     {
         if (blank($value)) {
@@ -648,7 +538,6 @@ class VaticanSyncService
 
     private function hatalVaticanUnit(): ?Unit
     {
-        // By Vatican's full name, number included ("חט"ל 99"); only the quote spelling may differ.
         $wanted = $this->normalizeName($this->hatalName(), keepNumber: true);
 
         return Unit::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->get()
@@ -660,11 +549,6 @@ class VaticanSyncService
         return (string) config('services.vatican.hatal_unit_name', 'חט"ל');
     }
 
-    /**
-     * חט"ל, חט״ל and חט''ל are one name: quotes and gershayim are dropped, spaces collapsed. Vatican ends every unit
-     * name with the unit's number ("חט"ל 99"); only linking an old unit of ours, named before the list ("חט"ל"),
-     * looks past that number - finding חט"ל itself keeps it.
-     */
     private function normalizeName(string $name, bool $keepNumber = false): string
     {
         $name = str_replace(['"', "'", '״', '׳', '“', '”'], '', $name);
@@ -673,7 +557,6 @@ class VaticanSyncService
         return $keepNumber ? $name : trim((string) preg_replace('/\s+\d+$/u', '', $name));
     }
 
-    /** @return array{ok: bool, message: string, counts: array<string, int>} */
     private function failed(string $message): array
     {
         Log::error('Vatican sync: ' . $message);

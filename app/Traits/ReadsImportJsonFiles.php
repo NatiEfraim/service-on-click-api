@@ -67,7 +67,6 @@ trait ReadsImportJsonFiles
             throw new \InvalidArgumentException("Invalid {$fileName}: missing the {$type->payloadKey()} array");
         }
 
-        // Keys are preserved so logs can name the row.
         $chunks = array_chunk($rows, $this->chunkSize(), true);
         $stats = [];
         $failedChunks = 0;
@@ -90,7 +89,6 @@ trait ReadsImportJsonFiles
             }
         }
 
-        // Sync only: a file with pending rows stays in place.
         $pending = $sync && $failedChunks === 0 ? $this->pendingReason($stats, $directory) : null;
 
         if ($failedChunks > 0 || $pending !== null) {

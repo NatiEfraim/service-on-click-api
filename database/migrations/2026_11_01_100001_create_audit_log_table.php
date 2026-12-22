@@ -10,16 +10,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Append-only log written only by AuditService; each row hashes the row before it (php artisan audit:verify).
         Schema::create('audit_log', function (Blueprint $table) {
             $table->id();
             $table->dateTime('occurred_at', 6);
-            // user | system | external
             $table->string('actor_type', 10);
-            // Personal number, ID number, or component name.
             $table->string('actor_id')->nullable();
             $table->string('actor_name')->nullable();
-            // internal | external | automation
             $table->string('source', 12);
             $table->string('action', 80);
             $table->string('entity_type', 40);
@@ -30,7 +26,6 @@ return new class extends Migration
             $table->json('before')->nullable();
             $table->json('after')->nullable();
             $table->string('reason', 500)->nullable();
-            // success | denied | failed
             $table->string('result', 10);
             $table->uuid('correlation_id')->nullable();
             $table->char('prev_hash', 64)->nullable();
@@ -41,8 +36,6 @@ return new class extends Migration
             $table->index(['actor_id', 'occurred_at']);
         });
 
-        // Single row (id 1), locked on append so two requests never chain to the same previous row;
-        // remembering the last row also exposes removal of the newest rows.
         Schema::create('audit_log_head', function (Blueprint $table) {
             $table->unsignedTinyInteger('id')->primary();
             $table->unsignedBigInteger('last_id')->nullable();
@@ -54,7 +47,6 @@ return new class extends Migration
         $this->protectAuditLog();
     }
 
-    /** Throws in production: audit history is dropped by an approved procedure, not a rollback. */
     public function down(): void
     {
         if (app()->isProduction()) {
@@ -68,7 +60,6 @@ return new class extends Migration
         Schema::dropIfExists('audit_log');
     }
 
-    /** Append-only at the DB level: UPDATE and DELETE raise (needs the TRIGGER privilege). */
     private function protectAuditLog(): void
     {
         $driver = DB::getDriverName();

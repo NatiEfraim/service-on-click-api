@@ -5,43 +5,23 @@ namespace App\Support;
 use App\Enums\RoleEnum;
 use App\Models\BookingTypeHasRole;
 
-/**
- * "תצוגה כ..." - a commander looking at the site as one of the people under them, to see exactly what they see.
- *
- * It only ever narrows. The role and the types asked for must sit inside what the person really holds, and that is
- * worked out afresh from their real permissions on every single request. Nothing is written down - not a row, not a
- * session, not a cache - so there is no state to get stuck in and nothing to undo: the moment the header stops
- * arriving the commander is themselves again. Nothing may be saved while it is on (see ApplyViewAs).
- */
 final class ViewAs
 {
     public const HEADER = 'X-View-As';
 
-    /** The header is malformed, or asks for something this person does not hold. The screen drops it and reloads. */
     public const INVALID = 'view_as_invalid';
 
     public const READ_ONLY = 'view_as_read_only';
 
-    /**
-     * Whether this environment offers the feature at all. Off unless it is turned on, so production is off by
-     * saying nothing, and so is any environment nobody has thought about yet.
-     */
     public static function isTurnedOn(): bool
     {
         return (bool) config('services.view_as.enabled', false);
     }
 
-    /** @param array<int, int> $bookingTypeIds */
     public function __construct(public readonly RoleEnum $role, public readonly array $bookingTypeIds)
     {
     }
 
-    /**
-     * The permissions a real holder of this role on these types would carry, and nothing besides - which is what
-     * makes every list, counter, dashboard and button answer as it would for them.
-     *
-     * @return array<int, string>
-     */
     public function permissionNames(): array
     {
         return array_values(array_unique(array_map(
@@ -55,7 +35,6 @@ final class ViewAs
         return $this->role === RoleEnum::SUPER_ADMIN;
     }
 
-    /** @return array{role: string, role_label: string, types: array<int, int>} */
     public function toArray(): array
     {
         return [
@@ -65,7 +44,6 @@ final class ViewAs
         ];
     }
 
-    /** "role=approver;types=1,3,6" - anything else is not a view, and the caller answers 400. */
     public static function parse(string $header): ?self
     {
         $parts = [];
@@ -101,7 +79,6 @@ final class ViewAs
         return new self($role, $typeIds);
     }
 
-    /** Whether this person may look through this role at these very types. */
     public static function isAllowed(AccessScope $real, self $wanted): bool
     {
         foreach (self::optionsFor($real) as $option) {
@@ -113,20 +90,12 @@ final class ViewAs
         return false;
     }
 
-    /**
-     * The roles this person may look through and the types for each - always from their REAL permissions, so the
-     * banner can offer another role without first coming back. An empty list means the feature is not theirs.
-     *
-     * @return array<int, array{role: string, label: string, types: array<int, int>}>
-     */
     public static function optionsFor(AccessScope $real): array
     {
         $byRole = [];
 
         foreach (self::offers($real) as [$roles, $ownTypeIds]) {
             foreach ($roles as $role) {
-                // A role can only be looked at on the types it is actually given out on, narrowed to this
-                // commander's own: the camp commander never looks at a תקשוב type, however it is asked for.
                 $types = array_values(array_intersect(self::typesOfRole($role), $ownTypeIds));
 
                 if ($types !== []) {
@@ -151,12 +120,6 @@ final class ViewAs
         return $options;
     }
 
-    /**
-     * Who may look as whom: each commander over the people of their own system, the super admin over everyone.
-     * A person who commands two systems is offered both, each on its own types.
-     *
-     * @return array<int, array{0: array<int, RoleEnum>, 1: array<int, int>}>
-     */
     private static function offers(AccessScope $real): array
     {
         if ($real->isSuperAdmin()) {
@@ -168,15 +131,12 @@ final class ViewAs
         return [
             [[...RoleEnum::ADMIN->rolesUnder(), RoleEnum::USER], $real->adminOfBookingTypeIds()],
 
-            // The תקשוב commander does not look as the ביטחון מידע officer, even on a gated type: that stage is
-            // answered for by ביטחון מידע, not by them.
             [[...RoleEnum::ADMIN_ICT->rolesUnder(), RoleEnum::USER], $real->ictAdminOfBookingTypeIds()],
 
             [[...RoleEnum::ADMIN_INFOSEC->rolesUnder(), RoleEnum::USER], $real->infosecAdminOfBookingTypeIds()],
         ];
     }
 
-    /** The types the role is handed out on at all, read where the rest of the system reads it. @return array<int, int> */
     private static function typesOfRole(RoleEnum $role): array
     {
         static $cache = [];

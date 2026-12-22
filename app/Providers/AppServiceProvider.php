@@ -20,10 +20,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /** Bind the booking workflow. */
     public function register(): void
     {
-        // Lazy: the database is read on first use, not at boot.
         $this->app->singleton(Workflow::class, fn (): Workflow => new Workflow(
             controlOfficerBookingTypeIds: BookingTypeHasRole::query()
                 ->whereIn('role_id', array_map(fn (RoleEnum $role): int => $role->value, RoleEnum::controlOfficerRoles()))

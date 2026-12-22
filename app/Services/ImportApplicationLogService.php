@@ -146,7 +146,6 @@ class ImportApplicationLogService
             return 'missing or invalid personal_id';
         }
 
-        // Unix seconds or "Y-m-d H:i:s" Israel time - both schemas take either since 2026-12-14.
         $createdAt = JsonTimestamp::parse($logData['created_at'] ?? null);
 
         if ($createdAt === null) {

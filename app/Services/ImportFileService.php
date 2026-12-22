@@ -20,12 +20,6 @@ class ImportFileService
     ) {
     }
 
-    /**
-     * What came out of the zips this run opened, so a caller that has to answer to somebody - the manual upload -
-     * can name each file. Empty when there were no zips, or when another run holds the folder.
-     *
-     * @return array<int, array{name: string, from_zip: string, ok: bool, reason: ?string}>
-     */
     public function importFromBucket(): array
     {
         $lock = Cache::lock('import-files', 600);
@@ -41,8 +35,6 @@ class ImportFileService
         try {
             $inbox = (string) config('filesystems.folder_name.import_files');
 
-            // The attachments of a booking arrive as one zip; its files are laid out here first, so the rest of this
-            // run finds them exactly as it finds the ones that came loose.
             $fromZips = $this->zipExpander->expandInbox()['entries'];
 
             $received = $this->receivedFiles($inbox);

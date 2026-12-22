@@ -58,7 +58,6 @@ trait CancelsBookingsOnRestrictionDates
             ->all();
     }
 
-    /** @param array<int, string> $dates Y-m-d dates */
     protected function cancelBookingsOnNewlyRestrictedDates(int $bookingTypeId, array $dates): void
     {
         $bookingIds = $this->findBookingIdsOnRestrictedDates($bookingTypeId, $dates);
@@ -127,7 +126,6 @@ trait CancelsBookingsOnRestrictionDates
         }
 
         if (is_array($value) && count($value) > 0) {
-            // For date ranges the first element is the start date.
             $firstElement = $value[0] ?? null;
             return $this->formatDateString($firstElement);
         }
@@ -143,7 +141,6 @@ trait CancelsBookingsOnRestrictionDates
         return null;
     }
 
-    /** Formats a date as Y-m-d, or null when invalid. */
     private function formatDateString($date): ?string
     {
         if (is_null($date) || (is_string($date) && trim($date) === '')) {

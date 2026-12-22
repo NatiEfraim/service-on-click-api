@@ -24,7 +24,6 @@ final class Workflow
     ) {
     }
 
-
     public function routeFor(int $bookingTypeId): ?TypeRoute
     {
         return $this->routes[$bookingTypeId] ?? null;
@@ -35,7 +34,6 @@ final class Workflow
         return isset($this->routes[$bookingTypeId]);
     }
 
-    /** @return array<int, int> */
     public function routeTypeIds(): array
     {
         return array_keys($this->routes);
@@ -52,7 +50,6 @@ final class Workflow
         return array_values(array_unique($ids));
     }
 
-    /** The status a new booking of the type is created in; a gated ICT request starts one step earlier. */
     public function initialStatus(int $bookingTypeId, bool $needsInfosecApproval = false): Status
     {
         $route = $this->routeFor($bookingTypeId);
@@ -89,8 +86,6 @@ final class Workflow
     {
         $names = is_array($permissionNames) ? $permissionNames : iterator_to_array($permissionNames, false);
 
-        // The commander of the system the type belongs to (מפקד מחנה / מפקד תקשוב / מפקד ביטחון מידע) stands in every
-        // role of its route: no step of a type under their command needs anybody else.
         foreach (PermissionEnum::commanderPrefixes() as $commanderPrefix) {
             if (in_array($commanderPrefix . $bookingTypeId, $names, true)) {
                 return true;
@@ -128,7 +123,6 @@ final class Workflow
             'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER) || $has(PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
-            // The ביטחון מידע commander answers a request of their system wherever its officer answers it.
             'isOfficer' => $has(PermissionEnum::INFOSEC_OFFICER) || $has(PermissionEnum::ADMIN_INFOSEC),
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
@@ -154,7 +148,6 @@ final class Workflow
         return $status->isTerminal() || $status === Status::APPROVED_BY_BARBER ? BookingStageEnum::CLOSED : BookingStageEnum::BARBER;
     }
 
-    /** Who or what a booking in this status is waiting for. */
     public function stageOf(Status $status, int $bookingTypeId): BookingStageEnum
     {
         if (($route = $this->routeFor($bookingTypeId)) !== null) {
@@ -329,7 +322,6 @@ final class Workflow
         return $this->allowedTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId, $hold);
     }
 
-    /** @param iterable<string> $permissionNames */
     public function canChangeTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): bool
     {
         foreach ($this->availableActions($current, $permissionNames, $bookingTypeId, $hold) as $action) {
@@ -365,7 +357,6 @@ final class Workflow
         return $route->initialStatus();
     }
 
-    /** Statuses only the requester may set (mobile app only). */
     public static function isRequesterOnly(Status $target): bool
     {
         return $target === Status::CANCELED_BY_USER;

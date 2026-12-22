@@ -6,7 +6,6 @@ use App\Models\SyncConflict;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** Which status stands, and why. */
 class ResolveSyncConflictRequest extends FormRequest
 {
     public function authorize(): bool
@@ -14,7 +13,6 @@ class ResolveSyncConflictRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -23,7 +21,6 @@ class ResolveSyncConflictRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         return [

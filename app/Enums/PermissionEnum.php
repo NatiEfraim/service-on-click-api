@@ -22,18 +22,11 @@ enum PermissionEnum: string
     case ADMIN_ICT = 'admin_ict_';
     case ADMIN_INFOSEC = 'admin_infosec_';
 
-    /**
-     * The three commander prefixes. parsePermissionName() walks the cases longest-first, so "admin_infosec_14" is read
-     * as the infosec commander and never as ADMIN of a booking type called "infosec_14".
-     *
-     * @return array<int, self>
-     */
     public static function commanderCases(): array
     {
         return array_map(fn (RoleEnum $role): self => $role->toPermissionEnum(), RoleEnum::commanderRoles());
     }
 
-    /** @return array<int, string> ["admin_", "admin_ict_", "admin_infosec_"] */
     public static function commanderPrefixes(): array
     {
         return array_map(fn (self $permission): string => $permission->value, self::commanderCases());
@@ -44,7 +37,6 @@ enum PermissionEnum: string
         return rtrim(string: $this->value, characters: '_');
     }
 
-    /** Builds "admin_1", "approver_3", etc. */
     public function keyForId(int $bookingTypeId): ?string
     {
         return $this->value . $bookingTypeId;

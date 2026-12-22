@@ -21,13 +21,11 @@ class ManagementOrgController extends Controller
     ) {
     }
 
-    /** Every unit with its departments and head counts. */
     public function listing(): JsonResponse
     {
         return response()->json(['data' => $this->orgService->listing($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Add a unit (code = its letter, name = what people see). */
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
         $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'vatican_id', 'name_en', 'application_id']));
@@ -35,7 +33,6 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }
 
-    /** Change a unit - its letter, its name, what the mobile application knows it by - or link it to Vatican, once. */
     public function updateUnit(int $id, SaveUnitRequest $request): JsonResponse
     {
         $unit = $this->orgService->saveUnit($this->accessScope(), $id, $request->only(['code', 'name', 'vatican_id', 'name_en', 'application_id']));
@@ -43,13 +40,11 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $unit, 'message' => 'היחידה עודכנה'], Response::HTTP_OK);
     }
 
-    /** Vatican's units, for the new-unit select. */
     public function vaticanUnits(): JsonResponse
     {
         return response()->json(['data' => $this->orgService->vaticanUnits($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Vatican's ranks, synced nightly, with their people and their number in the application. */
     public function ranks(): JsonResponse
     {
         return response()->json(['data' => $this->orgService->ranks($this->accessScope())], Response::HTTP_OK);
@@ -81,7 +76,6 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $unit, 'message' => 'היחידה נמחקה'], Response::HTTP_OK);
     }
 
-    /** Every booking type, marked whether this unit offers it. */
     public function unitBookingTypes(int $unitId): JsonResponse
     {
         return response()->json(['data' => $this->orgService->unitBookingTypes($this->accessScope(), $unitId)], Response::HTTP_OK);
@@ -136,7 +130,6 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $result, 'message' => 'שיוך היחידה עודכן'], Response::HTTP_OK);
     }
 
-    /** A person's phone, and their rank while Vatican gives none. Only the fields sent change. */
     public function setUserDetails(string $uuid, SetUserDetailsRequest $request): JsonResponse
     {
         $result = $this->userAdminService->setDetails($this->accessScope(), $uuid, $request->safe()->only(['phone', 'rank_id']));
@@ -144,7 +137,6 @@ class ManagementOrgController extends Controller
         return response()->json(['data' => $result, 'message' => 'פרטי המשתמש עודכנו'], Response::HTTP_OK);
     }
 
-    /** The active ranks, for the rank select of a person Vatican gives no rank for. */
     public function userRanks(): JsonResponse
     {
         return response()->json(['data' => $this->userAdminService->ranks($this->accessScope())], Response::HTTP_OK);

@@ -11,7 +11,6 @@ enum DepartmentEnum: int
     case LID = 5;
     case ADERET = 6;
 
-    /** The name the department is seeded with, e.g. "תקיפה ואש"; the super admin may rename it, so screens read departments.name. */
     public function displayName(): string
     {
         return match ($this) {

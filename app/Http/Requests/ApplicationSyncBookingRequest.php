@@ -11,7 +11,6 @@ class ApplicationSyncBookingRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -22,7 +21,6 @@ class ApplicationSyncBookingRequest extends FormRequest
             'personal_id'          => ['nullable', 'string', 'max:30'],
             'from_created_at'      => ['nullable', 'date_format:Y-m-d'],
             'to_created_at'        => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_created_at'],
-            // true = fully synced, false = pending, absent = all.
             'sent_to_application'  => ['nullable', 'boolean'],
             'page'                 => ['nullable', 'integer', 'min:1'],
             'per_page'             => ['nullable', 'integer', 'min:1'],

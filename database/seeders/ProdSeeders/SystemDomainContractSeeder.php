@@ -10,17 +10,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Enforces the id contract of the three systems (SystemDomainEnum) after every seeding run - writes nothing, only
- * verifies and throws.
- *
- * מפקדת מחנה shares its ids one-to-one with the mobile app (the b2r/r2b files carry raw status_id / field_id /
- * option_id / role_id and both importers resolve them by id); ביטחון מידע and תקשוב each own a reserved block per
- * table, so adding rows to any one system never renumbers another. Rows created at runtime (custom fields, option
- * editors) live above FormField/OptionField::WEB_CREATED_FLOOR and are allowed on any system.
- *
- * A violation aborts the seeding loudly instead of letting the next b2r import land values on the wrong row.
- */
 class SystemDomainContractSeeder extends Seeder
 {
     public function run(): void
@@ -43,7 +32,6 @@ class SystemDomainContractSeeder extends Seeder
         $this->assertRolePairsStayInTheirSystem();
     }
 
-    /** The mobile-owned "גורם מטפל" rows sit at their exact mobile ids. */
     private function assertHandlerRowsPinned(): void
     {
         $expected = [
@@ -66,7 +54,6 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /** Every seeded field of the system's types inside its block (web-created customs from WEB_CREATED_FLOOR allowed). */
     private function assertFieldsInBlock(SystemDomainEnum $domain, array $typeIds): void
     {
         [$floor, $ceiling] = $domain->fieldRange();
@@ -82,7 +69,6 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /** Every seeded option of the system's types inside its block (web-created ones from WEB_CREATED_FLOOR allowed). */
     private function assertOptionsInBlock(SystemDomainEnum $domain, array $typeIds): void
     {
         [$floor, $ceiling] = $domain->optionRange();
@@ -99,7 +85,6 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /** Every system reference of the system's types inside its block. */
     private function assertSystemReferencesInBlock(SystemDomainEnum $domain, array $typeIds): void
     {
         [$floor, $ceiling] = $domain->systemReferenceRange();
@@ -114,7 +99,6 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /** A status inside a web system's block may only be linked to that system's booking types (shared 1-100 link anywhere). */
     private function assertStatusPairsStayInTheirSystem(): void
     {
         foreach ([SystemDomainEnum::INFOSEC, SystemDomainEnum::ICT] as $domain) {
@@ -132,12 +116,6 @@ class SystemDomainContractSeeder extends Seeder
         }
     }
 
-    /**
-     * A role inside a web system's block may only be linked to that system's booking types (shared 1-100 link anywhere).
-     *
-     * One deliberate crossing: the ביטחון מידע officer stands at the gate of the תקשוב types that need an approval
-     * before the service desk. Role and type keep their own id blocks - only the LINK crosses, which renumbers nothing.
-     */
     private function assertRolePairsStayInTheirSystem(): void
     {
         $gateTypeIds = BookingTypeEnum::infosecGatedIds();

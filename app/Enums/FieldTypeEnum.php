@@ -61,8 +61,6 @@ enum FieldTypeEnum: int
         };
     }
 
-
-    /** Field type ids that support selectable options. */
     public static function selectedFieldTypeIds(): array
     {
         return [
@@ -95,7 +93,6 @@ enum FieldTypeEnum: int
         return in_array((int) $fieldTypeId, self::uploadFieldTypeIds(), true);
     }
 
-    /** Field type ids used by a booking type's form fields. */
     public static function getFieldTypeIdsByBookingTypeId(int $bookingTypeId): array
     {
         return FormField::query()
@@ -132,7 +129,6 @@ enum FieldTypeEnum: int
 
             self::URL->value => self::isValidUrl($value),
 
-
             self::SELECT->value,
             self::RADIO->value => self::isValidSelectValue($value),
 
@@ -155,7 +151,6 @@ enum FieldTypeEnum: int
         return is_string($value) && trim($value) !== '';
     }
 
-    /** int/float, or a digits-only string with no leading 0. */
     public static function isValidNumber(mixed $value): bool
     {
         if (is_int($value) || is_float($value)) {
@@ -208,8 +203,6 @@ enum FieldTypeEnum: int
         return null;
     }
 
-
-    /** Array of Y-m-d dates, none on Friday/Saturday. */
     public static function isValidMultiDateAndNotWeekend(mixed $value): bool
     {
         if (!is_array($value)) {
@@ -224,7 +217,6 @@ enum FieldTypeEnum: int
 
         return true;
     }
-    /** Time as HH:MM. */
     public static function isValidTime(mixed $value): bool
     {
         if (!is_string($value)) {
@@ -234,7 +226,6 @@ enum FieldTypeEnum: int
         return (bool) preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $value);
     }
 
-    /** Israeli phone number (mobile or landline). */
     public static function isValidIsraeliPhone(mixed $value): bool
     {
         if (!is_string($value)) {
@@ -242,7 +233,6 @@ enum FieldTypeEnum: int
         }
 
         return (bool) preg_match('/^(?:05\d-?\d{7}|0[23489]-?\d{7}|07[2-9]-?\d{7})$/', $value);
-
     }
 
     public static function isValidEmail(mixed $value): bool
@@ -364,7 +354,6 @@ enum FieldTypeEnum: int
         bool $exportJson = false
     ): string|int|float|null|array
     {
-
         $value = self::decodeJsonValue($value);
 
         return match ($fieldTypeValue) {
@@ -377,10 +366,8 @@ enum FieldTypeEnum: int
             self::TIME->value => self::normalizeTimeValue(self::unwrapSingleValue($value)),
             default => $value,
         };
-
     }
 
-    /** Decodes a JSON string, else returns the value as is. */
     private static function decodeJsonValue(mixed $value): mixed
     {
         if (!is_string($value)) {
@@ -427,7 +414,6 @@ enum FieldTypeEnum: int
         return is_scalar($value) || $value instanceof \Stringable ? (string) $value : '';
     }
 
-    /** Y-m-d for JSON export, else d/m/Y. */
     private static function normalizeDateValue(
         mixed $value,
         bool $exportJson = false
@@ -454,17 +440,15 @@ enum FieldTypeEnum: int
         return Carbon::parse($value)->format('H:i');
     }
 
-
-    /** Formats a json-decoded DB value by field type id. */
     public static function RetrivedformattedFieldTypeValue(int $fieldTypeValue, mixed $value): mixed
     {
         $value = self::unwrapJsonValue(raw: $value);
 
         return match ($fieldTypeValue) {
-            self::DATE->value => self::formatDate($value),   // "d/m/Y"
-            self::TIME->value => self::formatTime($value),   // "H:i:s"
-            self::MONTH->value => self::formatMonth($value),  // "m/Y"
-            self::WEEK->value => self::formatWeek($value),   // "Y-\WW"
+            self::DATE->value => self::formatDate($value),
+            self::TIME->value => self::formatTime($value),
+            self::MONTH->value => self::formatMonth($value),
+            self::WEEK->value => self::formatWeek($value),
             self::NUMBER->value => self::formatNumber($value),
             default => $value,
         };

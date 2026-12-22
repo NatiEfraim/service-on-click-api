@@ -11,7 +11,6 @@ class SlaTargetService
 {
     public const MIN_HOURS = 1;
 
-    /** 180 days. */
     public const MAX_HOURS = 24 * 180;
 
     public function __construct(private readonly AuditService $audit)

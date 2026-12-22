@@ -33,7 +33,6 @@ class SettingsService
     {
     }
 
-    /** Mirrors BookingSuperAdminManagementService::refuseManagedField, so the screen offers only what the server accepts. */
     private function canManageOptions(FormField $field): bool
     {
         return !$field->isMobileOwned()
@@ -43,11 +42,6 @@ class SettingsService
             && in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true);
     }
 
-    /**
-     * One booking type of one unit: its form, references and the people who run it. With a department of that unit
-     * (2026-12-13, the service-areas screen per department), `managers` and `open_count` are that department's - see
-     * managers() and Booking::scopeOfDepartments() - and everything else stays the unit's.
-     */
     public function view(AccessScope $scope, int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
         if (!$scope->canManageSettings($unitId, $bookingTypeId)) {
@@ -74,7 +68,6 @@ class SettingsService
             ->groupBy('form_field_id')
             ->pluck('bookings', 'form_field_id');
 
-        // A camp form belongs to the mobile app: nothing of it is edited from the web.
         $campType = BookingTypeEnum::isMobileSyncedId($bookingTypeId);
 
         return [
@@ -89,7 +82,6 @@ class SettingsService
                     'title' => $reference->title,
                     'description' => $reference->description,
                     'field_type_id' => $reference->field_type_id,
-                    // false from a save until the system references export writes it; null for a type the app does not get.
                     'is_exported' => $campType ? (bool) $reference->is_exported : null,
                     'value' => SystemReferenceEnum::isRestrictionDatesReference($bookingTypeId, (int) $reference->id)
                         ? array_replace($reference->decodedValue(), ['dates' => SystemReferenceEnum::getBookingRestrictionDates($bookingTypeId)])
@@ -117,7 +109,6 @@ class SettingsService
                 'used_by' => (int) ($usedBy[$field->id] ?? 0),
                 'is_custom' => $field->isCustom(),
                 'can_rename' => !$campType && !$field->isMobileOwned(),
-                // The same line as renaming: a field the mobile app owns keeps the shape both sides agreed on.
                 'can_edit_required' => !$campType && !$field->isMobileOwned(),
                 'can_manage_options' => $this->canManageOptions($field),
             ])->all(),
@@ -125,7 +116,6 @@ class SettingsService
             'allows_attachments' => BookingTypeEnum::allowsRequesterAttachments($bookingTypeId),
             'attachments_required' => AttachmentGuidance::isRequiredFor($bookingTypeId),
             'can_edit_attachments_required' => BookingSuperAdminManagementService::mayEditAttachmentsRequired($scope->user, $bookingTypeId),
-            // The blank form the requester downloads, fills by hand and scans back. A type with no note asks for none.
             'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
             'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
             'sections' => FormSectionEnum::rows(),
@@ -158,7 +148,6 @@ class SettingsService
                 ->when($departmentId !== null, fn ($query) => $query->ofDepartments([$departmentId]))
                 ->count(),
             'can_edit_global' => $scope->can('config.global'),
-            // The operation settings and the blocked dates: the save writes the person's own unit, so only there.
             'can_edit_references' => $unitId === (int) $scope->user->unit_id && $scope->canManageSettings($unitId, $bookingTypeId),
             'has_blocking_dates' => BookingTypeEnum::hasRestrictionDates($bookingTypeId),
         ];
@@ -199,12 +188,6 @@ class SettingsService
         ];
     }
 
-    /**
-     * The people of the unit who hold a role on the booking type. With a department, a role held for ONE department
-     * only - the control officers (RoleEnum::controlOfficerRoles(), the רמ"ד תו"ב) - counts only for a person of that
-     * department; every other role serves the whole unit and is shown for each of its departments. A person left with
-     * no role there is not listed.
-     */
     private function managers(int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
         $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];

@@ -35,7 +35,6 @@ class Booking extends Model
         'needs_infosec_approval',
     ];
 
-
     protected $casts = [
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
@@ -53,7 +52,6 @@ class Booking extends Model
 
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        // Through the one place, so a list answers for the role being looked through and not the real one.
         $scope = AccessScope::forRequest($user);
 
         if ($scope->isSuperAdmin()) {
@@ -68,13 +66,11 @@ class Booking extends Model
         });
     }
 
-    /** The assigned handler (מטפל) of a route-type request. */
     public function handler()
     {
         return $this->belongsTo(User::class, 'handler_user_id');
     }
 
-    /** The department picked in "בחירת רמ"ד תו"ב". */
     public function department()
     {
         return $this->belongsTo(Department::class, 'department_id');
@@ -89,13 +85,6 @@ class Booking extends Model
         return (int) $this->department_id === (int) $user->department_id;
     }
 
-    /**
-     * The bookings that belong to these departments (2026-12-13, the service-areas screen and the bookings list): a
-     * booking that names a department - "בחירת רמ"ד תו"ב" on types 8 and 10, the department of the officer chosen -
-     * belongs to that one; any other booking belongs to the department of its person (bookings.user_id).
-     *
-     * @param array<int, int> $departmentIds
-     */
     public function scopeOfDepartments(Builder $query, array $departmentIds): Builder
     {
         return $query->where(fn (Builder $where) => $where
@@ -113,7 +102,6 @@ class Booking extends Model
             ->orWhere(fn (Builder $legacy) => $legacy->whereNull('status_changed_at')->where('updated_at', '>=', $since)));
     }
 
-    //TODO need to change it
     protected static function booted()
     {
         parent::boot();
@@ -172,7 +160,6 @@ class Booking extends Model
         return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? $status;
     }
 
-    /** The hold the booking is on, or null. */
     public function holdStatus(): ?StatusBookingEnum
     {
         $status = $this->statusEnum();
@@ -195,7 +182,6 @@ class Booking extends Model
         return $status->canBeParked() ? $status->value : null;
     }
 
-    /** The SQL of positionStatus(), for queries over many bookings. */
     public static function positionSql(): string
     {
         $holds = implode(', ', StatusBookingEnum::holdIds());
@@ -208,7 +194,6 @@ class Booking extends Model
         return $query->whereIn(DB::raw(self::positionSql()), $statusIds);
     }
 
-    /** created_at or updated_at with its hour, on Israel's clock - the accessors above keep the day only. */
     public function israelTime(string $column): ?string
     {
         $value = $this->getRawOriginal($column);
@@ -236,10 +221,6 @@ class Booking extends Model
         return $this->hasMany(SyncConflict::class);
     }
 
-    /**
-     * In the application as it is here: created there, its status sent and no value changed since. The one rule for
-     * "ממתינה לשליחה לאפליקציה" (sync_state 'pending', sent_to_application false).
-     */
     public function isSentToApplication(): bool
     {
         return (bool) $this->is_exported && (bool) $this->is_status_exported && !$this->is_updated_value;

@@ -16,12 +16,10 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, HasRoles, MarksExportedRows;
 
     protected string $guard_name = "passport";
 
-    /** @var ?array<int, string> */
     private ?array $workflowPermissionNames = null;
 
     protected $fillable = [
@@ -60,13 +58,11 @@ class User extends Authenticatable
         });
     }
 
-    /** MarksExportedRows: the flag of the users file. */
     protected static function exportFlag(): string
     {
         return 'is_exported_role';
     }
 
-    /** MarksExportedRows: the fields of the users file. The roles are in other tables: whoever changes them calls markRolesChanged(). */
     protected static function exportedFields(): array
     {
         return ['personal_id', 'phone', 'unit_id', 'department_id'];
@@ -92,7 +88,6 @@ class User extends Authenticatable
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /** The person's rank, one of Vatican's (vatican:sync-users fills rank_id); null while Vatican gives none. */
     public function rank()
     {
         return $this->belongsTo(Rank::class, 'rank_id');
@@ -120,12 +115,6 @@ class User extends Authenticatable
         return $role ? RoleEnum::fromSpatieRole($role) : null;
     }
 
-    /**
-     * Roles this user may not change on somebody else, and a commander does not even see. Nobody changes a super admin
-     * through the API (the super admin sees the others, scopeListedFor()); the three system commanders are invisible to
-     * each other, since only the super admin appoints a commander; and the ביטחון מידע officer answers to the ביטחון
-     * מידע commander alone, who needs to appoint and remove them.
-     */
     public function unmanageableRoleNames(): array
     {
         $names = [RoleEnum::SUPER_ADMIN->toSpatieRoleName()];
@@ -150,11 +139,6 @@ class User extends Authenticatable
         return $this->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
-    /**
-     * Whom this person may change. The super admin: everybody but a super admin. A commander: the people under them -
-     * those who work in their own system, and those who work in none (plain requesters, and people with no role yet).
-     * Somebody who works only in another commander's system is that commander's (decided 2026-12-21).
-     */
     public function scopeManageableBy(Builder $query, User $actor): Builder
     {
         $query->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('name', $actor->unmanageableRoleNames()));
@@ -173,12 +157,6 @@ class User extends Authenticatable
             ->orWhereNot(fn (Builder $inNoSystem) => $inNoSystem->workingUnder(RoleEnum::commanderRoles())));
     }
 
-    /**
-     * The people who hold a role under one of these commanders (RoleEnum::rolesUnder()). VICE_APPROVER belongs to two
-     * systems, so it counts by the booking types it was given on, not by the role itself.
-     *
-     * @param array<int, RoleEnum> $commanders
-     */
     public function scopeWorkingUnder(Builder $query, array $commanders): Builder
     {
         return $query->where(function (Builder $works) use ($commanders): void {
@@ -200,46 +178,31 @@ class User extends Authenticatable
         });
     }
 
-    /**
-     * Who shows in the people lists of this person: everybody they may change and, for the super admin, the other super
-     * admins too - to be seen only.
-     */
     public function scopeListedFor(Builder $query, User $actor): Builder
     {
         return $actor->isSuperAdmin() ? $query : $query->manageableBy($actor);
     }
 
-    /** The rule of scopeManageableBy() for one person: what the lists offer to change is exactly what the server lets through. */
     public function isManageableBy(User $actor): bool
     {
         return static::query()->whereKey($this->getKey())->manageableBy($actor)->exists();
     }
 
-    /**
-     * Who may change this person's details - phone, rank (while Vatican gives none), unit and department (2026-12-22): whoever
-     * may manage them, and a super admin for everybody, the super admins too. Roles and permissions keep isManageableBy().
-     */
     public function detailsEditableBy(User $actor): bool
     {
         return $actor->isSuperAdmin() || $this->isManageableBy($actor);
     }
 
-    /** The person goes out in the next users file, with everything they hold by then. */
     public function markRolesChanged(): void
     {
         $this->markChanged();
     }
 
-    /**
-     * markRolesChanged() for everybody of one unit or one department at once: the users file carries the unit's and
-     * the department's application id, so when one of those changes, each of its people has a new value to send.
-     */
     public static function markRolesChangedFor(string $column, int $id): int
     {
         return static::markWaiting(static::query()->where($column, $id)->pluck('id')->all());
     }
 
-    /** @param array<int, string|null> $versions user id => the raw updated_at the export read */
     public static function markRolesExported(array $versions): int
     {
         return static::markExported($versions);

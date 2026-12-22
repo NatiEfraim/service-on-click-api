@@ -14,7 +14,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class UpdateStatementRequest extends FormRequest
 {
-
     private const STATEMENT_REGEX = '~^[\p{Hebrew}A-Za-z0-9\s,\.:!@%\*\$\(\)\{\}\[\]\/\|\\\\\-\'"]+$~u';
 
     public function __construct()
@@ -27,11 +26,9 @@ class UpdateStatementRequest extends FormRequest
         return true;
     }
 
-    
     public function rules(): array
     {
         try {
-
             $unitId = $this->route('unitId');
             $unit = Unit::find($unitId);
             if (is_null($unit)) {
@@ -63,10 +60,8 @@ class UpdateStatementRequest extends FormRequest
             Log::error($e->getMessage());
             app(\App\Services\StorageService::class)->logToS3();
             throw ValidationException::withMessages(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()])->status(Response::HTTP_INTERNAL_SERVER_ERROR);
-
         }
     }
-
 
     private function validateStatementValue(mixed $value): bool
     {
@@ -80,6 +75,4 @@ class UpdateStatementRequest extends FormRequest
 
         return preg_match(self::STATEMENT_REGEX, $value) === 1;
     }
-
-
 }

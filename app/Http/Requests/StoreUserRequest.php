@@ -10,7 +10,6 @@ use Illuminate\Validation\Rule;
 
 class StoreUserRequest extends FormRequest
 {
-    /** A new person, made from Vatican's details: the super admin's alone (2026-12-22). */
     public function authorize(): bool
     {
         if (Auth::user()?->isSuperAdmin()) {
@@ -33,8 +32,6 @@ class StoreUserRequest extends FormRequest
         $this->merge([
             'personal_number' => trim((string) $this->input('personal_number')),
             'full_name' => trim((string) $this->input('full_name')),
-            // Vatican hands the phone over as 054-3524993 as often as 0543524993: the hyphen is dropped before the
-            // rule looks at it, so the row is stored as plain digits either way.
             'phone' => PhoneNumber::clean($this->input('phone')),
         ]);
     }
@@ -46,7 +43,6 @@ class StoreUserRequest extends FormRequest
             'full_name' => ['required', 'max:30', "regex:/^[א-ת'\-\s]+$/u"],
             'phone' => ['nullable', PhoneNumber::RULE],
             'unit_id' => ['required', 'integer', Rule::exists('units', 'id')->where('in_system', true)],
-            // Optional: an active department of the person's unit.
             'department_id' => [
                 'nullable',
                 'integer',

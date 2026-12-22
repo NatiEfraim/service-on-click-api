@@ -9,11 +9,6 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum as Status;
 
-/**
- * The תקשוב service desk. Two shapes of the same route: the plain one (a request lands in the desk queue), and the
- * gated one, whose requests may start one step earlier - ממתין לאישור ביטחון מידע - when InfosecGate says so.
- * Which request starts where is decided once, on submission; the rest of the route is identical.
- */
 final class IctServiceDeskRoute implements TypeRoute
 {
     public function __construct(private readonly bool $infosecGate = false)
@@ -48,7 +43,6 @@ final class IctServiceDeskRoute implements TypeRoute
         return Status::RECEIVED->value;
     }
 
-    /** Where a request that needs the ביטחון מידע approval is created. */
     public function gatedInitialStatus(): int
     {
         return Status::AWAITING_INFOSEC_APPROVAL->value;
@@ -134,14 +128,11 @@ final class IctServiceDeskRoute implements TypeRoute
 
         $transitions = [
             new Transition(from: $received, to: $handling, roles: $desk, label: 'לקיחה לטיפול', assignsActor: true),
-            // T2 / T3: a short request is closed straight from the queue.
             new Transition(from: $received, to: $completed, roles: $desk, label: 'סגירת פנייה - טופלה', direction: Transition::DIRECTION_CLOSE),
             new Transition(from: $received, to: $notDone, roles: $desk, label: 'סגירה ללא ביצוע', direction: Transition::DIRECTION_REJECT, commentRequired: true),
-            // T4 / T5: closing a request in handling.
             new Transition(from: $handling, to: $completed, roles: $desk, label: 'סגירת פנייה - טופלה', direction: Transition::DIRECTION_CLOSE),
             new Transition(from: $handling, to: $notDone, roles: $desk, label: 'סגירה ללא ביצוע', direction: Transition::DIRECTION_REJECT, commentRequired: true),
             new Transition(from: $handling, to: $received, roles: $desk, label: 'החזרה לאחור - החזרה לתור', direction: Transition::DIRECTION_BACK, releasesHandler: true),
-            // T7 / T8: the commander reopens a closed request.
             new Transition(from: $completed, to: $handling, roles: $commander, label: 'פתיחה מחדש', direction: Transition::DIRECTION_BACK, commentRequired: true),
             new Transition(from: $notDone, to: $handling, roles: $commander, label: 'פתיחה מחדש', direction: Transition::DIRECTION_BACK, commentRequired: true),
             new Transition(from: $received, to: $handling, roles: [], label: 'טופל אוטומטית', auto: Transition::AUTO_AUTOMATION),
@@ -175,7 +166,6 @@ final class IctServiceDeskRoute implements TypeRoute
         ];
     }
 
-    /** The ICT forms have no handler section. */
     public function handlerFieldStatuses(): array
     {
         return [];

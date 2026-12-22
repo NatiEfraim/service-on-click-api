@@ -112,7 +112,6 @@ class BookingReportService
         return ['path' => $path, 'file_name' => $fileName, 'key' => $key, 'rows' => $rows];
     }
 
-    /** bookings_2026-11-03_14-35-20.xlsx */
     public static function fileName(\DateTimeInterface $at): string
     {
         return 'bookings_' . $at->format('Y-m-d_H-i-s') . '.xlsx';
@@ -145,7 +144,6 @@ class BookingReportService
         return $query;
     }
 
-    /** Super admin, or whoever administers a booking type. */
     private function assertMayReport(AccessScope $scope, ?string $auditAction = null): void
     {
         if ($scope->can('reports.view')) {
@@ -245,7 +243,6 @@ class BookingReportService
         try {
             return $this->storage->putLocalFileToBucket($path, $fileName, (string) config('filesystems.folder_name.export_report'));
         } catch (\Throwable $e) {
-            // A signed URL in the message would leak its signature.
             $error = mb_substr((string) preg_replace('/\?\S+/', '?<redacted>', $e->getMessage()), 0, 500);
 
             Log::error("BookingReportService: could not keep {$fileName} in the bucket: {$error}");
@@ -278,7 +275,6 @@ class BookingReportService
         ];
     }
 
-    /** @return array<int, string> unit id => the name people see */
     private function unitNames(): array
     {
         return Unit::query()->get()->mapWithKeys(fn (Unit $unit): array => [$unit->id => $unit->displayName()])->all();

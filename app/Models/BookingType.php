@@ -8,8 +8,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BookingType extends Model
 {
-    // application_id (2026-12-13): what the mobile application knows the booking type by - the row id until somebody
-    // sets another. The org file carries it with the name, as it carries a unit's and a department's.
     use HasApplicationId;
 
     protected $fillable = [
@@ -25,9 +23,7 @@ class BookingType extends Model
         'requires_attachment',
     ];
 
-
     protected $hidden = [
-        // Only the org file needs it; no screen reads it.
         'application_id',
         'created_at',
         'updated_at',
@@ -39,9 +35,6 @@ class BookingType extends Model
 
     protected static function booted(): void
     {
-        // Every unit and every department of the org file lists the application's booking types by application_id and
-        // name: a change to either goes out to the whole tree. (The deploy seeder rewrites a type under its own name,
-        // so it changes nothing here.)
         static::updated(function (BookingType $bookingType): void {
             if ($bookingType->wasChanged(['application_id', 'name'])) {
                 Unit::markWaiting(Unit::query()->pluck('id')->all());

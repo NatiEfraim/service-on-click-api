@@ -90,7 +90,6 @@ class StoreBookingRequest extends FormRequest
                 $value = $submitted[$fieldId] ?? null;
                 $isEmpty = $value === null || $value === '' || $value === [];
 
-                // otherwise it is neither required nor checked.
                 if (is_array($field->depends_on) && isset($field->depends_on['field'])) {
                     $parent = $rootFields->firstWhere('field_name', $field->depends_on['field']);
                     $parentValue = $parent ? (string) ($submitted[(string) $parent->id] ?? '') : '';
@@ -119,7 +118,6 @@ class StoreBookingRequest extends FormRequest
                     continue;
                 }
 
-                // For SELECT fields: value must be a valid option_field_id.
                 if ($field->field_type_id == FieldTypeEnum::SELECT->value) {
                     $optionId = (int) $value;
                     $option = OptionField::where('id', $optionId)
@@ -167,7 +165,6 @@ class StoreBookingRequest extends FormRequest
         });
     }
 
-    /** A web-only multi-select: at least one option when required, and each one a live, final option of this very field. */
     private function multiChoiceError(FormField $field, array $picked): ?string
     {
         if ($picked === []) {

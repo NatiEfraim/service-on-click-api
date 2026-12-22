@@ -12,7 +12,6 @@ use Illuminate\Validation\Validator;
 
 class AssignApproverRoleRequest extends FormRequest
 {
-    /** 7 to 8 digits, as returned by the ADFS login. */
     private const PERSONAL_NUMBER_REGEX = '/^\d{7,8}$/';
 
     private const ANSWERED_ROLES = [
@@ -44,7 +43,6 @@ class AssignApproverRoleRequest extends FormRequest
             'personal_number' => ['required_without:uuid', 'nullable', 'string', 'regex:' . self::PERSONAL_NUMBER_REGEX],
             'phone' => ['nullable', 'string', PhoneNumber::RULE],
             'department_id' => ['sometimes', 'nullable', 'integer'],
-            // Optional; kept in the audit log.
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
             'role_assignments.*.booking_type_id' => 'required|integer|exists:booking_types,id',
@@ -133,5 +131,4 @@ class AssignApproverRoleRequest extends FormRequest
 
         return $messages;
     }
-
 }

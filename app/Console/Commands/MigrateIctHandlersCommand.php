@@ -67,7 +67,6 @@ class MigrateIctHandlersCommand extends Command
             $ictHandlerRole = Role::query()->where('id', RoleEnum::ICT_HANDLER->value)->first();
 
             foreach ($holders as $holder) {
-                /** @var User $user */
                 $user = $holder->fresh();
                 $before = $user->getAllPermissions()->pluck('name')->sort()->values()->all();
 

@@ -11,7 +11,6 @@ final class OptionChangeSet
         $removed = array_diff_key($before, $after);
         $removedIds = array_keys($removed);
 
-        // Removals: deepest first, so a child goes before its parent.
         usort($removedIds, fn (int $a, int $b): int => self::depth($b, $before) <=> self::depth($a, $before));
 
         foreach ($removedIds as $id) {
@@ -35,7 +34,6 @@ final class OptionChangeSet
             $current[$id] = $after[$id]['name'];
         }
 
-        // Additions: parents first, spelled with final names.
         $added = array_keys(array_diff_key($after, $before));
         usort($added, fn (int $a, int $b): int => self::depth($a, $after) <=> self::depth($b, $after));
         $final = array_map(fn (array $option): string => $option['name'], $after);
@@ -44,7 +42,6 @@ final class OptionChangeSet
             $changes[] = ['op' => 'create', 'id' => $id, 'option_path' => self::path($id, $after, $final, []), 'data' => ['name' => $after[$id]['name']]];
         }
 
-        // Moves: the new parent exists by now.
         foreach ($kept as $id) {
             if ($before[$id]['parent_id'] === $after[$id]['parent_id']) {
                 continue;

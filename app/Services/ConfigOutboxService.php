@@ -51,7 +51,6 @@ class ConfigOutboxService
         return $file;
     }
 
-    /** Refuses a payload that names a unit or a department. */
     public function assertExportable(mixed $payload): void
     {
         if ($this->violations($payload) !== []) {

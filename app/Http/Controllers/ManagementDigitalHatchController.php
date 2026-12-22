@@ -41,7 +41,6 @@ class ManagementDigitalHatchController extends Controller
     ) {
     }
 
-
     public function exportBookingStatus(Request $request): JsonResponse
     {
         $channel = $this->channel($request);
@@ -117,7 +116,6 @@ class ManagementDigitalHatchController extends Controller
         return $this->ran($channel, $this->systemReferencesExport->export($force));
     }
 
-    /** The organization tree: every unit that changed, with its departments nested in it. */
     public function exportOrg(Request $request): JsonResponse
     {
         $channel = $this->channel($request);
@@ -141,7 +139,6 @@ class ManagementDigitalHatchController extends Controller
 
         return $this->ran($channel, $this->orgExport->export($force));
     }
-
 
     public function importBookingJson(Request $request): JsonResponse
     {
@@ -173,8 +170,6 @@ class ManagementDigitalHatchController extends Controller
             : $this->importFileFromFtp($force, $sync));
     }
 
-
-    /** Files handed over from the browser: laid in the bucket folder the hatch reads, then imported from there. */
     public function upload(UploadHatchFilesRequest $request, HatchUploadService $uploads): JsonResponse
     {
         $kind = (string) $request->input('kind');
@@ -205,7 +200,6 @@ class ManagementDigitalHatchController extends Controller
         return $validated['channel'] ?? ($this->hatchOn() ? self::CHANNEL_FTP : self::CHANNEL_BUCKET);
     }
 
-    /** @return array{0: bool, 1: bool} force, sync */
     private function forceAndSync(Request $request): array
     {
         return [(bool) $request->input('force', false), (bool) $request->input('sync', true)];

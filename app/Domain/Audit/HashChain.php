@@ -4,7 +4,6 @@ namespace App\Domain\Audit;
 
 final class HashChain
 {
-    /** The columns the hash covers, in this order. */
     public const FIELDS = [
         'occurred_at', 'actor_type', 'actor_id', 'actor_name', 'source', 'action', 'entity_type', 'entity_id',
         'booking_serial', 'unit_id', 'booking_type_id', 'before', 'after', 'reason', 'result', 'correlation_id',
@@ -67,7 +66,6 @@ final class HashChain
         return $data;
     }
 
-    /** @param array<mixed> $values @return array<mixed> */
     private static function sortKeys(array $values): array
     {
         ksort($values);

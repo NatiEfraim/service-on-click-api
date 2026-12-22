@@ -19,12 +19,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The bucket export (exportBookingStatusJson:bucket): the booking status file, the corrected values and the config changes.
- *
- * The status file holds the bookings whose bookings.is_status_exported is false, and leaves them so: only the FTP export
- * (BookingStatusSnapshotService) turns the flag to true, so it still finds whatever the bucket export took.
- */
 class BookingStatusExportService
 {
     private const COMMENT_WINDOW_SECONDS = 5;
@@ -71,12 +65,10 @@ class BookingStatusExportService
             ['kind' => SyncFile::KIND_BOOKING_STATUS, 'file_name' => $fileName, 'state' => SyncFile::STATE_QUEUED, 'record_count' => count($rows), 'payload' => $json]
         );
 
-        // The bookings keep waiting, so most runs build the file that is already there.
         if ($file->state === SyncFile::STATE_SENT && $this->isInBucket($file)) {
             return ['sent' => false, 'reason' => 'nothing_new'];
         }
 
-        // Same snapshot failed before: respect back-off.
         if ($file->state === SyncFile::STATE_FAILED) {
             if ($file->next_attempt_at === null) {
                 return ['sent' => false, 'reason' => 'needs_manual_retry', 'file_id' => $file->id];
@@ -101,13 +93,11 @@ class BookingStatusExportService
         return ['sent' => true, 'file_id' => $file->id];
     }
 
-    /** Whether the bucket holds this very file: another one of the same day has the same name, and somebody may have removed it. */
     private function isInBucket(SyncFile $file): bool
     {
         try {
             return $this->storageService->bucketFileContents($file->file_name, DigitalHatchFileEnum::BOOKING_STATUS->bucketDirectory()) === $file->payload;
         } catch (\Throwable) {
-            // The bucket does not answer: the attempt to write says so, and is retried.
             return false;
         }
     }
@@ -184,7 +174,6 @@ class BookingStatusExportService
 
     public function attempt(SyncFile $file): array
     {
-        // What leaves must not name a unit or a department.
         $leaks = $this->configOutbox->violations(json_decode((string) $file->payload, true));
 
         if ($leaks !== []) {
@@ -275,19 +264,11 @@ class BookingStatusExportService
         return ['sent' => false, 'file_id' => $file->id, 'error' => $error];
     }
 
-    /**
-     * The bookings whose status waits (is_status_exported false), for the bucket export and the FTP export alike. One with an
-     * open sync conflict is left out until a person settles it.
-     *
-     * @return array{0: array<int, array<string, mixed>>, 1: array<int, int>} the rows of the file by serial number, and the version of each booking by id
-     */
     public function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
     {
         $rows = [];
         $waiting = [];
 
-        // Only the booking types of the mobile app - ICT and ביטחון מידע bookings never go out. Allowing exactly the
-        // nine (rather than excluding the web-only ones) means a web-only type added later can never slip in.
         Booking::query()
             ->whereNotNull('serial_number')
             ->where('is_status_exported', false)
@@ -311,7 +292,6 @@ class BookingStatusExportService
     {
         $decisions = $this->decisions($bookings->modelKeys());
         $comments = $this->decisionComments($decisions);
-        // Read once per run, not once per booking: two queries.
         $internalNames = $this->configOutbox->internalNames();
         $rows = [];
         $dropped = 0;

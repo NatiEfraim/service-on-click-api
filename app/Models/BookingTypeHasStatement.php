@@ -15,7 +15,6 @@ class BookingTypeHasStatement extends Model
         'show_time',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',

@@ -79,7 +79,6 @@ class ApplicationSyncStatusService
         ];
     }
 
-    /** @param array<string, mixed> $filters */
     private function bookingQuery(array $filters): Builder
     {
         $query = Booking::query();
@@ -102,7 +101,6 @@ class ApplicationSyncStatusService
             $query->where('serial_number', 'like', '%' . $filters['serial_number'] . '%');
         }
 
-        // Filter by user fields via a join-free subquery.
         if (filled($filters['personal_number'] ?? null)) {
             $query->whereHas('user', fn (Builder $u) => $u->where('personal_number', 'like', '%' . $filters['personal_number'] . '%'));
         }
@@ -132,7 +130,6 @@ class ApplicationSyncStatusService
         return $query;
     }
 
-    /** @param array<string, mixed> $filters */
     private function userQuery(array $filters): Builder
     {
         $query = User::query()->where('is_deleted', false);
@@ -181,16 +178,13 @@ class ApplicationSyncStatusService
             'owner_personal_number'=> $booking->user?->personal_number,
             'created_at'           => $booking->openedAt()->toIso8601String(),
             'status_changed_at'    => $booking->statusSince()->toIso8601String(),
-            // Sync state breakdown.
             'is_exported'          => $exported,
             'is_status_exported'   => $statusExported,
             'is_updated_value'     => $valueUpdated,
-            // true = fully in sync with the mobile application.
             'sent_to_application'  => $booking->isSentToApplication(),
         ];
     }
 
-    /** @return array<string, mixed> */
     private function userRow(User $user): array
     {
         $exported = (bool) $user->is_exported_role;
@@ -210,13 +204,11 @@ class ApplicationSyncStatusService
         ];
     }
 
-    /** @return array<int, string> unit id => display name */
     private function unitNames(): array
     {
         return Unit::query()->get()->mapWithKeys(fn (Unit $u): array => [$u->id => $u->displayName()])->all();
     }
 
-    /** The start of a day (UTC, as stored in the DB). */
     private function dayStart(string $day, int $plusDays = 0): string
     {
         return CarbonImmutable::createFromFormat('!Y-m-d', $day, 'UTC')

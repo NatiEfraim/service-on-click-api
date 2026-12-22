@@ -17,22 +17,10 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The users file (r2b): the people whose users.is_exported_role is false, each with everything they have now.
- *
- *   export()          to the FTP (exportUsersJson:ftp), and then their flag turns true
- *   exportToBucket()  to the bucket (exportUsersJson:bucket); the flag stays false, so the FTP export still finds them
- *
- * A change to a field of the file or to their roles turns the flag back to false (MarksExportedRows).
- */
 class UsersExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
 
-    /**
-     * Stands for "no booking type": the application takes every role from a person who comes as USER on it alone.
-     * Agreed with the mobile side (UserJsonService there), so no real booking type may ever get this id.
-     */
     private const NO_BOOKING_TYPE_ID = 9999;
 
     public function __construct(private readonly StorageService $storageService)
@@ -104,10 +92,6 @@ class UsersExportService
         }
     }
 
-    /**
-     * Writes the file of this run: the people waiting now (is_exported_role false) and nobody else, for the bucket and the
-     * FTP alike (2026-12-22, his rule). The FTP's file of the day is replaced by each run.
-     */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
@@ -130,7 +114,6 @@ class UsersExportService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
-    /** @param array<int, string|null> $waiting the people of the file, from payload() */
     private function markSent(array $waiting): int
     {
         $this->rememberInApp($waiting);
@@ -138,11 +121,6 @@ class UsersExportService
         return User::markRolesExported($waiting);
     }
 
-    /**
-     * The application knows the people of the file from now on (users.in_app), so whoever loses everything still goes out once
-     * more, as USER on no booking type, which clears them there. Whatever changed since the file was read, and after a
-     * bucket export too: the application may have read that file.
-     */
     private function rememberInApp(array $waiting): void
     {
         foreach (array_chunk(array_keys($waiting), 2000) as $ids) {
@@ -150,29 +128,14 @@ class UsersExportService
         }
     }
 
-    /**
-     * One row per person whose access changed (is_exported_role = 0), carrying everything they have now on the booking
-     * types of the mobile app - the app cleans the person's roles and permissions and gives them again from this row.
-     * A person missing personal_id, phone (05XXXXXXXX), unit_id, created_at or updated_at is left out and logged (those
-     * without a role as one number); they stay waiting and go out on the first run after the field is filled.
-     * department_id may be null.
-     *
-     * The keys of a row never change. Since 2026-12-10 the VALUE of unit_id is the application id of the person's unit
-     * (units.application_id) and the value of department_id is the application id of their department
-     * (departments.application_id) - the numbers the org file carries as unit_id / department_id and the application
-     * keeps as web_id. Both default to the row's own id, so until the super admin sets another number the file holds
-     * exactly what it always held.
-     */
     public function payload(array &$waiting = []): array
     {
         $superAdmin = RoleEnum::SUPER_ADMIN->toSpatieRoleName();
-        // Only the booking types of the mobile app (מפקדת מחנה) - ICT and ביטחון מידע permissions never go out.
         $bookingTypeIds = BookingTypeEnum::mobileSyncedIds();
 
         $users = User::query()
             ->where('is_deleted', false)
             ->where('is_exported_role', false)
-            // ...and the people the application holds (in_app) even with nothing left: their row is what clears them there
             ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin))->orWhere('in_app', true))
             ->with(['permissions:id,name', 'roles:id,name', 'unit', 'department'])
             ->get();
@@ -216,15 +179,12 @@ class UsersExportService
                 $bookingTypeRoles[] = ['role_id' => $roleId, 'booking_type_ids' => $ids];
             }
 
-            // Nothing on the booking types of the mobile app (only ICT / ביטחון מידע roles, or nothing at all): a person the
-            // application never held gets no row; one it holds goes out as USER on "no booking type", which clears them there.
             $withoutRole = $bookingTypeRoles === [];
 
             if ($withoutRole && !$user->in_app) {
                 continue;
             }
 
-            // Never an empty list: the hatch's schema refuses it, and with it the whole file.
             if ($withoutRole) {
                 $bookingTypeRoles = [['role_id' => RoleEnum::USER->value, 'booking_type_ids' => [self::NO_BOOKING_TYPE_ID]]];
             }
@@ -244,7 +204,6 @@ class UsersExportService
                 $missing[] = 'phone';
             }
 
-            // What the application knows the person's unit by. Null without a unit (or with one that is not there).
             $unitId = $user->unit?->applicationId();
 
             if ($unitId === null) {
@@ -259,9 +218,7 @@ class UsersExportService
                 $missing[] = 'updated_at';
             }
 
-            // Not marked as sent: they stay waiting and go out on the first run after the field is filled.
             if ($missing !== []) {
-                // Without a role they are mostly people an import made of an ID number alone: a line each, on every run, would bury the rest.
                 if ($withoutRole) {
                     $leftOutWithoutRole++;
                 } else {
@@ -271,8 +228,6 @@ class UsersExportService
                 continue;
             }
 
-            // Only the shared departments (DepartmentEnum) travel with a person, as before - and they travel as what
-            // the application knows them by. Anybody else's department goes out as null.
             $departmentId = DepartmentRules::isSharedWithMobile($user->department) ? $user->department->applicationId() : null;
 
             if ($departmentId === null && $user->department_id !== null) {

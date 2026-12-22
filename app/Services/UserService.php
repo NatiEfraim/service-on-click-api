@@ -62,13 +62,10 @@ class UserService
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
 
-                // A number longer than any personal number or ID number is a mistake, not a search.
                 if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
                     return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
 
-                // Any part of the name or of the numbers, best matches first (2026-12-13) - one rule with get-approvers
-                // and get-admins, and the web console's "בעלי תפקידים" tab.
                 PeopleSearch::apply($query, $identifier);
             }
 
@@ -151,7 +148,6 @@ class UserService
             $this->fillMissingDetails($user, $vatican);
         }
 
-
         if ($user) {
             $this->ensureIctRequesterPermissions($user);
         }
@@ -185,7 +181,6 @@ class UserService
         }
     }
 
-    /** @param array<int, BookingTypeEnum> $except types left out of the permissions (grantRequesterPermissions()) */
     public function ensureUserRole(User $user, array $except = []): void
     {
         if ($user->roles()->doesntExist()) {
@@ -209,12 +204,6 @@ class UserService
             ->all();
     }
 
-    /**
-     * user_{id} on every type of the person's unit that takes a plain requester, as far as they do not have it yet.
-     * @param array<int, BookingTypeEnum> $except types left out: the Vatican sync leaves car booking to the person's
-     *     rank (VaticanSyncService::grantCarBookingByRank())
-     * @return array<int, string> the permissions given
-     */
     public function grantRequesterPermissions(User $user, array $except = []): array
     {
         $exceptIds = array_map(fn (BookingTypeEnum $type): int => (int) $type->getBookingTypeId(), $except);
@@ -243,10 +232,6 @@ class UserService
         return $permissions->pluck('name')->sort()->values()->all();
     }
 
-    /**
-     * A person as Vatican has them, for the new-user dialog, with `system_unit`: the row of `units` Vatican's unit of the
-     * person is (found by its Vatican id, else by its name) - in the system or only on Vatican's list - or null.
-     */
     public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
     {
         $person = $this->vatican->person($personalNumber);
@@ -258,11 +243,9 @@ class UserService
         return [...$person, 'system_unit' => $this->unitOfVatican($person['unit_vatican_id'] ?? null, $person['unit'] ?? null)];
     }
 
-    /** @return ?array{id: int, name: string, vatican_name: string, in_system: bool} */
     private function unitOfVatican(?string $vaticanId, ?string $name): ?array
     {
         $units = Unit::withVatican()->whereNotNull('vatican_id')->get(['id', 'name', 'internal_name', 'name_en', 'application_name', 'vatican_id', 'vatican_name', 'in_system', 'is_deleted']);
-        // Quotes, gershayim and spaces ignored: חט"ל 99 and חט״ל 99 are the same unit.
         $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
 
         $unit = ($vaticanId !== null ? $units->firstWhere('vatican_id', $vaticanId) : null)
@@ -314,7 +297,6 @@ class UserService
                     'is_deleted' => false,
                 ])->id;
             } catch (UniqueConstraintViolationException) {
-                // Another job saved this person a moment ago.
                 $userIds[$personalId] = (int) User::where('personal_id', $personalId)->value('id');
             }
         }

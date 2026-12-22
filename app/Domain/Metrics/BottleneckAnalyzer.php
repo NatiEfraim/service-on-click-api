@@ -84,7 +84,6 @@ final class BottleneckAnalyzer
                 'p90_hours' => self::percentile($stage['durations'], 90),
                 'sample_size' => count($stage['durations']),
                 'share_of_lead_time' => $totalDuration > 0 ? round($sum / $totalDuration, 3) : null,
-                // Null when the stage mixes booking types.
                 'target_hours' => count($domains) === 1 ? reset($domains) : null,
                 'breached_open' => $hasTarget ? count($over) : null,
                 'near_breach_open' => $hasTarget ? count($near) : null,

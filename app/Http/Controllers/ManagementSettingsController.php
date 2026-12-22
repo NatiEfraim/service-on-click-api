@@ -19,7 +19,6 @@ class ManagementSettingsController extends Controller
     ) {
     }
 
-    /** ?department_id= (optional, 2026-12-13): the people and the open bookings of that department of the unit only. */
     public function settings(Request $request, int $unitId, int $bookingTypeId): JsonResponse
     {
         $raw = $request->query('department_id');
@@ -41,7 +40,6 @@ class ManagementSettingsController extends Controller
         return response()->json(['data' => $this->settingsService->restrictionImpact($this->accessScope(), $id, $request->input('dates'))], Response::HTTP_OK);
     }
 
-    /** The handling targets of the booking types the user manages. */
     public function targets(): JsonResponse
     {
         return response()->json(['data' => $this->slaTargetService->list($this->accessScope())], Response::HTTP_OK);

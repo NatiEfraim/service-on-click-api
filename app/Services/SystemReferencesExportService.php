@@ -12,14 +12,6 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The system references file (r2b): the settings whose system_references.is_exported is false, each with its whole value.
- *
- *   export()          to the FTP (exportSysRefJson:ftp), and then their flag turns true
- *   exportToBucket()  to the bucket (exportSysRefJson:bucket); the flag stays false, so the FTP export still finds them
- *
- * A change to a field of the file turns the flag back to false (MarksExportedRows).
- */
 class SystemReferencesExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -85,10 +77,6 @@ class SystemReferencesExportService
         }
     }
 
-    /**
-     * Writes the file of this run: the settings waiting now (is_exported false) and nothing else, for the bucket and the FTP
-     * alike (2026-12-22, his rule). The FTP's file of the day is replaced by each run.
-     */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
@@ -113,7 +101,6 @@ class SystemReferencesExportService
     {
         $records = SystemReference::query()
             ->where('is_exported', false)
-            // Only the booking types of the mobile app - ICT and ביטחון מידע references stay here.
             ->whereIn('booking_type_id', BookingTypeEnum::mobileSyncedIds())
             ->get(['id', 'booking_type_id', 'unit_id', 'name', 'value', 'updated_at']);
 

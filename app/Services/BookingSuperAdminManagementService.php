@@ -43,7 +43,6 @@ use Spatie\Permission\Models\Role;
 use Illuminate\Support\Str;
 use App\Support\PeopleSearch;
 
-
 class BookingSuperAdminManagementService
 {
     use AuditsConfigChanges;
@@ -53,19 +52,11 @@ class BookingSuperAdminManagementService
     const MIN_LEN = 1;
     const MAX_LEN = 9;
 
-
     public function __construct(private readonly StorageService $storageService)
     {
         $this->selectedFieldTypeIds = [FieldTypeEnum::SELECT->value, FieldTypeEnum::RADIO->value, FieldTypeEnum::CHECKBOX->value, FieldTypeEnum::MULTI_SELECT->value];
     }
 
-
-    /**
-     * The commander flags of the super admin's screen, keyed by the payload flag they arrive under. One source of
-     * truth: the request class validates against it and assignAdminRole writes from it.
-     *
-     * @return array<string, RoleEnum>
-     */
     public static function commanderFlags(): array
     {
         $flags = [];
@@ -80,7 +71,6 @@ class BookingSuperAdminManagementService
     public function assignAdminRole(array $validated = []): mixed
     {
         try {
-
             $this->assertTargetManageable($this->grantTargetOf($validated));
 
             DB::beginTransaction();
@@ -139,27 +129,22 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** The three system commanders, and the super admins - whom the super admin sees and nobody changes (2026-12-21). */
     public function getAdmins(?string $identifier = null): HttpStatusCodeEnum|LengthAwarePaginator
     {
         try {
-
             $query = User::role(array_map(fn (RoleEnum $role): int => $role->value, [RoleEnum::SUPER_ADMIN, ...RoleEnum::commanderRoles()]))
                 ->listedFor(Auth::user())
                 ->where('is_deleted', false)
-                // id / unit_id / department_id must be selected or Eloquent cannot match the eager-loaded relations.
                 ->with(['roles', 'unit:id,internal_name,name', 'department:id,name'])
                 ->select('id', 'uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
 
-                // A number longer than any personal number or ID number is a mistake, not a search.
                 if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
                     return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
 
-                // Any part of the name or of the numbers, best matches first (2026-12-13) - the rule of /users and get-approvers.
                 PeopleSearch::apply($query, $identifier);
             }
 
@@ -180,7 +165,7 @@ class BookingSuperAdminManagementService
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();
-       
+
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
     }
@@ -188,14 +173,12 @@ class BookingSuperAdminManagementService
     public function getAdminPermissions(string $userUuid): array|HttpStatusCodeEnum
     {
         try {
-
             $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'unit', 'department'])
                 ->where('is_deleted', false)->first();
 
             if (!$user || !$user->isManageableBy(Auth::user())) {
                 return HttpStatusCodeEnum::BAD_REQUEST;
             }
-
 
             $bookingTypes = BookingType::where('is_outsource', false)
                 ->where('id', '!=', BookingTypeEnum::EQUIPMENT_BOOKING->getBookingTypeId())
@@ -206,7 +189,6 @@ class BookingSuperAdminManagementService
 
             $commanderFlags = self::commanderFlags();
 
-            // Which types each commander role is linked to at all; a type its system does not own answers null.
             $typesByCommander = collect($commanderFlags)->map(fn (RoleEnum $commander): array => BookingTypeHasRole::query()
                 ->where('role_id', $commander->value)
                 ->pluck('booking_type_id')
@@ -219,7 +201,6 @@ class BookingSuperAdminManagementService
                 $flags = [];
 
                 foreach ($commanderFlags as $flagKey => $commander) {
-                    // null = the role does not exist for this type → the frontend shows —
                     $flags[$flagKey] = in_array($bookingTypeId, $typesByCommander[$flagKey], true)
                         ? $userPermissions->contains($commander->toPermissionEnum()->value . $bookingTypeId)
                         : null;
@@ -256,7 +237,7 @@ class BookingSuperAdminManagementService
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();
-      
+
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
     }
@@ -281,7 +262,6 @@ class BookingSuperAdminManagementService
     public function indexSelects(int $unitId, string $bookingType): array|HttpStatusCodeEnum
     {
         try {
-
             $bookingTypeId = BookingTypeEnum::getBookingTypeIdFromRouteName($bookingType);
 
             if (is_null($bookingTypeId)) {
@@ -294,7 +274,6 @@ class BookingSuperAdminManagementService
                 return HttpStatusCodeEnum::NOT_FOUND;
             }
 
-          
             $relations = [
                 'fieldType',
                 'optionField.childOptionField',
@@ -318,12 +297,10 @@ class BookingSuperAdminManagementService
                     || !in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true))
                 ->values();
 
-    
             return (new IndexSelectsResource([
                 'fields' => $fields,
                 'booking_type' => $bookingTypeRecord,
             ]))->resolve();
-
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();
@@ -331,11 +308,9 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** The form field with its options. */
     public function getSelectOptions(int $formFieldId): array|HttpStatusCodeEnum
     {
         try {
-
             $formField = FormField::query()
                 ->where('id', $formFieldId)
                 ->first();
@@ -360,7 +335,6 @@ class BookingSuperAdminManagementService
 
             return SelectOptionResource::collection($optionFields)
                 ->resolve();
- 
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();
@@ -368,25 +342,19 @@ class BookingSuperAdminManagementService
         }
     }
 
-
-    /** Options of a form field, optionally filtered by parent. */
     public function getOptions(int $formFieldId=null,int $optionFieldId=null): array|HttpStatusCodeEnum
     {
         try {
-
-
- 
             $optionFields = OptionField::with([
                 'fieldType',
-    
+
             ])
             ->withCount('childOptionField')
                 ->where('form_field_id', $formFieldId)
                 ->where('is_active', true)
                 ->get();
-         
-            if (is_null($optionFieldId)) {
 
+            if (is_null($optionFieldId)) {
                 $result = $optionFields
                     ->filter(fn($option) => is_null($option->option_field_id))
                     ->map(function ($option) {
@@ -405,9 +373,7 @@ class BookingSuperAdminManagementService
                             'parent_option_id' => $option->option_field_id,
                         ];
                     });
-
             } else {
-
                 $result = $optionFields
                     ->filter(fn($option) => $option->option_field_id === $optionFieldId)
                     ->map(function ($option) {
@@ -447,11 +413,9 @@ class BookingSuperAdminManagementService
         }
     }
 
-
     public function getSiblingsOptions(int $optionFieldId): array|HttpStatusCodeEnum
     {
         try {
-
             $optionField = OptionField::where('id', $optionFieldId)->first();
 
             if (is_null($optionField->option_field_id)) {
@@ -467,9 +431,7 @@ class BookingSuperAdminManagementService
                     'id' => null,
                     'name' => $formFieldName,
                 ];
-
             } else {
-
                 $siblings = OptionField::with(['fieldType'])
                     ->where('option_field_id', $optionField->option_field_id)
                     ->where('form_field_id', $optionField->form_field_id)
@@ -502,8 +464,6 @@ class BookingSuperAdminManagementService
                 'parent' => $parent,
                 'siblings' => $data->toArray(),
             ];
-
-
         } catch (\Exception $e) {
             Log::error($e->getMessage()); 
             $this->storageService->logToS3();
@@ -517,7 +477,6 @@ class BookingSuperAdminManagementService
             return $refused;
         }
         try {
-
             $SelectedFieldTypes = [
                 FieldTypeEnum::SELECT->value,
                 FieldTypeEnum::RADIO->value,
@@ -538,7 +497,6 @@ class BookingSuperAdminManagementService
 
             DB::commit();
             return HttpStatusCodeEnum::OK;
-
         } catch (DomainError $e) {
             DB::rollBack();
             throw $e;
@@ -550,14 +508,12 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** Syncs the option tree of a form field. */
     public function updateOptions(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
         if ($refused = $this->refuseManagedField($formFieldId)) {
             return $refused;
         }
         try {
-           
             DB::beginTransaction();
             $optionsBefore = $this->optionSnapshot($formFieldId);
             $roots = $fieldOptions['option_fields'] ?? $fieldOptions ?? [];
@@ -573,7 +529,6 @@ class BookingSuperAdminManagementService
 
             DB::commit();
             return HttpStatusCodeEnum::OK;
-
         } catch (DomainError $e) {
             DB::rollBack();
             throw $e;
@@ -585,7 +540,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-
     public function updateOption(int $formFieldId, array $fieldOptions = []): Collection|HttpStatusCodeEnum|OptionField|array
     {
         if ($refused = $this->refuseManagedField($formFieldId)) {
@@ -594,7 +548,6 @@ class BookingSuperAdminManagementService
         $transactionLevel = DB::transactionLevel();
 
         try {
-
             $formField = FormField::query()
                 ->where('id', $formFieldId)
                 ->first();
@@ -610,7 +563,6 @@ class BookingSuperAdminManagementService
             $hasCategory = (int) ($fieldOptions['has_category'] ?? 0);
             $codeProvided = array_key_exists('code', $fieldOptions);
             $code = $codeProvided ? (trim((string) $fieldOptions['code']) === '' ? null : trim((string) $fieldOptions['code'])) : null;
-
 
             DB::beginTransaction();
 
@@ -700,10 +652,6 @@ class BookingSuperAdminManagementService
                     ...($codeProvided ? ['code' => $code] : []),
                 ]);
             } else {
-                // A code names a root choice for the export contract, and only a root: not one of the 65 child
-                // choices in the system carries one. So the demand is made of a new root alone - asking it of a
-                // child made the nested choices of the ביטחון מידע form (1009, 1012, 1013, the only fields whose
-                // roots are all coded) impossible to add at all.
                 $coded = OptionField::query()->where('form_field_id', $formFieldId)->where('is_active', true)->whereNull('option_field_id');
 
                 if ($code === null && $parentOptionId === null && $coded->exists() && !$coded->clone()->whereNull('code')->exists()) {
@@ -726,7 +674,6 @@ class BookingSuperAdminManagementService
                 $option->id = OptionField::nextWebCreatedId();
                 $option->save();
             }
-
 
             if (!is_null($parentOptionId)) {
                 $this->convertParentOptionToWrapper(
@@ -751,7 +698,6 @@ class BookingSuperAdminManagementService
                 'payload_section_id' => $option->payload_section_id,
                 'is_input' => (bool) $option->is_input,
             ];
-
         } catch (DomainError $e) {
             if (DB::transactionLevel() > $transactionLevel) {
                 DB::rollBack();
@@ -769,14 +715,12 @@ class BookingSuperAdminManagementService
         }
     }
 
-
     public function removeSelectOptions(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
         if ($refused = $this->refuseManagedField($formFieldId)) {
             return $refused;
         }
         try {
-    
             $SelectedFieldTypes = [
                 FieldTypeEnum::SELECT->value,
                 FieldTypeEnum::RADIO->value,
@@ -796,7 +740,6 @@ class BookingSuperAdminManagementService
 
             DB::commit();
             return HttpStatusCodeEnum::OK;
-
         } catch (DomainError $e) {
             DB::rollBack();
             throw $e;
@@ -808,7 +751,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-
     public function removeOption(int $formFieldId, array $fieldOptions = []): array|HttpStatusCodeEnum
     {
         if ($refused = $this->refuseManagedField($formFieldId)) {
@@ -817,14 +759,12 @@ class BookingSuperAdminManagementService
         $transactionLevel = DB::transactionLevel();
 
         try {
-
             DB::beginTransaction();
 
             $optionsBefore = $this->optionSnapshot($formFieldId);
             $fieldOptions = [$fieldOptions];
 
             foreach ($fieldOptions as $optionData) {
-
                 $res= $this->removeLeafOption($formFieldId,$optionData['option_id']);
                 if ($res!= HttpStatusCodeEnum::OK) {
                     DB::rollBack();
@@ -836,7 +776,6 @@ class BookingSuperAdminManagementService
 
             DB::commit();
             return HttpStatusCodeEnum::OK;
-
         } catch (DomainError $e) {
             if (DB::transactionLevel() > $transactionLevel) {
                 DB::rollBack();
@@ -863,7 +802,6 @@ class BookingSuperAdminManagementService
     ): array|HttpStatusCodeEnum
     {
         try {
-
             if (is_null($statement)&& $isActive) {
                 return HttpStatusCodeEnum::BAD_REQUEST;
             }
@@ -1057,7 +995,6 @@ class BookingSuperAdminManagementService
         int $fieldTypeId,
         ?bool $isInput = null,
     ): int {
-
         if (
             $hasCategory === 1
             || $hasChildren
@@ -1066,13 +1003,11 @@ class BookingSuperAdminManagementService
             return PayloadSectionEnum::NONE->value;
         }
 
-
         if ($isInput === true) {
             return PayloadSectionEnum::ITEMS->value;
         }
 
         return match ((int) $formField->booking_type_id) {
-
             BookingTypeEnum::CAR_BOOKING->getBookingTypeId(),
             BookingTypeEnum::CAR_MAINTENANCE_BOOKING->getBookingTypeId(),
             BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId(),
@@ -1124,13 +1059,8 @@ class BookingSuperAdminManagementService
         ]);
     }
 
-
-
-    /** Turns the parent into a leaf when its last child is deleted. */
     private function updateParentAfterChildDelete(int $parentOptionId=null, int $formFieldId=null): bool
     {
-
-
         $parentOption = OptionField::where('id', $parentOptionId)
             ->where('form_field_id', $formFieldId)
             ->first();
@@ -1151,16 +1081,11 @@ class BookingSuperAdminManagementService
             ]);
         }
         return true;
-
-
     }
 
-
-    /** Removes a leaf option (no children) and updates its parent. */
     public function removeLeafOption(int $formFieldId, int $optionId): HttpStatusCodeEnum
     {
         try {
-
             $optionField = OptionField::where('id', $optionId)
                 ->where('form_field_id', $formFieldId)
                 ->first();
@@ -1193,14 +1118,12 @@ class BookingSuperAdminManagementService
             }
 
             return HttpStatusCodeEnum::OK;
-
         } catch (\Exception $e) {
               Log::error($e->getMessage()); 
             $this->storageService->logToS3();
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
     }
-
 
     private function ownedOption(?int $formFieldId, mixed $id): OptionField
     {
@@ -1214,7 +1137,6 @@ class BookingSuperAdminManagementService
         return $option;
     }
 
-    /** Validate the final graph before writing; moves inside this field remain allowed. */
     private function assertOptionTreeOwnership(int $formFieldId, array $nodes, bool $explicitParents = false): void
     {
         $parents = [];
@@ -1231,7 +1153,6 @@ class BookingSuperAdminManagementService
                 if ($parent !== null && $explicit !== null && $explicit !== $parent) {
                     throw new DomainError('Conflicting option parent', 422);
                 }
-                // The legacy updater retains existing parents rather than moving existing options.
                 $parents[$id] = $explicitParents && is_int($id)
                     ? $this->ownedOption($formFieldId, $id)->option_field_id
                     : ($explicitParents ? ($explicit ?? $parent) : $parent);
@@ -1255,12 +1176,9 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** Recursively creates or updates options and their children. */
     public function syncOptionRecursively(array $options, ?int $formFieldId = null, ?int $parentId = null): void
     {
-        
         try {
-
             if ($parentId !== null) {
                 $this->ownedOption($formFieldId, $parentId);
             }
@@ -1278,7 +1196,7 @@ class BookingSuperAdminManagementService
             if (!empty($optionId)) {
                 $option = $this->ownedOption($formFieldId, $optionId);
             }
-            
+
             $code = array_key_exists('code', $options) ? (trim((string) $options['code']) === '' ? null : trim((string) $options['code'])) : null;
 
             if ($option) {
@@ -1309,7 +1227,6 @@ class BookingSuperAdminManagementService
                     $this->syncOptionRecursively($childNode, $formFieldId, $option->id);
                 }
             }
-
         } catch (\Exception $e) {
             Log::error('Error in BookingSuperAdminManagementService: syncOptionFields function:' . $e->getMessage());
             throw $e;
@@ -1318,11 +1235,9 @@ class BookingSuperAdminManagementService
 
     private function cleanupRolePermissions(User $user, string $rolePrefix): void
     {
-
         $role = Role::where('name', $rolePrefix)->first();
 
         if ($role) {
-
             $hasPermissions = $user->permissions->contains(function ($permission) use ($rolePrefix) {
                 $parsed = PermissionEnum::parsePermissionName($permission->name);
 
@@ -1335,7 +1250,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** Builds the option tree with a 'category_fields' key. */
     private function buildOptionFieldTreeFromService($option): array
     {
         $optionData = [
@@ -1362,15 +1276,12 @@ class BookingSuperAdminManagementService
         return $optionData;
     }
 
-
     private function saveOrUpdateOptionRecursively(array $data =[], int $formFieldId, ?int $parentId = null,array $SelectedFieldTypes=[]): void
     {
-
         $data['option_field_id'] = $data['parent_option_id'] ?? $parentId;
         $option = isset($data['option_id'])
             ? $this->ownedOption($formFieldId, $data['option_id'])
             : null;
-    
 
         if (is_null($option)) {
           $option = new OptionField([
@@ -1383,7 +1294,6 @@ class BookingSuperAdminManagementService
             ]);
             $option->id = OptionField::nextWebCreatedId();
             $option->save();
-
         }else {
             $option->update([
                 'name' => $data['option_name']?? $option->name,
@@ -1401,7 +1311,6 @@ class BookingSuperAdminManagementService
             && in_array($option->field_type_id,$this->selectedFieldTypeIds)
         ) { 
             foreach ($data['option_fields'] as $childData) {
-             
                 $this->saveOrUpdateOptionRecursively(
                     data: $childData,
                     formFieldId: $formFieldId,
@@ -1410,15 +1319,12 @@ class BookingSuperAdminManagementService
                 );
             }
         }
-  
+
         return;
     }
 
-
     private function removeOptionRecursively(array $data = [], int $formFieldId, array $SelectedFieldTypes = [], ?int $parentId = null): mixed
     {
-
-
         $data['option_field_id'] = $data['parent_option_id'] ?? $parentId;
 
         $optionField = OptionField::with([
@@ -1436,7 +1342,6 @@ class BookingSuperAdminManagementService
     if ($hasChildren) {
         return false;
     }
-       
 
         if (in_array($optionField->field_type_id, $this->selectedFieldTypeIds, true)) {
             foreach ($optionField->childOptionField as $child) {
@@ -1473,7 +1378,6 @@ class BookingSuperAdminManagementService
     private function getAdminsWithPermission(?string $identifier = null): HttpStatusCodeEnum|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|array
     {
         try {
-
             $users = User::whereHas('roles', function ($query) {
                 $query->whereIn('id', array_map(fn (RoleEnum $commander): int => $commander->value, RoleEnum::commanderRoles()));
             })
@@ -1512,7 +1416,6 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::NOT_FOUND;
         }
 
-        // A camp form belongs to the mobile app: none of its options are edited from the web.
         return $field->isMobileOwned() || BookingTypeEnum::isMobileSyncedId((int) $field->booking_type_id)
             || $field->isHandlerField() || $field->options_source !== null
             || !in_array((int) $field->field_type_id, FieldTypeEnum::choiceListTypeIds(), true)
@@ -1520,12 +1423,6 @@ class BookingSuperAdminManagementService
             : null;
     }
 
-    /**
-     * The two things about a field the commander of a form decides: what the person filling it in reads, and
-     * whether they have to fill it. Either may be sent on its own; sending both changes both in one go.
-     *
-     * A camp form belongs to the mobile app and is not edited from the web, not even by the super admin.
-     */
     public function updateFieldLabel(int $formFieldId, string $displayName, ?bool $isRequired = null): array|HttpStatusCodeEnum
     {
         try {
@@ -1578,7 +1475,6 @@ class BookingSuperAdminManagementService
                     'after' => ['field_display_name' => $displayName],
                 ], Auth::user());
 
-                // The mobile app knows the field by its name and must hear the new label.
                 $this->queueConfigChange('form_field', 'update', [
                     'unit_id' => (int) $field->unit_id,
                     'booking_type_id' => (int) $field->booking_type_id,
@@ -1609,7 +1505,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** What the screen needs back after either change. @return array{form_field_id: int, field_display_name: string, is_required: bool} */
     private function fieldAnswer(FormField $field): array
     {
         return [
@@ -1619,11 +1514,6 @@ class BookingSuperAdminManagementService
         ];
     }
 
-    /**
-     * The active fields of the same form, for the duplicate-name check.
-     *
-     * @return array<int, array{id: int, field_display_name: string}>
-     */
     private function labelSiblings(FormField $field): array
     {
         return FormField::query()
@@ -1635,7 +1525,6 @@ class BookingSuperAdminManagementService
             ->all();
     }
 
-    /** Who may replace the הנחיות PDF the requester opens. */
     public static function mayEditGuidelines(?User $user): bool
     {
         return $user !== null && (
@@ -1667,7 +1556,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** Replace the blank form the requester of this booking type downloads, fills by hand and scans back in. */
     public function uploadFormTemplate(UploadedFile $file, int $bookingTypeId): HttpStatusCodeEnum
     {
         $key = AttachmentGuidance::templateKey($bookingTypeId);
@@ -1691,7 +1579,6 @@ class BookingSuperAdminManagementService
         }
     }
 
-    /** The super admin, or whoever holds the commander's or the ביטחון מידע officer's permission on the type. */
     public static function administersForm(?User $user, int $bookingTypeId): bool
     {
         if ($user === null) {
@@ -1708,7 +1595,6 @@ class BookingSuperAdminManagementService
             || array_intersect(array_map(fn (string $prefix): string => $prefix . $bookingTypeId, PermissionEnum::commanderPrefixes()), $names) !== [];
     }
 
-    /** Exactly when PUT update-attachments would accept the change: never on a camp type or one that takes no attachments. */
     public static function mayEditAttachmentsRequired(?User $user, int $bookingTypeId): bool
     {
         return BookingTypeEnum::allowsRequesterAttachments($bookingTypeId)
@@ -1716,7 +1602,6 @@ class BookingSuperAdminManagementService
             && self::administersForm($user, $bookingTypeId);
     }
 
-    /** Whether the requester of this type must attach a file. A web-form rule only: the mobile app is not told. */
     public function updateAttachmentsRequired(int $bookingTypeId, bool $isRequired): HttpStatusCodeEnum
     {
         try {
@@ -1756,5 +1641,4 @@ class BookingSuperAdminManagementService
             return HttpStatusCodeEnum::INTERNAL_SERVER_ERROR;
         }
     }
-
 }

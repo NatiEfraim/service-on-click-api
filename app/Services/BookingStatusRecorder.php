@@ -54,7 +54,6 @@ class BookingStatusRecorder
             'source' => $source,
             'correlation_id' => $correlationId,
             'user_id' => $actor?->id,
-            // Not an echo of an entry from the mobile app.
             'is_exported' => false,
         ]);
     }

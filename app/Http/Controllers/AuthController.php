@@ -27,7 +27,6 @@ class AuthController extends Controller
         return $this->authService->loginResponse($user);
     }
 
-    /** Revoke the token and forget its cookie. */
     public function logout(Request $request): JsonResponse
     {
         return $this->authService->logoutResponse($request->user());

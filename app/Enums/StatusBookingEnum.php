@@ -14,15 +14,12 @@ enum StatusBookingEnum: int
     case COMPLETED  = 5;
     case CANCELED_BY_USER  = 6;
     case CANCELED_BY_APPROVER  = 7;
-    //TRANSPORTATION_BOOKING
     case PENDING_FILE  = 8;
     case PENDING_PROCESSING  = 9;
     case PENDING_APPROVED  = 10;
-    //BARBER_BOOKING
     case APPROVED_BY_BARBER  = 11;
     case CANCELED_BY_BARBER  = 12;
     case CANCELED_BY_CHANGING_TIME  = 13;
-    //TRANSPORTATION_BOOKING
     case PROCESSING_BY_CONTROL_OFFICER  = 14;
     case VICE_APPROVER_APPROVED  = 15;
     case VICE_APPROVER_REJECTED  = 16;
@@ -37,7 +34,6 @@ enum StatusBookingEnum: int
     case IN_SERVICE_DESK = 151;
     case AWAITING_INFOSEC_APPROVAL = 152;
 
-    /** Resolves the enum from `statuses.name`. */
     public static function fromStatusName(string $name): ?self
     {
         return match ($name) {
@@ -108,7 +104,6 @@ enum StatusBookingEnum: int
         return $this->value >= self::INTERVIEW_ASSIGNMENT->value;
     }
 
-    /** Display order on the status dashboards. */
     public function getPosition(): int
     {
         return match ($this) {
@@ -178,13 +173,11 @@ enum StatusBookingEnum: int
             || $this->isWaitingForApprover();
     }
 
-    /** Closed: rejected, completed or canceled. */
     public function isTerminal(): bool
     {
         return !$this->canBeCanceledByRestrictionDates();
     }
 
-    /** @return array<int, int> Ids of the closed statuses. */
     public static function terminalIds(): array
     {
         return array_values(array_map(
@@ -266,7 +259,6 @@ enum StatusBookingEnum: int
         return false;
     }
 
-    /** Transitions the roles allow from this status (see Workflow). */
     private function getAllowedTransitions(array $roleFlags, ?int $bookingTypeId = null, ?self $hold = null): array
     {
         return app(Workflow::class)->allowedTransitions($this, $roleFlags, (int) $bookingTypeId, $hold);
@@ -304,7 +296,6 @@ enum StatusBookingEnum: int
         };
     }
 
-
     public function getStatusMessage(): string|null
     {
         return match ($this) {
@@ -338,7 +329,6 @@ enum StatusBookingEnum: int
         };
     }
 
-    /** Status message used in the SMS log sent to S3. */
     public function getStatusMessageToLogSMS(): string|null
     {
         return match ($this) {
@@ -365,7 +355,6 @@ enum StatusBookingEnum: int
         };
     }
 
-    /** Subtitle shown to approvers in the bookings list. */
     public function getSubTitleStatusMessage(): ?string
     {
         return match ($this) {
@@ -397,7 +386,6 @@ enum StatusBookingEnum: int
             default => null,
         };
     }
-
 
     public function getAdditionalMessage(int $bookingTypeId): ?string
     {
@@ -458,14 +446,12 @@ enum StatusBookingEnum: int
     public function isActiveForCapacityValidation(): bool
     {
         return in_array($this, [
-            // CAR_BOOKING, CAR_MAINTENANCE_BOOKING, FOOD_BOOKINGS, etc.
             self::RECEIVED,
             self::PROCESSING,
             self::VICE_APPROVER_APPROVED,
             self::VICE_APPROVER_REJECTED,
             self::APPROVED,
 
-            // TRANSPORTATION_BOOKING specific
             self::PENDING_FILE,
             self::PENDING_PROCESSING,
             self::PENDING_APPROVED,
@@ -475,7 +461,6 @@ enum StatusBookingEnum: int
 
             self::WAITING_FOR_EXTERNAL_PARTY,
 
-            // BARBER_BOOKING specific
             self::APPROVED_BY_BARBER,
         ], true);
     }

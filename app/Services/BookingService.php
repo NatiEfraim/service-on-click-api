@@ -56,7 +56,6 @@ class BookingService
             }
 
             return new ShowBookingResource($booking);
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();

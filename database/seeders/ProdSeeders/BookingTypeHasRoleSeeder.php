@@ -11,7 +11,6 @@ use Illuminate\Database\Seeder;
 
 class BookingTypeHasRoleSeeder extends Seeder
 {
-    /** Roles on every booking type but the barber's; each gets a "{role}_{booking_type_id}" permission. @var array<int> */
     private array $commonRoleIds = [
         RoleEnum::ADMIN->value,
         RoleEnum::APPROVER->value,
@@ -19,12 +18,6 @@ class BookingTypeHasRoleSeeder extends Seeder
         RoleEnum::USER->value,
     ];
 
-    /**
-     * BARBER_BOOKING has one step - the barber answers a received booking (approve 11, reject 12) - and the one who answers is its APPROVER:
-     * approver_5. The admin of the type holds that turn too, as on every type. There is no vice approver: nobody has a step before the approver's, so
-     * no vice_approver_5 permission is created, the roles screens offer only the approver flag for this type and Workflow gives that role the buttons.
-     * @var array<int>
-     */
     private array $barberRoleIds = [
         RoleEnum::ADMIN->value,
         RoleEnum::APPROVER->value,
@@ -45,8 +38,6 @@ class BookingTypeHasRoleSeeder extends Seeder
                 ]);
             }
 
-            // On a database seeded before the roles of a type changed, drop the roles the type no longer has (a permission already created for one
-            // stays until the database is rebuilt: nobody is revoked here).
             BookingTypeHasRole::query()
                 ->where('booking_type_id', $bookingType->id)
                 ->whereNotIn('role_id', $roleIds)
@@ -54,20 +45,16 @@ class BookingTypeHasRoleSeeder extends Seeder
         }
     }
 
-    /** Infosec types: USER submits, INFOSEC_OFFICER handles, ADMIN_INFOSEC commands. No generic ADMIN/APPROVER/VICE_APPROVER. @var array<int> */
     private array $infosecRoleIds = [
         RoleEnum::USER->value,
         RoleEnum::INFOSEC_OFFICER->value,
         RoleEnum::ADMIN_INFOSEC->value,
     ];
 
-    /** Infosec booking type ids (resolved once and cached). @var array<int>|null */
     private ?array $infosecIds = null;
 
-    /** @return array<int> Every role the booking type has. */
     private function roleIdsByBookingType(int $bookingTypeId): array
     {
-        // A type with a route of its own (the clearance grant) has the route's requester, owner and handler roles - nothing of the approver chain.
         if (($route = RouteRegistry::byBookingTypeId()[$bookingTypeId] ?? null) !== null) {
             return array_values(array_unique(array_map(
                 fn (RoleEnum $role): int => $role->value,
@@ -89,7 +76,6 @@ class BookingTypeHasRoleSeeder extends Seeder
         ];
     }
 
-    /** @return array<int> */
     private function getInfosecIds(): array
     {
         if ($this->infosecIds === null) {
@@ -103,10 +89,8 @@ class BookingTypeHasRoleSeeder extends Seeder
         return $this->infosecIds;
     }
 
-    /** @return array<int> Roles on top of $commonRoleIds, only for specific booking types. */
     private function extraRoleIdsByBookingType(int $bookingTypeId): array
     {
-        // A type whose route starts at a control officer (transportation 6, in-unit food 7): Workflow::hasControlOfficerStage reads this link.
         $controlOfficerRole = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
 
         return $controlOfficerRole === null ? [] : [$controlOfficerRole->value];

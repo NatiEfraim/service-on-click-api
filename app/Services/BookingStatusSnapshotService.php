@@ -10,11 +10,6 @@ use App\Traits\HatchExportable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
-/**
- * The booking status file to the FTP (exportBookingStatusJson:ftp): the bookings whose bookings.is_status_exported is
- * false, and then their flag turns true. The bucket export of the same rows is BookingStatusExportService. A new status
- * turns the flag back to false, together with the booking's version (BookingStatusRecorder).
- */
 class BookingStatusSnapshotService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -85,7 +80,6 @@ class BookingStatusSnapshotService
         });
     }
 
-    /** Writes the day's file: the bookings waiting now, beside the ones the FTP export already sent today. */
     public function run(array &$waiting = [], ?int $bookingTypeId = null, ?int $statusId = null): array
     {
         [$rows, $waiting] = $this->statusExport->waitingRows($bookingTypeId, $statusId);

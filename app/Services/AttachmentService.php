@@ -29,7 +29,6 @@ class AttachmentService
         'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', false],
     ];
 
-    /** Extensions to look for by kind, most likely first. */
     private const EXTENSIONS = [
         self::KIND_IMAGE => ['jpg', 'jpeg', 'png', 'webp', 'gif'],
         self::KIND_FILE => ['pdf', 'docx', 'xlsx', 'pptx', 'jpg', 'jpeg', 'png'],
@@ -197,7 +196,6 @@ class AttachmentService
         ]);
     }
 
-    /** @return class-string<File>|class-string<Image> */
     private function model(string $kind): string
     {
         return $kind === self::KIND_FILE ? File::class : Image::class;
@@ -212,7 +210,6 @@ class AttachmentService
             : Image::query()->create(['name' => $name, 'path' => $path, 'file_name' => $name]);
     }
 
-    /** The extension of a key when it is a served type, else null. */
     private function extensionOf(string $key): ?string
     {
         return self::servedExtension($key);

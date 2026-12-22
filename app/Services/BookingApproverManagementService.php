@@ -49,13 +49,9 @@ class BookingApproverManagementService
         $this->authUser = Auth::user();
     }
 
-
-
     public function getBookingsDashboard(string $bookingType, array $filters, array $viceApproversUuids): HttpStatusCodeEnum|array
     {
         try {
-
-          
             $totalBookings = 0;
             $formattedFilters = $this->formatFilters($filters);
 
@@ -121,10 +117,7 @@ class BookingApproverManagementService
         array $viceApproversUuids = [],
         array $statusIds = []
     ): array|HttpStatusCodeEnum {
-
         try {
-
-       
             $bookingType = BookingType::where('name', BookingTypeEnum::normalizeBookingTypeName($bookingType))->first();
             if (is_null($bookingType)) {
                 return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
@@ -160,7 +153,6 @@ class BookingApproverManagementService
                 'dashboard' => $formatted,
                 'booking_type' => $bookingType,
             ];
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -171,7 +163,6 @@ class BookingApproverManagementService
     public function getViceApprovers(int $bookingTypeId): HttpStatusCodeEnum|array
     {
         try {
-
             $handlerPermission = $bookingTypeId === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()
                 ? PermissionEnum::APPROVER
                 : PermissionEnum::VICE_APPROVER;
@@ -186,7 +177,6 @@ class BookingApproverManagementService
                     ];
                 })
                 ->toArray();
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -201,10 +191,7 @@ class BookingApproverManagementService
         array $filters,
         ?string $serialNumber = null
     ): HttpStatusCodeEnum|AnonymousResourceCollection|array {
-
-
         try {
-
             $bookingQuery = Booking::with([
                 'bookingType',
                 'status',
@@ -241,7 +228,6 @@ class BookingApproverManagementService
             }
 
             if (!empty($viceApproversUuids)) {
-
                 $viceApproversIds = User::whereIn('uuid', $viceApproversUuids)->get()->pluck('id')->toArray();
 
                 $bookingQuery->whereHas('viceApprovers', function ($bookingQuery) use ($viceApproversIds) {
@@ -249,8 +235,8 @@ class BookingApproverManagementService
                 });
             }
 
-            $from = $filters['from'] ?? null; // "d-m-Y"
-            $to = $filters['to'] ?? null; // "d-m-Y"
+            $from = $filters['from'] ?? null;
+            $to = $filters['to'] ?? null;
 
             $fromAt = $from ? Carbon::createFromFormat('d-m-Y', $from)->startOfDay() : null;
             $toAt = $to ? Carbon::createFromFormat('d-m-Y', $to)->endOfDay() : null;
@@ -267,7 +253,6 @@ class BookingApproverManagementService
                 ->paginate(PaginationEnum::PER_PAGE->value);
 
             return BookingResource::collection($bookings);
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -278,7 +263,6 @@ class BookingApproverManagementService
     public function getSystemReferences(string $bookingType): array|HttpStatusCodeEnum
     {
         try {
-
             $bookingTypeId = BookingTypeEnum::getBookingTypeIdFromRouteName($bookingType);
 
             if (is_null($bookingTypeId)) {
@@ -307,7 +291,6 @@ class BookingApproverManagementService
                 'system_references' => $systemReferences,
                 'statement' => $interpolatedStatement,
             ]))->resolve();
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -315,19 +298,14 @@ class BookingApproverManagementService
         }
     }
 
-   
-
     public function getBarberBookingDate(string $dateQuery = null): HttpStatusCodeEnum|AnonymousResourceCollection|array
     {
-
         try {
-
             if ($dateQuery !== null && !Carbon::hasFormat($dateQuery, 'Y-m-d')) {
                 return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
             } else if ($dateQuery) {
                 $dateQuery = Carbon::createFromFormat('Y-m-d', $dateQuery)->toDateString();
             }
-
 
             $serviceHours = $this->barberServiceHours();
             $breakHours = $this->barberBreakHours();
@@ -383,7 +361,6 @@ class BookingApproverManagementService
                 ],
                 $dates,
             );
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -391,12 +368,9 @@ class BookingApproverManagementService
         }
     }
 
-
     public function getOrderBarberBooking(string $dateQuery = null, int $id = null, $statusBookingId = null): HttpStatusCodeEnum|AnonymousResourceCollection
     {
-
         try {
-
             $statusIds = $statusBookingId
                 ? [(int) $statusBookingId]
                 : $this->getStatusIdsByBookingType(BookingTypeEnum::BARBER_BOOKING->getBookingTypeId());
@@ -425,7 +399,6 @@ class BookingApproverManagementService
                 ->get();
 
             return BarberOrderBookingResource::collection($barberBookings);
-
         } catch (\Exception $e) {
             Log::error($e->getMessage());
             $this->storageService->logToS3();
@@ -436,11 +409,9 @@ class BookingApproverManagementService
     public function updateSystemReferences(array $updatedDetails = []): array|HttpStatusCodeEnum
     {
         try {
-
             DB::beginTransaction();
 
             foreach ($updatedDetails as $id => $fields) {
-
                 $record = SystemReference::where('id', $id)->where('unit_id', Auth::user()->unit_id)->first();
 
                 $currentDetails = $record->decodedValue();
@@ -448,7 +419,6 @@ class BookingApproverManagementService
                 $after = [];
 
                 foreach ($fields as $key => $value) {
-
                     if (array_key_exists($key, $currentDetails)) {
                         if (
                             SystemReferenceEnum::isRestrictionDatesReference(
@@ -457,7 +427,6 @@ class BookingApproverManagementService
                             )
                             && is_array($value)
                         ) {
-
                             $synced = $this->syncBookingRestrictionDates(
                                 bookingTypeId: (int) $record->booking_type_id,
                                 dates: $value,
@@ -473,8 +442,6 @@ class BookingApproverManagementService
                     }
                 }
 
-                // Saved as it was: the record stays as it is, sent or waiting. Otherwise it waits for the next export - said
-                // here and not left to the save, since blocked dates are rows of their own and leave the record the same.
                 if ($before !== $after) {
                     $record->update(['value' => json_encode($currentDetails)]);
                     $record->markChanged();
@@ -513,7 +480,6 @@ class BookingApproverManagementService
         }
     }
 
-
     private function getStatusIdsByBookingType(int $bookingTypeId): array
     {
         return BookingTypeHasStatus::query()
@@ -526,7 +492,6 @@ class BookingApproverManagementService
 
     private function syncBookingRestrictionDates(int $bookingTypeId, array $dates): array
     {
-
         $dates = collect($dates)
             ->filter()
             ->map(function ($date) {
@@ -564,7 +529,6 @@ class BookingApproverManagementService
             ]);
         }
 
-        // A newly blocked date cancels any booking already on it.
         $newlyBlockedDates = array_values(array_diff($dates, $existingDates));
 
         $this->cancelBookingsOnNewlyRestrictedDates(
@@ -577,14 +541,11 @@ class BookingApproverManagementService
         return ['before' => $existingDates, 'after' => $dates];
     }
 
-
-
     private function baseBookingsQuery(
         int $bookingTypeId,
         array $filters,
         array $viceApproversUuids
     ): Builder {
-
         $q = Booking::query()
             ->where('booking_type_id', $bookingTypeId)
             ->where('unit_id', $this->authUser->unit_id);
@@ -611,7 +572,6 @@ class BookingApproverManagementService
         return $q;
     }
 
-
     private function filterQuery($query, $filters): mixed
     {
         foreach ($filters as $filter) {
@@ -628,7 +588,6 @@ class BookingApproverManagementService
                 $query = $query->whereHas('bookingValue', function ($subQuery) use ($filter, $operator, $endDate) {
                     $subQuery->where('form_field_id', $filter['form_field_id'])
                         ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(value, '$[0]')) $operator ?", [$endDate]);
-
                 });
             } else if ($filterIsEndDate) {
                 foreach ($filters as $otherFilter) {
@@ -651,7 +610,6 @@ class BookingApproverManagementService
         return $query;
     }
 
-    /** Merges filter values with form field and operator data. */
     private function formatFilters($filters): mixed
     {
         $filtersIds = [];

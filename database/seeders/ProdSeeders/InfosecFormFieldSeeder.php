@@ -15,18 +15,8 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Form fields of the ביטחון מידע system (types 14-16), allocated inside its own id block
- * (SystemDomainEnum::INFOSEC->fieldRange(), 1001-2999) so neither the mobile app nor the תקשוב system is ever touched
- * when a field is added here. Uses find-or-create keyed by field_name, safe to re-run.
- *
- * The clearance grant (14) is the legacy screen's form: a requester section (פרטים נוספים) with the candidate's details - the ID number
- * looks the person up and fills personal number, names and rank - and a handler section (למילוי על ידי גורמים רלוונטיים) that the
- * coordinators fill during the route (place, date and time of the interview). Field names the workflow addresses are in ClearanceGrantFields.
- */
 class InfosecFormFieldSeeder extends Seeder
 {
-
     public function run(): void
     {
         try {
@@ -44,10 +34,6 @@ class InfosecFormFieldSeeder extends Seeder
         }
     }
 
-    // ---------------------------------------------------------------------------
-    // ביטחון מידע
-    // ---------------------------------------------------------------------------
-
     private function seedClearanceGrantFields(): void
     {
         $id = BookingTypeEnum::CLEARANCE_GRANT_BOOKING->getBookingTypeId();
@@ -57,9 +43,6 @@ class InfosecFormFieldSeeder extends Seeder
 
         $text = fn (string $required): array => ['required' => $required, 'string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'];
 
-        // --- Requester section: פרטים נוספים (positions 10..160) ---
-        // 2026-12-01: the lookup key is the PERSONAL NUMBER - Vatican is keyed by it, so it finds candidates the
-        // system never met; the ID number comes back from Vatican and locks.
         $this->create($id, ClearanceGrantFields::PERSONAL_NUMBER, 'מספר אישי', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין מספר אישי',
             'regex:/^\d{5,9}$/' => 'מספר אישי חייב להכיל 5 עד 9 ספרות',
@@ -70,27 +53,19 @@ class InfosecFormFieldSeeder extends Seeder
         ], position: 20, autofillKey: 'personal_id');
         $this->create($id, ClearanceGrantFields::FIRST_NAME, 'שם פרטי', FieldTypeEnum::TEXT, true, $text('יש להזין שם פרטי'), position: 30, autofillKey: 'first_name');
         $this->create($id, ClearanceGrantFields::LAST_NAME, 'שם משפחה', FieldTypeEnum::TEXT, true, $text('יש להזין שם משפחה'), position: 40, autofillKey: 'last_name');
-        // מותיקן, ניתן לעריכה - Vatican's phone prefills but stays the requester's to correct.
         $this->create($id, 'phone', 'מספר טלפון', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק מספר טלפון',
             PhoneNumber::RULE => 'מספר טלפון לא תקין (נייד 05 או קו 02/03/04/08/09)',
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
-        // מותיקן, נעול - the org placement Vatican's division/branch name; a person it holds none for leaves it to type.
         $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
-        // 2026-12-03: מותיקן but OPEN - a branch is often spelled with digits ("ענף 3") and the registry's spelling is
-        // not always the one the requester needs. Free text with no regex beyond string/max, so 0-9 pass.
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch', autofillLocked: false);
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
-        // 2026-12-02: Vatican's population (חובה/קבע/אזרח/מילואים/יועץ/פטור - mirrored by name in InfosecOptionFieldSeeder)
-        // prefills and locks the choice; a person it holds none for - or a value the list does not offer - leaves the choice to the requester.
         $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג שירות'], position: 90, autofillKey: 'service_type');
         $this->create($id, 'commander_name', 'שם מפקד', FieldTypeEnum::TEXT, true, $text('יש להזין שם מפקד'), position: 100);
         $this->create($id, 'commander_phone', 'נייד מפקד', FieldTypeEnum::TEL, true, [
             'required' => 'יש לספק נייד מפקד',
             PhoneNumber::MOBILE_RULE => 'מספר טלפון נייד לא תקין (חייב להתחיל ב-05)',
         ], position: 110);
-        // Vatican's current classification is OFFERED as the starting choice but never locked: the whole point of
-        // the request may be a higher level (העלאת רמת סיווג), so the requester may change it.
         $this->create($id, ClearanceGrantFields::REQUESTED_LEVEL, 'רמת סיווג נדרשת', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור רמת סיווג נדרשת'], position: 120, autofillKey: 'requested_level', autofillLocked: false);
         $this->create($id, 'preferred_interview_location', 'מיקום מועדף לתחקיר', FieldTypeEnum::SELECT, false, [], position: 130, colSpan: 2);
         $this->create($id, 'candidate_role', 'תפקיד נדרש', FieldTypeEnum::TEXT_AREA, true, [
@@ -108,7 +83,6 @@ class InfosecFormFieldSeeder extends Seeder
             'max:2000' => 'ניתן להזין עד 2000 תווים',
         ], position: 160, colSpan: 4);
 
-        // --- Handler section: למילוי על ידי גורמים רלוונטיים (positions 200..220). "Required" = by the scheduling move, never on submission. ---
         $this->create($id, ClearanceGrantFields::INTERVIEW_LOCATION, 'מקום התחקיר', FieldTypeEnum::TEXT, true, [
             'required' => 'יש להזין את מקום התחקיר',
             'string' => 'פורמט אינו תקין',
@@ -123,8 +97,6 @@ class InfosecFormFieldSeeder extends Seeder
             'date_format:H:i' => 'שעה אינה תקינה (HH:MM)',
         ], position: 220, section: FormSectionEnum::HANDLER);
 
-        // The form before this route had other fields (reason...): on a database that is not rebuilt they leave the form - archived when a
-        // request holds a value for them, deleted otherwise.
         $this->retireOtherFields($id, [
             ClearanceGrantFields::PERSONAL_ID, ClearanceGrantFields::PERSONAL_NUMBER, ClearanceGrantFields::FIRST_NAME, ClearanceGrantFields::LAST_NAME,
             'phone', 'department', 'branch', ClearanceGrantFields::RANK, 'service_type', 'commander_name', 'commander_phone',
@@ -176,13 +148,6 @@ class InfosecFormFieldSeeder extends Seeder
         ]);
     }
 
-    // ---------------------------------------------------------------------------
-    // Helpers
-    // ---------------------------------------------------------------------------
-
-    /**
-     * @param array<string, string> $validations Laravel rule => Hebrew message, stored as an array (the model casts the column; never json_encode here)
-     */
     private function create(
         int $bookingTypeId,
         string $fieldName,
@@ -204,8 +169,6 @@ class InfosecFormFieldSeeder extends Seeder
             ->where('field_name', $fieldName)
             ->first();
 
-        // Every ביטחון מידע field lives inside its own block; a row outside it means an un-renumbered database or a
-        // cross-system mixup - stop loudly instead of corrupting another system's id space.
         [$floor, $ceiling] = SystemDomainEnum::INFOSEC->fieldRange();
 
         if ($formField && ((int) $formField->id < $floor || (int) $formField->id > $ceiling)) {
@@ -229,7 +192,6 @@ class InfosecFormFieldSeeder extends Seeder
             'field_type_id' => $fieldType->getFieldTypeId(),
             'is_required' => $required,
             'field_validations' => $validations === [] ? null : $validations,
-            // Requester fields are not corrected after submission; handler fields are written during the route.
             'editable' => $section === FormSectionEnum::HANDLER,
             'is_input' => false,
             'is_active' => true,
@@ -243,7 +205,6 @@ class InfosecFormFieldSeeder extends Seeder
         ])->save();
     }
 
-    /** Fields of the type/unit that are not in the list any more: archived when a request holds a value for them, deleted otherwise. @param array<int, string> $keep */
     private function retireOtherFields(int $bookingTypeId, array $keep): void
     {
         $others = FormField::query()

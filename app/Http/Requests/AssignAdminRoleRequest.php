@@ -13,7 +13,6 @@ use Illuminate\Validation\Validator;
 
 class AssignAdminRoleRequest extends FormRequest
 {
-    /** 7 to 8 digits, as returned by the ADFS login. */
     private const PERSONAL_NUMBER_REGEX = '/^\d{7,8}$/';
 
     public function authorize(): bool
@@ -42,11 +41,9 @@ class AssignAdminRoleRequest extends FormRequest
                 Rule::in(array_column(UnitEnum::cases(), 'value')),
                 Rule::exists('units', 'id')->where('in_system', true),
             ],
-            // Optional; kept in the audit log.
             'reason' => 'nullable|string|max:500',
             'role_assignments' => 'required|array|min:1',
             'role_assignments.*.booking_type_id' => 'required|integer|exists:booking_types,id',
-            // At least one commander flag per row; each flag that IS sent must be a boolean.
             'role_assignments.*' => ['array', function (string $attribute, $value, \Closure $fail): void {
                 if (is_array($value) && array_intersect_key($value, BookingSuperAdminManagementService::commanderFlags()) === []) {
                     $fail('אחד או יותר מהנתונים שנשלחו אינו תקין.');
@@ -57,9 +54,6 @@ class AssignAdminRoleRequest extends FormRequest
                 ->all(),
         ];
     }
-
-
-
 
     public function messages(): array
     {
@@ -107,5 +101,4 @@ class AssignAdminRoleRequest extends FormRequest
             }
         });
     }
-
 }

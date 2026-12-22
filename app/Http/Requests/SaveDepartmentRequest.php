@@ -12,20 +12,17 @@ class SaveDepartmentRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
             'name' => [$this->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:100'],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:100'],
-            // What the mobile application knows the department by; OrgRules checks the characters and that nobody else has them.
             'application_id' => ['sometimes', 'nullable', 'integer'],
             'application_name' => ['sometimes', 'nullable', 'string', 'max:40'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         return [

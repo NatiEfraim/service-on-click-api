@@ -13,8 +13,8 @@ return new class extends Migration
             $table->string('name');
             $table->string('display_name');
             $table->string('path');
-            $table->string('file_name'); // original upload name; 'name' is the stored random name
-            $table->boolean('is_downloaded')->default(false); // zipped into the bucket's export-files folder
+            $table->string('file_name');
+            $table->boolean('is_downloaded')->default(false);
             $table->timestamps();
         });
     }

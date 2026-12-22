@@ -16,7 +16,6 @@ class StatusTimelineService
 
         $intervals = [];
 
-        // and the logs of finished bookings need not stay in memory.
         foreach ($bookings->chunk(2000) as $chunk) {
             $logs = ApplicationLog::query()
                 ->whereIn('booking_id', $chunk->modelKeys())

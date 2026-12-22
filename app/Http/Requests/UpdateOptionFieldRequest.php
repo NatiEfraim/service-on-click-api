@@ -4,14 +4,12 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-
 class UpdateOptionFieldRequest extends FormRequest
 {
     public function authorize(): bool
     {
         return true;
     }
-
 
     protected function prepareForValidation(): void
     {
@@ -34,8 +32,6 @@ class UpdateOptionFieldRequest extends FormRequest
 
     public function rules(): array
     {
-
-
         return [
             'form_field_id' => ['required', 'integer', 'exists:form_fields,id'],
             'option_id' => ['nullable', 'integer', 'exists:option_fields,id'],
@@ -46,9 +42,7 @@ class UpdateOptionFieldRequest extends FormRequest
             'is_input' => ['nullable', 'boolean'],
             'code' => ['sometimes', 'nullable', 'string', 'max:50', 'regex:/^[a-zA-Z0-9_\-]+$/'],
         ];
-
     }
-
 
     public function messages(): array
     {
@@ -82,16 +76,11 @@ class UpdateOptionFieldRequest extends FormRequest
             'code.max' => 'קוד האפשרות יכול להכיל אותיות באנגלית, ספרות, קו תחתון ומקף בלבד (עד 50 תווים)',
             'code.regex' => 'קוד האפשרות יכול להכיל אותיות באנגלית, ספרות, קו תחתון ומקף בלבד (עד 50 תווים)',
         ];
-
     }
-
 
     private function validateSelectOptionsRecursive(int $formFieldId, array $data, array $multySelectedOptions = []): bool
     {
-
-        
         foreach ($data as $option) {
-           
             if (
                 !(array_key_exists('has_category', $option))
                 || (!array_key_exists('option_id', $option) && !array_key_exists('option_name', $option))

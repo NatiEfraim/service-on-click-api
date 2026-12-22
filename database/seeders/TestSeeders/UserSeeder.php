@@ -10,7 +10,6 @@ use App\Models\BookingTypeHasRole;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
-/** Users for local development: the team (log in with the personal number) and a few people who place bookings. */
 class UserSeeder extends Seeder
 {
     public function run(): void
@@ -24,7 +23,6 @@ class UserSeeder extends Seeder
             ['full_name' => 'לירן אסלן', 'personal_id' => '038156246', 'phone' => '0524322023', 'personal_number' => '99801758', 'role' => RoleEnum::SUPER_ADMIN],
             ['full_name' => 'קארין יעקב', 'personal_id' => '315852525', 'phone' => '0509029409', 'personal_number' => '1585252', 'role' => RoleEnum::SUPER_ADMIN],
             ['full_name' => 'יניב ביטון', 'personal_id' => '040953390', 'phone' => '0529461712', 'personal_number' => '6999168', 'role' => RoleEnum::ADMIN],
-            // People from the mobile project, here only as plain users.
             ['full_name' => 'נתן חיים מססה', 'personal_id' => '213103088', 'phone' => '0533363586', 'personal_number' => '8883898', 'role' => RoleEnum::USER],
             ['full_name' => 'אוראל בושארי', 'personal_id' => '301268629', 'phone' => '0546658545', 'personal_number' => '9819516', 'role' => RoleEnum::USER],
             ['full_name' => 'ישראל אורלקר', 'personal_id' => '034879304', 'phone' => '0549743172', 'personal_number' => '9802982', 'role' => RoleEnum::USER],
@@ -58,11 +56,6 @@ class UserSeeder extends Seeder
         $this->seedControlOfficers();
     }
 
-    /**
-     * The רמ"ד תו"ב of in_unit_food_booking.xlsx, shared with the mobile PilotUserSeeder::CONTROL_OFFICERS by personal_id - the
-     * same seven people the importInUnitFoodBooking:xlsx command keeps: TRANSPORTATION_CONTROL_OFFICER (6) and
-     * OUT_UNIT_FOOD_CONTROL_OFFICER (7) with their permission, user_11, and their department (DepartmentEnum).
-     */
     private function seedControlOfficers(): void
     {
         $inUnitFoodPermission = RoleEnum::USER->toPermissionEnum()->keyForBooking(BookingTypeEnum::IN_UNIT_FOOD_BOOKING);
@@ -78,7 +71,6 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($controlOfficers as $controlOfficer) {
-            // Matched by the ID number (the others' personal numbers arrive with the users xlsx imports and are kept as found).
             $user = User::where('personal_id', $controlOfficer['personal_id'])->first() ?? new User();
 
             $user->fill([
@@ -102,8 +94,6 @@ class UserSeeder extends Seeder
                 $user->givePermissionTo($inUnitFoodPermission);
             }
 
-            // The five veterans were once seeded as vice approvers of these very types; a רמ"ד תו"ב is department-scoped
-            // only while holding no vice-approver grant of the type, so the leftovers are stripped wherever this runs.
             foreach (RoleEnum::controlOfficerRoles() as $controlOfficerRole) {
                 $leftover = RoleEnum::VICE_APPROVER->toPermissionEnum()->keyForBooking($controlOfficerRole->controlOfficerBookingType());
 
@@ -121,13 +111,6 @@ class UserSeeder extends Seeder
         }
     }
 
-    /**
-     * The role with its "{role}_{booking type id}" permissions - and, for every management role, the plain user role with
-     * user_{id} on the same types, so whoever manages a type can also open its requests (admin_1 comes with user_1, and so
-     * on). Only where the type takes the plain user: the clearance grant has its own requester role and no user_14 exists.
-     * The super admin keeps no per-type permissions, as everywhere.
-     * Shared with users:reset --personalId (ResetUsersCommand), so both paths give the same guarantee.
-     */
     public static function assignRoleWithRequesterGrants(User $user, RoleEnum $roleEnum): void
     {
         $user->assignRole($roleEnum->value);

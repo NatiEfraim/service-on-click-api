@@ -22,7 +22,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         $user = Auth::user();
         $bookingTypeId = (int) $this->input('booking_type_id');
 
-        // No booking type yet: the validation says so.
         if ($user === null || $bookingTypeId <= 0) {
             return true;
         }
@@ -39,7 +38,6 @@ class UpdateSystemReferenceRequest extends FormRequest
     public function rules(): array
     {
         try {
-
             $rules = [
                 'booking_type_id' => ['required', 'integer', 'exists:booking_types,id'],
                 'details_values' => ['required', 'array'],
@@ -80,7 +78,6 @@ class UpdateSystemReferenceRequest extends FormRequest
             if ($timeRangeError !== null) {
                 throw ValidationException::withMessages(['message' => $timeRangeError]);
             }
-
         } catch (ValidationException $ve) {
             throw $ve;
         } catch (\Exception $e) {
@@ -227,7 +224,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         };
     }
 
-    /** An empty key set means "unconstrained". */
     private function validateAllowedKeys(array $fields, array $allowedKeys): bool
     {
         if ($allowedKeys === []) {
@@ -288,7 +284,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         return (int) $driversAmount >= 1;
     }
 
-    /** Days from today, a whole number of at least 1. */
     private function validateMaxAdvanceDays(array $fields): bool
     {
         if (!$this->validateAllowedKeys($fields, ['max_advance_days'])) {
@@ -321,7 +316,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         return true;
     }
 
-    /** count_businsday is a plain boolean, not a checkbox array. */
     private function isValidSystemReferenceFieldValue(SystemReferenceEnum $enum, int $fieldTypeId, mixed $value): bool
     {
         return match ($enum) {
@@ -339,7 +333,6 @@ class UpdateSystemReferenceRequest extends FormRequest
     private function validateServiceAndBreakHours(int $bookingTypeId, array $details): ?string
     {
         foreach ($this->serviceAndBreakHoursPairs() as [$serviceHoursEnum, $breakHoursEnum]) {
-
             $serviceHours = $this->resolveTimeRange(
                 bookingTypeId: $bookingTypeId,
                 enum: $serviceHoursEnum,
@@ -420,7 +413,6 @@ class UpdateSystemReferenceRequest extends FormRequest
         return ['start' => $start, 'end' => $end];
     }
 
-    /** "HH:MM" to minutes since midnight; null when invalid. */
     private function toMinutesOfDay(mixed $time): ?int
     {
         if (!is_string($time) || !preg_match('/^(\d{1,2}):(\d{2})$/', $time, $matches)) {

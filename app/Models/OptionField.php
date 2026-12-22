@@ -24,7 +24,6 @@ class OptionField extends Model
         'department_id',
     ];
 
-
     protected $casts = [
         'has_category' => 'boolean',
         'is_input' => 'boolean',
@@ -36,7 +35,6 @@ class OptionField extends Model
         'created_at',
         'updated_at',
     ];
-
 
     public const MOBILE_SHARED_MAX = 10000;
     public const WEB_CREATED_FLOOR = 50001;
@@ -69,7 +67,6 @@ class OptionField extends Model
         });
     }
 
-
     public function formField()
     {
         return $this->belongsTo(FormField::class, 'form_field_id');
@@ -90,7 +87,6 @@ class OptionField extends Model
         return $this->belongsTo(OptionField::class, 'option_field_id');
     }
 
-    /** Active child options. */
     public function childOptionField()
     {
         return $this->hasMany(OptionField::class, 'option_field_id')->where('option_fields.is_active', true);
@@ -99,5 +95,4 @@ class OptionField extends Model
     {
         return $this->hasMany(BookingValue::class);
     }
-
 }

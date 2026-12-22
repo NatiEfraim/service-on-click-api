@@ -25,8 +25,6 @@ Route::controller(AuthController::class)->group(function () {
     Route::get('/user', [UserController::class, 'user'])->middleware(['auth:api', 'throttle:api']);
 });
 
-
-
 Route::controller(BookingController::class)
     ->prefix('bookings')
     ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
@@ -41,17 +39,14 @@ Route::controller(RequesterController::class)
         Route::prefix('requester')->group(function () {
             Route::get('/catalog', 'catalog');
             Route::get('/form/{bookingTypeId}', 'form')->whereNumber('bookingTypeId');
-            // A personal-data oracle: its own, tighter limit.
             Route::get('/person-lookup', 'personLookup')->middleware('throttle:20,1');
             Route::get('/infosec-guidelines', 'infosecGuidelines');
-            // The blank form of a type, for the requester to fill in by hand and scan back as an attachment.
             Route::get('/form-template/{bookingTypeId}', 'formTemplate')->whereNumber('bookingTypeId');
             Route::get('/counters', 'counters');
             Route::get('/ranks', 'ranks');
         });
         Route::post('/bookings/{bookingTypeId}', 'store')->whereNumber('bookingTypeId');
     });
-
 
 Route::controller(BookingApproverManagementController::class)
     ->prefix('bookings-approver-management')
@@ -66,7 +61,6 @@ Route::controller(BookingApproverManagementController::class)
         Route::get('/barber-bookings/order-bookings', 'getOrderBarberBooking');
         Route::put('/system-references', 'updateSystemReferences');
     });
-
 
 Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|transportation_control_officer|out_unit_food_control_officer|infosec_officer|ict_handler|admin_ict|admin_infosec|interview_coordinator'])
     ->prefix('bookings-approver-management')
@@ -108,14 +102,11 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
         Route::get('/handlers', [BookingAdminManagementController::class, 'getHandlers']);
     });
 
-// The three system commanders and the super admin: users, roles, reports and targets - each scoped by the services
-// to the booking types the signed-in commander owns.
 Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|admin_infosec'])
     ->group(function () {
         Route::controller(UserController::class)
             ->prefix('users')
             ->group(function () {
-                // A new person, filled from Vatican's details: the super admin's alone (2026-12-22).
                 Route::get('/lookup-vatican', 'lookupVatican')->middleware('role:super_admin');
                 Route::get('/{identifier?}', 'index');
                 Route::post('/', 'store')->middleware('role:super_admin');
@@ -145,8 +136,6 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                     Route::post('/export', 'export');
                 });
 
-            // A person's department, their phone, their rank while Vatican gives none, and the ranks to pick from: the
-            // super admin's alone (2026-12-22). A commander sees the details and changes roles only.
             Route::middleware('role:super_admin')->group(function () {
                 Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
                 Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
@@ -198,20 +187,17 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
             Route::delete('/remove-option/{formFieldId}', 'removeOption');
         });
 
-        // Super admin: run a nightly Vatican sync now (one at a time per kind).
         Route::controller(VaticanSyncController::class)->group(function () {
             Route::post('/vatican/sync-units', 'syncUnits');
             Route::post('/vatican/sync-ranks', 'syncRanks');
             Route::post('/vatican/sync-users', 'syncUsers');
             Route::post('/vatican/sync-users/preview', 'previewUsers');
-            // The sync screen's polling: what is running, and how one run ended.
             Route::get('/vatican/sync-runs/active', 'activeRuns');
             Route::get('/vatican/sync-runs/{id}', 'showRun')->whereNumber('id');
         });
 
         Route::controller(ManagementOrgController::class)->group(function () {
             Route::get('/org', 'listing');
-            // Super admin: a user's unit (and the department within it).
             Route::put('/users/{uuid}/unit', 'setUserUnit')->whereUuid('uuid');
             Route::get('/org/vatican-units', 'vaticanUnits');
             Route::get('/org/ranks', 'ranks');
@@ -259,7 +245,6 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin'])
                 Route::match(['get', 'post'], '/import-booking-json', 'importBookingJson');
                 Route::match(['get', 'post'], '/import-application-log-json', 'importApplicationLogJson');
                 Route::match(['get', 'post'], '/import-files', 'importFiles');
-                // Files chosen in the browser instead of fetched from the hatch.
                 Route::post('/upload', 'upload');
             });
     });

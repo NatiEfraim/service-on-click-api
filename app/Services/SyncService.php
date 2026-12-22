@@ -115,7 +115,6 @@ class SyncService
                     'status_source' => 'external',
                     'status_changed_at' => now(),
                     'version' => (int) $booking->version + 1,
-                    // The mobile app has this status already: nothing is sent.
                     'is_status_exported' => true,
                 ])->save();
 

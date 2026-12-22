@@ -35,13 +35,11 @@ class ManagementInsightController extends Controller
         return response()->json(['data' => $this->metricsService->overview($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** The main screen: the figures of every booking type the person has there. */
     public function statistics(): JsonResponse
     {
         return response()->json(['data' => $this->dashboardService->statistics($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Where the bookings wait (?days, ?types, ?unit). */
     public function bottlenecks(Request $request): JsonResponse
     {
         return response()->json(['data' => $this->metricsService->bottlenecks($this->accessScope(), $request->only(['days', 'types', 'unit']))], Response::HTTP_OK);
@@ -59,7 +57,6 @@ class ManagementInsightController extends Controller
         return response()->json(['data' => $this->dashboardService->home($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** Report rows for the filters sent; admin and super admin. */
     public function reports(Request $request): JsonResponse
     {
         return response()->json(['data' => $this->reportService->rows($this->accessScope(), $request->query())], Response::HTTP_OK);

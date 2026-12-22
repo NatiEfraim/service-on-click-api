@@ -26,7 +26,6 @@ final class StatusConflictResolver
             return self::APPLY;
         }
 
-        // We approved and the mobile app carried it on to completion.
         if ($incoming === StatusBookingEnum::COMPLETED->value && in_array($local, [StatusBookingEnum::APPROVED->value, StatusBookingEnum::APPROVED_BY_BARBER->value], true)) {
             return self::APPLY;
         }

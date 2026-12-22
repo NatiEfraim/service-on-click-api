@@ -17,7 +17,6 @@ class ActionType extends Model
         'created_at',
     ];
 
-
     public function applicationLog()
     {
         return $this->hasMany(ApplicationLog::class);

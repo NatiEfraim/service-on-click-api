@@ -12,23 +12,8 @@ use App\Models\OptionField;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
-/**
- * The web rows of the mobile-owned "בחירת רמ"ד תו"ב" selects on the OUT-unit food (10) and transportation (8) forms,
- * PINNED to the exact mobile ids (fields 106/107, options 351-356 / 357-362): the b2r booking files carry these raw
- * ids and ImportBookingService maps by id, like every other shared field. The mobile app owns the fields - it decides
- * which options a requester may pick (its option_field_has_users table) - and the web only displays the imported
- * choice, so they are seeded INACTIVE (never on the web forms or the field-management screens) with ACTIVE option rows.
- * Mobile flow-switch round of 2026-11-25 (after the relabel round the same day): field 106 moved IN PLACE from
- * in-unit (11) to out-unit food (10) with the new field_name, and a SIXTH group 'ליד' was appended per field - a
- * fresh mobile seed now lays the options as 351-356 under field 106 and 357-362 under field 107 (verified against
- * the live mobile DB).
- * Departments round of 2026-11-26: every option stands for a department (option_fields.department_id, DepartmentEnum,
- * the same ids on the mobile app) and carries the department's name ('ליד' -> 'לי"ד', 'אדרת' -> 'אדר"ת', renamed in
- * place); the bookings of both types get the department of their chosen option (bookings.department_id).
- */
 class ViceApproverHandlerFieldSeeder extends Seeder
 {
-    /** The options' departments in mobile id order: 351-356 under field 106, 357-362 under field 107. */
     private const OPTION_DEPARTMENTS = [
         DepartmentEnum::ECONOMY_AND_HQ,
         DepartmentEnum::BORDERS_AND_EXPOSURE,
@@ -62,7 +47,6 @@ class ViceApproverHandlerFieldSeeder extends Seeder
         }
     }
 
-    /** Bookings of the field's type without a department get the department of the option chosen in this field. */
     private function backfillBookingDepartments(FormField $formField): void
     {
         $rows = DB::table('booking_values')
@@ -79,7 +63,6 @@ class ViceApproverHandlerFieldSeeder extends Seeder
         }
     }
 
-    /** Upserts the field at its pinned mobile id; a row in the way means an un-renumbered database - stop loudly. */
     private function pinField(int $fieldId, int $bookingTypeId, string $fieldName, int $position): FormField
     {
         $formField = FormField::query()
@@ -116,24 +99,18 @@ class ViceApproverHandlerFieldSeeder extends Seeder
         $formField->fill([
             'field_display_name' => 'בחירת רמ"ד תו"ב',
             'field_type_id' => FieldTypeEnum::SELECT->value,
-            // The mobile validates ('יש לבחור רמ"ד תו"ב'); here the field is display-only, so no rules and not required.
             'field_validations' => null,
             'editable' => 0,
             'is_required' => 0,
             'is_input' => 0,
             'payload_section_id' => PayloadSectionEnum::NONE->value,
             'position' => $position,
-            // Display-only: never offered on the web forms or the field-management screens.
             'is_active' => 0,
         ])->save();
 
         return $formField;
     }
 
-    /**
-     * Upserts one option at its pinned mobile id with its department, active so the imported choice resolves and displays.
-     * An existing row is matched by its department (its old name included: 'ליד' is LID), so a rename never trips the checks.
-     */
     private function pinOption(int $optionId, FormField $formField, DepartmentEnum $department): void
     {
         $standsFor = fn (OptionField $row): bool => (int) $row->department_id === $department->value
