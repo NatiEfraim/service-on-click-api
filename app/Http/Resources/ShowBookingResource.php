@@ -99,6 +99,8 @@ class ShowBookingResource extends JsonResource
             'uuid' => $this->user?->uuid,
             'full_name' => $this->user?->full_name,
             'personal_id' => $this->user?->personal_id,
+            // The requester is found by the ID number the booking came with; their personal number is on their user row.
+            'personal_number' => $this->user?->personal_number,
             'phone' => $this->user?->phone,
         ]);
     }
