@@ -123,12 +123,9 @@ class ApplicationSyncStatusService
             $sent = filter_var($filters['sent_to_application'], FILTER_VALIDATE_BOOLEAN);
 
             if ($sent) {
-                $query->where('is_exported', true)->where('is_status_exported', true)->where('is_updated_value', false);
+                $query->sentToApplication();
             } else {
-                $query->where(fn (Builder $w) => $w
-                    ->where('is_exported', false)
-                    ->orWhere('is_status_exported', false)
-                    ->orWhere('is_updated_value', true));
+                $query->waitingForApplication();
             }
         }
 
@@ -189,7 +186,7 @@ class ApplicationSyncStatusService
             'is_status_exported'   => $statusExported,
             'is_updated_value'     => $valueUpdated,
             // true = fully in sync with the mobile application.
-            'sent_to_application'  => $exported && $statusExported && !$valueUpdated,
+            'sent_to_application'  => $booking->isSentToApplication(),
         ];
     }
 

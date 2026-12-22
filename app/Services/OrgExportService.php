@@ -94,8 +94,10 @@ class OrgExportService
     }
 
     /**
-     * Writes the day's file: for the bucket the units waiting now, for the FTP those beside the ones it already sent today -
-     * a unit that changed again replaces its own object.
+     * Writes the file of this run: the units waiting now - changed themselves, or with a department or a booking type that
+     * changed - and no other, for the bucket and the FTP alike (2026-12-22, his rule). Each goes with its booking types and
+     * ALL its departments: the application switches off a department its unit's object leaves out. The FTP's file of the day
+     * is replaced by each run.
      */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
@@ -107,41 +109,16 @@ class OrgExportService
 
         $fileName = ExportFileNames::orgFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::ORG->fileNamePrefix());
         $directory = $forFtp ? DigitalHatchFileEnum::ORG->ftpBucketDirectory() : DigitalHatchFileEnum::ORG->bucketDirectory();
-        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
-        // Keyed by application_id - the unit's application id, what the application knows the unit by. An object already
-        // in the day's file stays only while some unit still answers to its application_id: one written before a unit's
-        // application id was changed, or in a shape the file had before (code_num until 2026-12-10, unit_id until the
-        // evening of 2026-12-13 - neither has application_id), is dropped, so the application never reads a stale copy
-        // of a unit beside the current one.
-        $answering = Unit::query()->get()->map(fn (Unit $unit): int => $unit->applicationId())->all();
+        usort($rows, fn (array $first, array $second): int => ((int) $first['application_id']) <=> ((int) $second['application_id']));
 
-        $inFile = [];
-        foreach ((json_decode((string) $existing, true)['units'] ?? []) as $row) {
-            if (is_array($row) && isset($row['application_id']) && in_array((int) $row['application_id'], $answering, true)) {
-                $inFile[(int) $row['application_id']] = $row;
-            }
-        }
-
-        // A unit that changed again - or whose departments did - replaces its whole object.
-        foreach ($rows as $row) {
-            $inFile[(int) $row['application_id']] = $row;
-        }
-
-        $units = array_values($inFile);
-        usort($units, fn (array $first, array $second): int => ((int) $first['application_id']) <=> ((int) $second['application_id']));
-
-        $json = json_encode(['units' => $units], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $json = json_encode(['units' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         $result = [
             'file' => $fileName,
             'units' => count($rows),
             'departments' => array_sum(array_map(fn (array $row): int => count($row['departments']), $rows)),
-            'in_file' => count($units),
+            'in_file' => count($rows),
         ];
-
-        if ($existing === $json) {
-            return ['written' => false, ...$result, 'reason' => 'unchanged', 'bucket_key' => $this->storageService->buildBucketKey($directory, $fileName)];
-        }
 
         $bucketKey = $this->storageService->putJsonToBucket($fileName, $directory, $json);
         $this->noteBucketWrite($fileName, $json);

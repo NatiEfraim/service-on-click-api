@@ -25,6 +25,8 @@ class UserResource extends JsonResource
             'rank_name' => $this->relationLoaded('rank') ? $this->rank?->name : null,
             // A rank from Vatican is locked; without one, the web console may set it by hand.
             'is_rank_from_vatican' => (bool) $this->is_rank_from_vatican,
+            // false until the users export has written this person's current access into an export file.
+            'is_exported_role' => (bool) $this->is_exported_role,
             'roles' => $this->formatRoles(),
             'permissions' => $this->formatPermissions(),
         ];

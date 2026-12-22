@@ -260,7 +260,7 @@ class BookingQueryService
             'handler_name' => $booking->relationLoaded('handler') ? $booking->handler?->full_name : null,
             'stage_due_at' => $booking->stage_due_at?->toIso8601String(),
             // A web-only type has no mobile side to be in sync with.
-            'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->is_status_exported ? 'synced' : 'pending')),
+            'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->isSentToApplication() ? 'synced' : 'pending')),
             'has_conflict' => $hasConflict,
             'actions' => $closed ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
         ];
@@ -424,8 +424,8 @@ class BookingQueryService
 
         match ($state) {
             'conflict' => $query->whereHas('syncConflicts', $openConflict),
-            'pending' => $query->where('is_status_exported', false)->whereDoesntHave('syncConflicts', $openConflict),
-            'synced' => $query->where('is_status_exported', true)->whereDoesntHave('syncConflicts', $openConflict),
+            'pending' => $query->waitingForApplication()->whereDoesntHave('syncConflicts', $openConflict),
+            'synced' => $query->sentToApplication()->whereDoesntHave('syncConflicts', $openConflict),
             default => $query->whereRaw('1 = 0'),
         };
     }
