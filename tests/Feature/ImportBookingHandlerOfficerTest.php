@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Booking;
 use App\Models\BookingValue;
+use App\Models\Department;
 use App\Services\BookingValueFormatterService;
 use App\Services\ImportBookingService;
 
@@ -72,6 +73,19 @@ class ImportBookingHandlerOfficerTest extends ImportJsonTestCase
         $this->assertSame(359, $option['option_id']);
         $this->assertSame('תקיפה ואש', $option['display_name']);
         $this->assertSame('מיה ונונו', $option['value']);
+    }
+
+    public function test_the_booking_page_shows_a_renamed_department_by_its_new_name(): void
+    {
+        Department::whereKey(3)->firstOrFail()->update(['name' => 'אש ותמרון']);
+
+        $this->putBookingFile([$this->transportationBooking(1306, 'מיה ונונו'), $this->transportationBooking(1307, 'תקיפה ואש')]);
+        $this->import();
+
+        $this->assertSame(['אש ותמרון', 'מיה ונונו'], [$this->shownOption(1306, 107)['display_name'], $this->shownOption(1306, 107)['value']]);
+
+        // The app's own option keeps its name, so a booking that named only the department still keeps no value.
+        $this->assertArrayNotHasKey('value', $this->shownOption(1307, 107));
     }
 
     public function test_several_officers_are_kept_as_the_app_joined_them(): void

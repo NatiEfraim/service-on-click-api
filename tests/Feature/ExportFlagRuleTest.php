@@ -96,7 +96,7 @@ class ExportFlagRuleTest extends HatchTestCase
         }
 
         if ($stream === 'org') {
-            Unit::where('name', 'N')->firstOrFail()->update(['application_name' => 'North']);
+            Unit::findOrFail(2)->update(['name' => 'NO']);
 
             return 2;
         }
@@ -325,7 +325,7 @@ class ExportFlagRuleTest extends HatchTestCase
     public static function filesWithoutATime(): array
     {
         return [
-            'units and departments' => ['org', fn (string $name) => Unit::where('name', 'N')->firstOrFail()->update(['application_name' => $name])],
+            'units and departments' => ['org', fn (string $name) => Unit::findOrFail(2)->update(['name' => $name === 'first' ? 'NA' : 'NB'])],
             'system references' => ['system_references', fn (string $phone) => SystemReference::where('name', 'contact_phone_car_booking')->firstOrFail()->update(['value' => json_encode(['contact_phone' => $phone])])],
         ];
     }
@@ -364,7 +364,7 @@ class ExportFlagRuleTest extends HatchTestCase
     public static function changesOfAnExportedField(): array
     {
         return [
-            'a unit' => [Unit::class, 'N', ['application_name' => 'North']],
+            'a unit' => [Unit::class, 'N', ['application_id' => 42]],
             'a department' => [Department::class, 'נס"א', ['application_name' => 'NSA']],
             'a system reference' => [SystemReference::class, 'contact_phone_car_booking', ['value' => '{"contact_phone":"0501234567"}']],
         ];

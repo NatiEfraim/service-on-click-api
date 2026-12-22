@@ -49,11 +49,11 @@ Schedule::command(VaticanSyncUsersCommand::class)
 
 // r2b: the organization file (units with their departments and booking types) - before the users file, whose people name
 // their unit and department by the ids it carries. Commands due in the same minute run in the order they are written.
-// Schedule::command(ExportOrgJsonFtpCommand::class)
-//     ->everyFifteenMinutes()
-//     ->timezone(config('app.timezone'))
-//     ->onOneServer()
-//     ->withoutOverlapping(15);
+Schedule::command(ExportOrgJsonFtpCommand::class)
+    ->everyFifteenMinutes()
+    ->timezone(config('app.timezone'))
+    ->onOneServer()
+    ->withoutOverlapping(15);
 
 Schedule::command(ExportUsersJsonFtpCommand::class)
     ->everyFifteenMinutes()

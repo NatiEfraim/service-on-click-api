@@ -7,7 +7,6 @@ use App\Domain\Workflow\Transition;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingStageEnum;
 use App\Enums\BookingTypeEnum;
-use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\StatusBookingEnum;
@@ -16,6 +15,7 @@ use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\BookingValue;
+use App\Models\Department;
 use App\Models\FormField;
 use App\Models\SlaTarget;
 use App\Models\Status;
@@ -36,6 +36,8 @@ class BookingQueryService
     private array $handlerFieldIds = [];
 
     private ?array $personFieldIds = null;
+
+    private ?array $departmentNames = null;
 
     public function list(AccessScope $scope, array $filters): array
     {
@@ -206,6 +208,14 @@ class BookingQueryService
         ];
     }
 
+    /** The name of today: the super admin may rename a department, the shared ones included. */
+    private function departmentName(int $id): ?string
+    {
+        $this->departmentNames ??= Department::query()->pluck('name', 'id')->all();
+
+        return $this->departmentNames[$id] ?? null;
+    }
+
     public function row(Booking $booking, AccessScope $scope, array $openConflictIds = []): array
     {
         $status = $booking->statusEnum();
@@ -229,7 +239,7 @@ class BookingQueryService
             'owner_name' => $booking->user?->full_name,
             'owner_personal_id' => $booking->user?->personal_id,
             'department_id' => $booking->department_id === null ? null : (int) $booking->department_id,
-            'department_label' => $booking->department_id === null ? null : DepartmentEnum::tryFrom((int) $booking->department_id)?->displayName(),
+            'department_label' => $booking->department_id === null ? null : $this->departmentName((int) $booking->department_id),
             'status_id' => $status->value,
             'status_label' => $booking->status?->display_name,
             'parked_status_id' => $booking->parked_status_id !== null ? (int) $booking->parked_status_id : null,

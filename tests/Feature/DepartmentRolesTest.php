@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Enums\DepartmentEnum;
 use App\Enums\RoleEnum;
 use App\Models\Department;
+use App\Models\OptionField;
 use App\Models\User;
 use App\Services\OrgExportService;
 use App\Services\UsersExportService;
+use Database\Seeders\ProdSeeder;
+use Database\Seeders\ProdSeeders\SharedDepartmentSeeder;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -16,8 +19,8 @@ use Spatie\Permission\PermissionRegistrar;
  * food) - they are scoped by their department and the department travels with the role to the mobile app, so the role and
  * the department are granted together or not at all (App\Domain\Org\DepartmentRules).
  *
- * Also: only a department the mobile app knows (DepartmentEnum 1-6) may hold such an officer, those six are neither
- * renamed nor switched off here, and a department change makes the person wait for the next users file.
+ * Also: only a department the mobile app knows (DepartmentEnum 1-6) may hold such an officer, those six may be renamed
+ * by the super admin but never switched off, and a department change makes the person wait for the next users file.
  */
 class DepartmentRolesTest extends ManagementTestCase
 {
@@ -258,18 +261,61 @@ class DepartmentRolesTest extends ManagementTestCase
 
     //----------------------------- The shared six are a contract --------------------------//
 
-    public function test_a_shared_department_is_neither_renamed_nor_switched_off(): void
+    public function test_a_shared_department_is_renamed_by_the_super_admin_alone_and_never_switched_off(): void
     {
         $shared = self::SUPER . '/org/departments/' . DepartmentEnum::LID->value;
 
-        $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => 'אחר'])->assertUnprocessable();
+        $this->as(self::ADMIN)->putJson($shared, ['name' => 'אחר'])->assertForbidden();
         $this->as(self::SUPER_ADMIN)->putJson($shared, ['is_active' => false])->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->deleteJson($shared)->assertUnprocessable();
 
         $this->assertDatabaseHas('departments', ['id' => DepartmentEnum::LID->value, 'name' => DepartmentEnum::LID->displayName(), 'is_active' => true]);
 
-        // The same name is not a change.
-        $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => DepartmentEnum::LID->displayName()])->assertOk();
+        // As the organization screen saves it: the name, and the same name for the application.
+        $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => 'ליווי ודיווח', 'application_name' => 'ליווי ודיווח'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'ליווי ודיווח')
+            ->assertJsonPath('data.application_name', 'ליווי ודיווח')
+            ->assertJsonPath('data.application_id', DepartmentEnum::LID->value);
+
+        // Still the shared department: its id did not move, so a רמ"ד תו"ב still belongs to it.
+        $row = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('id', DepartmentEnum::LID->value);
+        $this->assertSame(['ליווי ודיווח', true], [$row['name'], $row['is_shared']]);
+        $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, DepartmentEnum::LID->value)->assertOk();
+
+        // A sibling's name is refused for it like for any other.
+        $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => DepartmentEnum::ADERET->displayName()])->assertUnprocessable();
+
+        // A refused grant names the departments as they are called today.
+        $message = (string) $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, $this->webDepartment()->id)->assertUnprocessable()->json('message');
+        $this->assertStringContainsString('ליווי ודיווח', $message);
+        $this->assertStringNotContainsString(DepartmentEnum::LID->displayName(), $message);
+    }
+
+    public function test_the_deploy_seeder_keeps_a_renamed_shared_department(): void
+    {
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['name' => 'ליווי ודיווח', 'application_name' => 'ליווי ודיווח'])->assertOk();
+
+        // Its old name is free now, and another department of the unit may take it.
+        $other = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => DepartmentEnum::LID->displayName()])->assertCreated()->json('data.id');
+
+        $this->seed(ProdSeeder::class);
+
+        $this->assertDatabaseHas('departments', ['id' => DepartmentEnum::LID->value, 'name' => 'ליווי ודיווח', 'application_name' => 'ליווי ודיווח', 'is_active' => true]);
+        $this->assertDatabaseHas('departments', ['id' => $other, 'name' => DepartmentEnum::LID->displayName()]);
+        $this->assertDatabaseHas('departments', ['id' => DepartmentEnum::ADERET->value, 'name' => DepartmentEnum::ADERET->displayName()]);
+    }
+
+    public function test_the_deploy_seeder_still_stops_on_an_id_another_department_took(): void
+    {
+        // A database from before the shared ids were pinned: no option stands for a department yet.
+        OptionField::query()->whereNotNull('department_id')->update(['department_id' => null]);
+        Department::query()->whereKey(DepartmentEnum::LID->value)->update(['name' => 'לוגיסטיקה']);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('id 5 is taken by "לוגיסטיקה"');
+
+        $this->seed(SharedDepartmentSeeder::class);
     }
 
     public function test_a_department_of_the_unit_is_added_listed_and_archived_by_the_super_admin_only(): void

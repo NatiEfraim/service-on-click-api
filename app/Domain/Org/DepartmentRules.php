@@ -52,30 +52,37 @@ final class DepartmentRules
         }
 
         if (!self::isSharedWithMobile($department)) {
-            return "{$roleNames} יכול להיות משויך רק למחלקה המוכרת לאפליקציה: " . self::sharedDepartmentNames();
+            return "{$roleNames} יכול להיות משויך רק למחלקה המוכרת לאפליקציה: " . implode(', ', self::sharedNames());
         }
 
         return null;
     }
 
-    public static function refuseSharedChange(Department $department, array $data): ?string
+    /** The super admin may rename a shared department (the two systems know it by its id), never switch it off. */
+    public static function refuseSharedSwitchOff(Department $department, array $data): ?string
     {
-        if (!self::isSharedWithMobile($department)) {
-            return null;
-        }
-
-        $renamed = array_key_exists('name', $data) && trim((string) $data['name']) !== trim((string) $department->name);
         $switchedOff = array_key_exists('is_active', $data) && !$data['is_active'];
 
-        if (!$renamed && !$switchedOff) {
+        return $switchedOff && self::isSharedWithMobile($department) ? 'מחלקת תו"ב משותפת עם האפליקציה: לא ניתן להשבית אותה' : null;
+    }
+
+    /** The shared department of this name: the one it has today, else the one it was seeded with. */
+    public static function sharedByName(?string $name): ?DepartmentEnum
+    {
+        $wanted = DepartmentEnum::normalizeName($name);
+
+        if ($wanted === '') {
             return null;
         }
 
-        return 'מחלקת תו"ב משותפת עם האפליקציה: לא ניתן לשנות את שמה או להשבית אותה';
+        $id = array_search($wanted, array_map(DepartmentEnum::normalizeName(...), self::sharedNames()), true);
+
+        return $id !== false ? DepartmentEnum::tryFrom((int) $id) : DepartmentEnum::fromName($name);
     }
 
-    private static function sharedDepartmentNames(): string
+    /** @return array<int, string> the shared departments' names of today, by id */
+    private static function sharedNames(): array
     {
-        return implode(', ', array_map(fn (DepartmentEnum $department): string => $department->displayName(), DepartmentEnum::cases()));
+        return Department::query()->whereIn('id', array_column(DepartmentEnum::cases(), 'value'))->orderBy('id')->pluck('name', 'id')->all();
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Org\OrgRules;
 use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Model;
@@ -64,12 +65,10 @@ class Department extends Model
         return $this->hasMany(User::class, 'department_id');
     }
 
-    /** The name the application shows for the department; null until the super admin gives it one. */
+    /** The name the application shows for the department; null until the super admin gives it one, or when the org file's schema would refuse it. */
     public function applicationName(): ?string
     {
-        $name = trim((string) $this->application_name);
-
-        return $name === '' ? null : $name;
+        return OrgRules::exportableName($this->application_name);
     }
 
     public function departmentHasBookingTypes()

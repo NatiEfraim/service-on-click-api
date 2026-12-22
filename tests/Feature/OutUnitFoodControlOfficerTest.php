@@ -6,6 +6,7 @@ use App\Enums\DepartmentEnum;
 use App\Enums\RoleEnum;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Models\Department;
 use App\Models\FormField;
 use App\Models\OptionField;
 use App\Models\User;
@@ -258,6 +259,7 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $this->assertSame(DepartmentEnum::STRIKE_AND_FIRE->value, $this->row($officer, 6811)['department_id']);
         $this->assertSame('תקיפה ואש', $this->row($officer, 6811)['department_label']);
 
+
         // Another department's booking: not in the list, and no move goes through.
         $this->assertNull($this->row($officer, 6812));
         $this->assertContains($this->move($officer, 17, 1, null, 6812)->status(), [403, 404]);
@@ -267,6 +269,14 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER, 6812));
 
         $this->move($officer, 17, 1, null, 6811)->assertOk();
+    }
+
+    public function test_the_list_shows_a_renamed_department_by_its_new_name(): void
+    {
+        Department::whereKey(DepartmentEnum::STRIKE_AND_FIRE->value)->firstOrFail()->update(['name' => 'אש ותמרון']);
+        $this->booking(1, 10, ['serial_number' => 6814, 'department_id' => DepartmentEnum::STRIKE_AND_FIRE->value]);
+
+        $this->assertSame('אש ותמרון', $this->row(self::VICE_APPROVER, 6814)['department_label']);
     }
 
     public function test_the_users_file_carries_the_shared_department(): void
