@@ -382,11 +382,22 @@ final class AccessScope
         return $this->isSuperAdmin() || in_array($bookingTypeId, $this->managedBookingTypeIds(), true);
     }
 
+    /**
+     * Who may see a domain's settings in a unit and change its operation settings (system references) there: the super
+     * admin, and in their own unit whoever runs the type - not a handler alone. Of the nine camp types (2026-12-22, his
+     * rule) whoever holds admin_X, approver_X or vice_approver_X: the vice approver too, who elsewhere counts as a handler.
+     */
     public function canManageSettings(int $unitId, int $bookingTypeId): bool
     {
         return $this->isSuperAdmin()
-            || (!$this->isHandlerOnlyFor($bookingTypeId)
-                && $this->managesBooking($unitId, $bookingTypeId));
+            || ($this->managesBooking($unitId, $bookingTypeId)
+                && (!$this->isHandlerOnlyFor($bookingTypeId) || $this->isCampViceApproverOf($bookingTypeId)));
+    }
+
+    /** A vice approver (vice_approver_X) of one of the nine camp types. */
+    private function isCampViceApproverOf(int $bookingTypeId): bool
+    {
+        return BookingTypeEnum::isMobileSyncedId($bookingTypeId) && in_array($bookingTypeId, $this->bookingTypeIdsOf(['vice_approver_']), true);
     }
 
     private function bookingTypeIdsOf(array $prefixes): array
