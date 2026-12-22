@@ -174,14 +174,15 @@ class ManagementAdminTest extends ManagementTestCase
     {
         $department = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true]);
 
-        $this->as(self::ADMIN)->postJson('/api/users', [
-            'personal_number' => '3000009', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'department_id' => $department->id,
+        // A new person is the super admin's to make (2026-12-22); the unit is the one picked in the dialog.
+        $this->as(self::SUPER_ADMIN)->postJson('/api/users', [
+            'personal_number' => '3000009', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'unit_id' => 1, 'department_id' => $department->id,
         ])->assertCreated()->assertJsonPath('data.department_name', 'לוגיסטיקה')->assertJsonPath('data.unit_name', 'חט"ל');
 
         // A department of another unit is refused.
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
-        $this->as(self::ADMIN)->postJson('/api/users', [
-            'personal_number' => '3000010', 'full_name' => 'משתמש אחר', 'department_id' => $other->id,
+        $this->as(self::SUPER_ADMIN)->postJson('/api/users', [
+            'personal_number' => '3000010', 'full_name' => 'משתמש אחר', 'unit_id' => 1, 'department_id' => $other->id,
         ])->assertUnprocessable();
 
         $listed = $this->as(self::ADMIN)->getJson('/api/users/3000009')->assertOk()->json('data.0');
@@ -201,16 +202,16 @@ class ManagementAdminTest extends ManagementTestCase
         ];
 
         foreach ($accepted as $personalNumber => [$sent, $stored]) {
-            $this->as(self::ADMIN)->postJson('/api/users', [
-                'personal_number' => (string) $personalNumber, 'full_name' => 'משתמש חדש', 'phone' => $sent,
+            $this->as(self::SUPER_ADMIN)->postJson('/api/users', [
+                'personal_number' => (string) $personalNumber, 'full_name' => 'משתמש חדש', 'phone' => $sent, 'unit_id' => 1,
             ])->assertCreated();
 
             $this->assertSame($stored, User::where('personal_number', (string) $personalNumber)->value('phone'), "sent {$sent}");
         }
 
         // A number that cannot be an Israeli one is still refused, with the field's message.
-        $this->as(self::ADMIN)->postJson('/api/users', [
-            'personal_number' => '3000025', 'full_name' => 'משתמש פסול', 'phone' => '(754) 825-1913',
+        $this->as(self::SUPER_ADMIN)->postJson('/api/users', [
+            'personal_number' => '3000025', 'full_name' => 'משתמש פסול', 'phone' => '(754) 825-1913', 'unit_id' => 1,
         ])->assertUnprocessable()->assertJsonValidationErrors(['phone']);
     }
 
@@ -290,6 +291,9 @@ class ManagementAdminTest extends ManagementTestCase
 
     public function test_granting_a_role_is_audited_with_what_the_person_could_do_before_and_after(): void
     {
+        // A person already in the commander's unit: a new one is the super admin's to make (2026-12-22).
+        User::factory()->create(['personal_number' => '2000009', 'unit_id' => 1]);
+
         $this->as(self::ADMIN)->postJson(self::ADMIN_BASE . '/assign-approver-role', [
             'personal_number' => '2000009', 'full_name' => 'גורם חדש', 'reason' => 'מינוי חדש',
             'role_assignments' => [['booking_type_id' => 1, 'is_approver' => true, 'is_vice_approver' => false]],
@@ -306,6 +310,7 @@ class ManagementAdminTest extends ManagementTestCase
     public function test_an_admin_grants_only_on_the_booking_types_they_administer(): void
     {
         $this->adminOfTypeOne();
+        User::factory()->create(['personal_number' => '2000010', 'unit_id' => 1]);
 
         $grant = fn (int $bookingTypeId) => $this->as('1000097')->postJson(self::ADMIN_BASE . '/assign-approver-role', [
             'personal_number' => '2000010', 'full_name' => 'גורם חדש',
@@ -313,7 +318,7 @@ class ManagementAdminTest extends ManagementTestCase
         ]);
 
         $grant(2)->assertForbidden();
-        $this->assertDatabaseMissing('users', ['personal_number' => '2000010']);
+        $this->assertFalse(User::where('personal_number', '2000010')->firstOrFail()->hasPermissionTo('approver_2'));
         $this->assertDatabaseHas('audit_log', ['action' => 'user.permissions.change', 'result' => 'denied', 'reason' => 'outside_admin_scope']);
 
         $grant(1)->assertOk();

@@ -9,6 +9,7 @@ use App\Models\Rank;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\AccessScope;
+use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\DB;
 
 class UserAdminService
@@ -155,6 +156,15 @@ class UserAdminService
             $this->audit->denied('user.details.change', 'user', $user->actorId(), 'no_permission', $scope->user, ['unit_id' => $user->unit_id]);
 
             throw new DomainError('אין לך הרשאה לשנות את פרטי המשתמש', 403);
+        }
+
+        // A phone already there (Vatican's, which its nightly sync writes) stays as it is; only an empty one is filled here (2026-12-22).
+        $phoneChanges = array_key_exists('phone', $changes) && (string) ($changes['phone'] ?? '') !== (string) (PhoneNumber::clean($user->phone) ?? $user->phone ?? '');
+
+        if ($phoneChanges && trim((string) $user->phone) !== '') {
+            $this->audit->denied('user.details.change', 'user', $user->actorId(), 'phone_already_set', $scope->user, ['unit_id' => $user->unit_id]);
+
+            throw new DomainError('הטלפון כבר קיים (מ־Vatican) ואינו ניתן לעריכה; ניתן להזין טלפון רק כשהשדה ריק', 422);
         }
 
         $rankChanges = array_key_exists('rank_id', $changes)

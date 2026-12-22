@@ -299,6 +299,13 @@ class BookingAdminManagementService
                 throw new DomainError('ניתן להקצות הרשאות רק בתחומים שבניהולך ולמשתמשי היחידה שלך', 403);
             }
 
+            // A personal number nobody has yet would make a new person: that is the super admin's alone (2026-12-22).
+            if ($target === null) {
+                app(AuditService::class)->denied('user.create', 'user', $validated['personal_number'] ?? null, 'no_permission', $admin, ['unit_id' => $admin->unit_id]);
+
+                throw new DomainError('יצירת משתמש חדש שמורה למנהל מערכת', 403);
+            }
+
             if ($target !== null && (int) $target->id === (int) $admin->id) {
                 app(AuditService::class)->denied('user.permissions.change', 'user', $admin->actorId(), 'self_grant', $admin, ['unit_id' => $admin->unit_id]);
 

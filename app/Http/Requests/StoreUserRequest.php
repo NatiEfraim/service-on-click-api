@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\AuditService;
 use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -9,9 +10,18 @@ use Illuminate\Validation\Rule;
 
 class StoreUserRequest extends FormRequest
 {
+    /** A new person, made from Vatican's details: the super admin's alone (2026-12-22). */
     public function authorize(): bool
     {
-        return true;
+        if (Auth::user()?->isSuperAdmin()) {
+            return true;
+        }
+
+        $personalNumber = trim((string) $this->input('personal_number'));
+
+        app(AuditService::class)->denied('user.create', 'user', $personalNumber === '' ? null : mb_substr($personalNumber, 0, 20), 'no_permission', Auth::user(), ['unit_id' => Auth::user()?->unit_id]);
+
+        return false;
     }
 
     protected function prepareForValidation(): void

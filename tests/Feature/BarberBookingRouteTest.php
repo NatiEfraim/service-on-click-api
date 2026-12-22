@@ -206,6 +206,10 @@ class BarberBookingRouteTest extends ManagementTestCase
 
     public function test_an_admin_makes_a_person_the_approver_of_the_barber_type(): void
     {
+        // People already in the commander's unit: a new one is the super admin's to make (2026-12-22).
+        User::factory()->create(['personal_number' => '2000006', 'unit_id' => 1]);
+        User::factory()->create(['personal_number' => '2000007', 'unit_id' => 1]);
+
         // Only the approver flag - exactly what the roles screen offered for this type.
         $this->as(self::ADMIN)
             ->postJson('/api/bookings-admin-management/assign-approver-role', [
