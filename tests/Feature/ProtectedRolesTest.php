@@ -273,8 +273,10 @@ class ProtectedRolesTest extends ManagementTestCase
 
         $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change', 'result' => 'denied', 'reason' => 'protected_role']);
 
-        // The super admin puts an admin in a department; a super admin stays out of reach.
+        // The super admin puts an admin in a department, and a super admin too (2026-12-22: their details are the super
+        // admin's to change; only their roles and permissions stay out of reach).
         $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/users/' . $this->uuidOf(self::OTHER_ADMIN) . '/department', ['department_id' => $department->id])->assertOk();
-        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/users/' . $this->uuidOf(self::SUPER_ADMIN) . '/department', ['department_id' => $department->id])->assertForbidden();
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/users/' . $this->uuidOf(self::SUPER_ADMIN) . '/department', ['department_id' => $department->id])->assertOk();
+        $this->assertSame((int) $department->id, (int) User::where('personal_number', self::SUPER_ADMIN)->value('department_id'));
     }
 }

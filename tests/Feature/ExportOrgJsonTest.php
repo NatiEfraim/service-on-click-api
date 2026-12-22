@@ -232,11 +232,10 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(1, $second['marked']);
         $this->assertSame(42, $this->fileUnit('N')['application_id']);
 
-        // The day's file holds each unit once: the object N went out with this morning (under application_id 2) is gone, not
-        // left beside the new one, and the units sent earlier today stay.
-        $this->assertSame(self::UNITS, $second['built']['in_file']);
-        $this->assertSame([1, 3, 4, 42], array_column($this->fileUnits(), 'application_id'));
-        $this->assertSame(['H', 'M', 'R', 'N'], array_column($this->fileUnits(), 'application_name'), 'in the file by application_id');
+        // The file holds only what waited (2026-12-22): N under its new application id, and no other unit.
+        $this->assertSame(1, $second['built']['in_file']);
+        $this->assertSame([42], array_column($this->fileUnits(), 'application_id'));
+        $this->assertSame(['N'], array_column($this->fileUnits(), 'application_name'));
 
         // The letter is in the file too: it is the unit's name there.
         Unit::where('name', 'N')->firstOrFail()->update(['name' => 'NO']);
@@ -245,7 +244,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->send();
 
         $this->assertSame(42, $this->fileUnit('NO')['application_id']);
-        $this->assertSame(self::UNITS, count($this->fileUnits()));
+        $this->assertSame(1, count($this->fileUnits()), 'only the unit that waited');
     }
 
     public function test_naming_a_department_for_the_application_sends_its_whole_unit_again_and_renaming_it_here_sends_nothing(): void
@@ -356,7 +355,7 @@ class ExportOrgJsonTest extends HatchTestCase
 
         $this->assertSame(1, $second['built']['units']);
         $this->assertSame(1, $second['marked']);
-        $this->assertSame(self::UNITS, $second['built']['in_file'], 'the deleted unit replaced its own object; nothing left the file');
+        $this->assertSame(1, $second['built']['in_file'], 'only the deleted unit, flagged');
         $this->assertSame(['application_id' => $id, 'application_name' => 'R', 'is_deleted' => true, 'departments' => []], $this->bare($this->fileUnit('R')));
 
         // Out once, flagged: it does not go out again.
@@ -389,7 +388,7 @@ class ExportOrgJsonTest extends HatchTestCase
         $this->assertSame(2, $second['built']['units'], 'N itself, and M for its department');
         $this->assertSame(['application_id' => 20, 'application_name' => 'NO', 'is_deleted' => false, 'departments' => []], $this->bare($this->fileUnit('NO')));
         $this->assertContains(['application_id' => 30, 'application_name' => 'תיאום', 'is_deleted' => false], $this->bare($this->fileUnit('M'))['departments']);
-        $this->assertSame([1, 3, 4, 20], array_column($this->fileUnits(), 'application_id'));
+        $this->assertSame([3, 20], array_column($this->fileUnits(), 'application_id'), 'only the two units that waited');
     }
 
     public function test_a_renamed_shared_department_goes_out_under_its_new_name_to_the_ftp_and_to_the_bucket(): void

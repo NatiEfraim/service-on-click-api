@@ -140,7 +140,7 @@ class ExportUsersJsonBucketTest extends HatchTestCase
         $this->assertFalse($this->sent(self::VICE_APPROVER));
     }
 
-    public function test_a_role_change_makes_the_person_wait_again_and_the_days_file_keeps_the_others(): void
+    public function test_a_role_change_makes_the_person_wait_again_and_the_ftp_file_holds_only_them(): void
     {
         $this->send();
 
@@ -153,9 +153,9 @@ class ExportUsersJsonBucketTest extends HatchTestCase
         $second = $this->send();
 
         $this->assertSame(1, $second['built']['users']);
-        $this->assertSame(3, $second['built']['in_file'], 'the people sent earlier today stay in the day\'s file');
+        $this->assertSame(1, $second['built']['in_file'], 'only the person who waited (2026-12-22)');
         $this->assertSame(1, $second['marked']);
-        $this->assertSame(['000000001', '123456789', '223456789'], $this->people());
+        $this->assertSame(['123456789'], $this->people());
 
         $viceApprover = collect($this->rows())->firstWhere('personal_id', '123456789');
         $this->assertSame([3, 4], array_column($viceApprover['booking_type_roles'], 'role_id'));

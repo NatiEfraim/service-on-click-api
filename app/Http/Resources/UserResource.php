@@ -11,7 +11,8 @@ class UserResource extends JsonResource
     {
         return [
             'uuid' => $this->uuid,
-            // false = to be seen only: a super admin, whom the super admin sees and nobody changes (User::isManageableBy()).
+            // false = roles and permissions to be seen only: a super admin, whom the super admin sees and nobody changes
+            // (User::isManageableBy()). Their details the super admin may still change (User::detailsEditableBy()).
             'can_manage' => !$this->isSuperAdmin(),
             'name' => $this->full_name,
             'personal_number' => $this->personal_number,

@@ -215,6 +215,15 @@ class User extends Authenticatable
         return static::query()->whereKey($this->getKey())->manageableBy($actor)->exists();
     }
 
+    /**
+     * Who may change this person's details - phone, rank (while Vatican gives none), unit and department (2026-12-22): whoever
+     * may manage them, and a super admin for everybody, the super admins too. Roles and permissions keep isManageableBy().
+     */
+    public function detailsEditableBy(User $actor): bool
+    {
+        return $actor->isSuperAdmin() || $this->isManageableBy($actor);
+    }
+
     /** The person goes out in the next users file, with everything they hold by then. */
     public function markRolesChanged(): void
     {
