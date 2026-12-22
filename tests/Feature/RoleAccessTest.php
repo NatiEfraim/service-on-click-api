@@ -454,7 +454,7 @@ class RoleAccessTest extends ManagementTestCase
 
     public function test_a_user_made_on_the_website_can_open_requests(): void
     {
-        $this->as(self::ADMIN)->postJson('/api/users', ['personal_number' => '3000010', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'unit_id' => 1])
+        $this->as(self::SUPER_ADMIN)->postJson('/api/users', ['personal_number' => '3000010', 'full_name' => 'משתמש חדש', 'phone' => '0501234567', 'unit_id' => 1])
             ->assertCreated();
 
         $user = User::where('personal_number', '3000010')->firstOrFail();

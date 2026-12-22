@@ -66,6 +66,9 @@ class RoleAssignmentTest extends ManagementTestCase
 
     public function test_an_admin_makes_a_person_approver_of_one_type_and_vice_approver_of_another(): void
     {
+        // A person already in the admin's unit, named by personal number.
+        User::factory()->create(['personal_number' => '2000005', 'unit_id' => User::where('personal_number', self::ADMIN)->value('unit_id')]);
+
         $this->actingAsPersonalNumber(self::ADMIN)
             ->postJson('/api/bookings-admin-management/assign-approver-role', [
                 'personal_number' => '2000005',
@@ -79,7 +82,6 @@ class RoleAssignmentTest extends ManagementTestCase
 
         $user = User::where('personal_number', '2000005')->firstOrFail();
 
-        // The new person joins the unit of the admin who added them.
         $this->assertSame(User::where('personal_number', self::ADMIN)->value('unit_id'), $user->unit_id);
         $this->assertTrue($user->hasRole('approver'));
         $this->assertTrue($user->hasRole('vice_approver'));
@@ -104,9 +106,10 @@ class RoleAssignmentTest extends ManagementTestCase
             ->assertUnprocessable();
     }
 
-    public function test_an_admin_creates_a_user_in_their_own_unit(): void
+    /** 2026-12-22: a new person, from Vatican's details, is the super admin's alone - in the unit the super admin picks. */
+    public function test_only_the_super_admin_creates_a_user(): void
     {
-        $this->actingAsPersonalNumber(self::ADMIN)
+        $this->actingAsPersonalNumber(self::SUPER_ADMIN)
             ->postJson('/api/users', [
                 'personal_number' => '3000001',
                 'full_name' => 'משתמש חדש',
@@ -116,16 +119,33 @@ class RoleAssignmentTest extends ManagementTestCase
             ->assertCreated()
             ->assertJsonPath('data.personal_number', '3000001');
 
-        // The unit sent by an admin is ignored: only a super admin picks one.
-        $this->assertSame(
-            User::where('personal_number', self::ADMIN)->value('unit_id'),
-            User::where('personal_number', '3000001')->value('unit_id')
-        );
+        $this->assertSame(4, (int) User::where('personal_number', '3000001')->value('unit_id'));
 
         $this->app['auth']->forgetGuards();
 
-        $this->actingAsPersonalNumber(self::ADMIN)
-            ->postJson('/api/users', ['personal_number' => '3000001', 'full_name' => 'משתמש חדש'])
+        $this->actingAsPersonalNumber(self::SUPER_ADMIN)
+            ->postJson('/api/users', ['personal_number' => '3000001', 'full_name' => 'משתמש חדש', 'unit_id' => 4])
             ->assertUnprocessable();
+    }
+
+    public function test_an_admin_creates_no_user_by_any_road(): void
+    {
+        $this->actingAsPersonalNumber(self::ADMIN)
+            ->postJson('/api/users', ['personal_number' => '3000002', 'full_name' => 'משתמש חדש', 'phone' => '0501234567'])
+            ->assertForbidden();
+
+        $this->app['auth']->forgetGuards();
+
+        // Nor through a role on a personal number nobody has yet.
+        $this->actingAsPersonalNumber(self::ADMIN)
+            ->postJson('/api/bookings-admin-management/assign-approver-role', [
+                'personal_number' => '3000002',
+                'full_name' => 'משתמש חדש',
+                'role_assignments' => [['booking_type_id' => 1, 'is_approver' => true, 'is_vice_approver' => false]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['personal_number' => '3000002']);
+        $this->assertSame(2, \App\Models\AuditLog::where(['action' => 'user.create', 'result' => 'denied', 'reason' => 'no_permission'])->count());
     }
 }
