@@ -95,6 +95,17 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
         }
 
+        // A unit linked to Vatican (units.vatican_id) is Vatican's: the person stays in it (2026-12-22). Only a person
+        // without one, or in a unit of ours Vatican does not know, is put in another unit here.
+        $current = $user->unit()->first();
+
+        if ($current?->vatican_id !== null && (int) $current->id !== $unitId) {
+            $this->audit->denied('user.unit.change', 'user', $user->actorId(), 'unit_from_vatican', $scope->user, ['unit_id' => $user->unit_id]);
+
+            throw new DomainError('היחידה מגיעה מ־Vatican ואינה ניתנת לעריכה', 422);
+        }
+
+
         $unit = Unit::query()->where('id', $unitId)->where('is_deleted', false)->first()
             ?? throw new DomainError('היחידה אינה קיימת', 422);
 

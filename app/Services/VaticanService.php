@@ -226,6 +226,8 @@ class VaticanService
             // object like the rank, taken by its name.
             'population' => $this->nameOf($row['population'] ?? null),
             'unit' => $this->nameOf($row['unit'] ?? null),
+            // The unit's id on Vatican's list (as `value` or `id`, like a rank): how the web console finds it here.
+            'unit_vatican_id' => $this->rankOf($row['unit'] ?? null)['vatican_id'] ?? null,
             'department' => $this->nameOf($row['division'] ?? null),
             'branch' => $this->nameOf($row['branch'] ?? null),
             'section' => $this->nameOf($row['section'] ?? null),

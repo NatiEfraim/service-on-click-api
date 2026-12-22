@@ -10,6 +10,7 @@ use App\Enums\RoleEnum;
 use App\Http\Resources\CurrentUserResource;
 use App\Http\Resources\UserResource;
 use App\Models\BookingTypeHasRole;
+use App\Models\Unit;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Support\PeopleSearch;
@@ -242,9 +243,43 @@ class UserService
         return $permissions->pluck('name')->sort()->values()->all();
     }
 
+    /**
+     * A person as Vatican has them, for the new-user dialog, with `system_unit`: the row of `units` Vatican's unit of the
+     * person is (found by its Vatican id, else by its name) - in the system or only on Vatican's list - or null.
+     */
     public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
     {
-        return $this->vatican->person($personalNumber);
+        $person = $this->vatican->person($personalNumber);
+
+        if ($person instanceof HttpStatusCodeEnum) {
+            return $person;
+        }
+
+        return [...$person, 'system_unit' => $this->unitOfVatican($person['unit_vatican_id'] ?? null, $person['unit'] ?? null)];
+    }
+
+    /** @return ?array{id: int, name: string, vatican_name: string, in_system: bool} */
+    private function unitOfVatican(?string $vaticanId, ?string $name): ?array
+    {
+        $units = Unit::withVatican()->whereNotNull('vatican_id')->get(['id', 'name', 'internal_name', 'name_en', 'application_name', 'vatican_id', 'vatican_name', 'in_system', 'is_deleted']);
+        // Quotes, gershayim and spaces ignored: חט"ל 99 and חט״ל 99 are the same unit.
+        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
+
+        $unit = ($vaticanId !== null ? $units->firstWhere('vatican_id', $vaticanId) : null)
+            ?? ($name !== null && $key($name) !== '' ? $units->first(fn (Unit $row): bool => $key($row->vatican_name) === $key($name)) : null);
+
+        if ($unit === null) {
+            return null;
+        }
+
+        $inSystem = (bool) $unit->in_system && !$unit->is_deleted;
+
+        return [
+            'id' => (int) $unit->id,
+            'name' => $inSystem ? $unit->displayName() : (string) $unit->vatican_name,
+            'vatican_name' => (string) $unit->vatican_name,
+            'in_system' => $inSystem,
+        ];
     }
 
     private function getUserFromVatican(string $personalNumber): ?array

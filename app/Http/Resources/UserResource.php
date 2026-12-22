@@ -20,6 +20,8 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'unit_id' => $this->unit_id,
             'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
+            // A unit linked to Vatican (units.vatican_id) is Vatican's: the web console shows it locked (2026-12-22).
+            'is_unit_from_vatican' => $this->relationLoaded('unit') && $this->unit?->vatican_id !== null,
             'department_id' => $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,
             'rank_id' => $this->rank_id,

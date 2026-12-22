@@ -27,7 +27,8 @@ class SetUserUnitRequest extends FormRequest
         return [
             'unit_id.required' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'unit_id.integer' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
-            'unit_id.exists' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            // A unit only on Vatican's list (in_system false) has no letter, no booking types and is not in the org file.
+            'unit_id.exists' => 'היחידה עדיין לא במערכת: יש להוסיף אותה תחילה במסך משיכה מ-Vatican',
             'department_id.present' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'department_id.integer' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
         ];
