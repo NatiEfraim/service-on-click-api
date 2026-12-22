@@ -127,7 +127,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame(0, $again['marked']);
         $this->assertNull($again['file']);
 
-        // The admin takes a role away: the person waits again, the day's file is rewritten (the others stay in it) and goes again under the same name.
+        // The admin takes a role away: the person waits again, and the day's file is replaced by one with that person alone.
         $this->app['auth']->forgetGuards();
         $this->actingAsPersonalNumber(self::ADMIN)
             ->postJson('/api/bookings-admin-management/assign-approver-role', [
@@ -140,7 +140,7 @@ class DigitalHatchSendTest extends HatchTestCase
 
         $this->assertTrue($third['built']['written']);
         $this->assertSame(1, $third['built']['users'], 'only the person whose role changed was waiting');
-        $this->assertSame(3, $third['built']['in_file']);
+        $this->assertSame(1, $third['built']['in_file']);
         $this->assertSame(1, $third['marked']);
         $this->assertSame($name, $third['file']);
         $this->assertNotSame($json, $this->ftp()->get(self::RED_TO_BLACK . $name));
@@ -212,9 +212,9 @@ class DigitalHatchSendTest extends HatchTestCase
         $first = app(UsersExportService::class)->export();
 
         $this->assertSame(1, $first['built']['users']);
-        $this->assertSame(3, $first['built']['in_file'], 'the people sent earlier today stay in the day\'s file');
+        $this->assertSame(1, $first['built']['in_file'], 'only the person who waited (2026-12-22)');
         $this->assertSame(1, $first['marked']);
-        $this->assertSame(['000000001', '123456789', '223456789'], array_column($this->localUserRows(), 'personal_id'), 'ordered by ID number');
+        $this->assertSame(['123456789'], array_column($this->localUserRows(), 'personal_id'));
 
         $viceApprover = $this->row($this->localUserRows(), '123456789');
         $this->assertSame(3, $viceApprover['booking_type_roles'][0]['role_id']);
@@ -235,12 +235,12 @@ class DigitalHatchSendTest extends HatchTestCase
         $second = app(UsersExportService::class)->export();
 
         $this->assertSame(1, $second['marked']);
-        $this->assertSame(3, $second['built']['in_file']);
+        $this->assertSame(1, $second['built']['in_file']);
 
         $plainUser = $this->row($this->localUserRows(), '223456789');
         $this->assertSame([2, 5], array_column($plainUser['booking_type_roles'], 'role_id'));
         $this->assertSame([1], $plainUser['booking_type_roles'][0]['booking_type_ids']);
-        $this->assertSame($viceApprover, $this->row($this->localUserRows(), '123456789'), 'the vice approver\'s row is the one sent before');
+        $this->assertSame(['223456789'], array_column($this->localUserRows(), 'personal_id'), 'the vice approver went out in the file before');
     }
 
     public function test_a_grant_that_changes_nothing_leaves_the_person_sent(): void
@@ -272,7 +272,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $ok = app(UsersExportService::class)->export();
 
         $this->assertSame([], $ok['errors']);
-        $this->assertSame('unchanged', $ok['built']['reason']);
+        $this->assertTrue($ok['built']['written'], 'the same people are written again');
         $this->assertSame(3, $ok['marked']);
         $this->assertTrue($this->sent(self::VICE_APPROVER) && $this->sent(self::PLAIN_USER) && $this->sent(self::SUPER_ADMIN));
         $this->assertTrue($this->ftp()->exists(self::RED_TO_BLACK . $this->usersFileName()));

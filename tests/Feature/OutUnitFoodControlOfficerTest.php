@@ -271,6 +271,20 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $this->move($officer, 17, 1, null, 6811)->assertOk();
     }
 
+    public function test_the_list_and_the_page_show_the_requesters_personal_number(): void
+    {
+        // A requester known by the ID number the booking came with, and nothing else: no name.
+        $owner = User::factory()->create(['personal_number' => '8123456', 'personal_id' => '300000999', 'full_name' => null, 'unit_id' => 1]);
+        $this->booking(1, 10, ['serial_number' => 6815, 'user_id' => $owner->id]);
+
+        $row = $this->row(self::VICE_APPROVER, 6815);
+        $this->assertSame(['300000999', '8123456'], [$row['owner_personal_id'], $row['owner_personal_number']]);
+
+        $page = $this->as(self::VICE_APPROVER)->getJson(self::LIST . '/6815')->assertOk()->json('data');
+        $this->assertSame('8123456', $page['owner_personal_number']);
+        $this->assertSame('8123456', $page['booking_owner']['personal_number']);
+    }
+
     public function test_the_list_shows_a_renamed_department_by_its_new_name(): void
     {
         Department::whereKey(DepartmentEnum::STRIKE_AND_FIRE->value)->firstOrFail()->update(['name' => 'אש ותמרון']);

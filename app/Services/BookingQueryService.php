@@ -238,6 +238,8 @@ class BookingQueryService
             'unit_id' => $booking->unit_id,
             'owner_name' => $booking->user?->full_name,
             'owner_personal_id' => $booking->user?->personal_id,
+            // The requester is found by the ID number the booking came with; their personal number is on their user row.
+            'owner_personal_number' => $booking->user?->personal_number,
             'department_id' => $booking->department_id === null ? null : (int) $booking->department_id,
             'department_label' => $booking->department_id === null ? null : $this->departmentName((int) $booking->department_id),
             'status_id' => $status->value,

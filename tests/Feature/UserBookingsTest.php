@@ -191,6 +191,7 @@ class UserBookingsTest extends ManagementTestCase
             ->assertJsonPath('data.serial_number', $booking->serial_number)
             ->assertJsonPath('data.booking_type.id', 13)
             ->assertJsonPath('data.user.full_name', User::where('personal_number', self::PLAIN_USER)->value('full_name'))
+            ->assertJsonPath('data.user.personal_number', self::PLAIN_USER)
             ->assertJsonStructure(['data' => ['uuid', 'serial_number', 'booking_type', 'status', 'user', 'created_at', 'booking_values', 'attachments']]);
 
         $this->app['auth']->forgetGuards();

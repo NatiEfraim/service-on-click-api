@@ -104,7 +104,10 @@ class UsersExportService
         }
     }
 
-    /** Writes the day's file: for the bucket the people waiting now, for the FTP those beside the ones it already sent today. */
+    /**
+     * Writes the file of this run: the people waiting now (is_exported_role false) and nobody else, for the bucket and the
+     * FTP alike (2026-12-22, his rule). The FTP's file of the day is replaced by each run.
+     */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
@@ -115,29 +118,11 @@ class UsersExportService
 
         $fileName = ExportFileNames::usersFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::USERS->fileNamePrefix());
         $directory = $forFtp ? DigitalHatchFileEnum::USERS->ftpBucketDirectory() : DigitalHatchFileEnum::USERS->bucketDirectory();
-        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
-        $inFile = [];
-        foreach ((json_decode((string) $existing, true)['users'] ?? []) as $row) {
-            if (is_array($row) && isset($row['personal_id'])) {
-                $inFile[(string) $row['personal_id']] = $row;
-            }
-        }
+        usort($rows, fn (array $first, array $second): int => strcmp((string) $first['personal_id'], (string) $second['personal_id']));
 
-        // A person whose roles changed again replaces their row.
-        foreach ($rows as $row) {
-            $inFile[$row['personal_id']] = $row;
-        }
-
-        $users = array_values($inFile);
-        usort($users, fn (array $first, array $second): int => strcmp((string) $first['personal_id'], (string) $second['personal_id']));
-
-        $json = json_encode(['users' => $users], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-        $result = ['file' => $fileName, 'users' => count($rows), 'in_file' => count($users)];
-
-        if ($existing === $json) {
-            return ['written' => false, ...$result, 'reason' => 'unchanged', 'bucket_key' => $this->storageService->buildBucketKey($directory, $fileName)];
-        }
+        $json = json_encode(['users' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $result = ['file' => $fileName, 'users' => count($rows), 'in_file' => count($rows)];
 
         $bucketKey = $this->storageService->putJsonToBucket($fileName, $directory, $json);
         $this->noteBucketWrite($fileName, $json);

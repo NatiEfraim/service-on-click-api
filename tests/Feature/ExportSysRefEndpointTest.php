@@ -73,7 +73,7 @@ class ExportSysRefEndpointTest extends HatchTestCase
 
         $second = $this->as(self::SUPER_ADMIN)->postJson(self::ENDPOINT)->assertOk()->json('data.result');
 
-        $this->assertSame('unchanged', $second['built']['reason']);
+        $this->assertTrue($second['built']['written'], 'written again; the identical content is not sent again');
         $this->assertSame([], $second['errors']);
         $this->assertGreaterThan(0, $second['marked']);
         $this->assertSame($ledgerRows, DigitalHatchSentFile::count());

@@ -174,6 +174,7 @@ class BookingSuperAdminManagementService
                     'unit_name' => $admin->relationLoaded('unit') ? $admin->unit?->displayName() : null,
                     'department_id' => $admin->department_id === null ? null : (int) $admin->department_id,
                     'department_name' => $admin->relationLoaded('department') ? $admin->department?->name : null,
+                    'is_exported_role' => (bool) $admin->is_exported_role,
                     'is_super_admin' => $admin->isSuperAdmin(),
                     'can_manage' => !$admin->isSuperAdmin(),
                     'is_exported_role' => (bool) $admin->is_exported_role,

@@ -129,6 +129,7 @@ class BookingResource extends JsonResource
             'uuid' => $this->user->uuid,
             'full_name' => $this->user->full_name,
             'personal_id' => $this->user->personal_id,
+            'personal_number' => $this->user->personal_number,
             'phone' => $this->user->phone,
         ];
     }

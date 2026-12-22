@@ -158,6 +158,8 @@ class SettingsService
                 ->when($departmentId !== null, fn ($query) => $query->ofDepartments([$departmentId]))
                 ->count(),
             'can_edit_global' => $scope->can('config.global'),
+            // The operation settings and the blocked dates: the save writes the person's own unit, so only there.
+            'can_edit_references' => $unitId === (int) $scope->user->unit_id && $scope->canManageSettings($unitId, $bookingTypeId),
             'has_blocking_dates' => BookingTypeEnum::hasRestrictionDates($bookingTypeId),
         ];
     }

@@ -281,7 +281,10 @@ class ExportFlagRuleTest extends HatchTestCase
 
     //----------------------------- A change ------------------------------------//
 
-    /** The bucket file is what waits now. The FTP has one file a day, so it keeps what already went today. */
+    /**
+     * The bucket file and the FTP file are what waits now (2026-12-22), and the FTP's file of the day is replaced by each run.
+     * The booking status file alone still keeps on the FTP what already went today.
+     */
     #[DataProvider('streams')]
     public function test_a_change_sends_that_row_again_and_no_other(string $stream): void
     {
@@ -299,7 +302,7 @@ class ExportFlagRuleTest extends HatchTestCase
         $result = $this->toFtp($stream);
 
         $this->assertSame(1, $result['marked']);
-        $this->assertSame($rows, $this->onFtp($stream), 'one file a day: the one sent earlier today is still in it');
+        $this->assertSame($stream === 'booking_status' ? $rows : [$changed], $this->onFtp($stream), 'only what waited; the booking status file keeps the day');
         $this->assertFalse($this->waits($stream, $changed));
     }
 
@@ -308,6 +311,8 @@ class ExportFlagRuleTest extends HatchTestCase
     public function test_a_change_taken_back_on_the_same_day_reaches_the_ftp_too(string $stream, callable $set): void
     {
         $this->twoWait($stream);
+        $this->toFtp($stream);
+
         $set('first');
         $this->toFtp($stream);
         $first = $this->ftp()->get(self::RED_TO_BLACK . $this->fileName($stream));
@@ -330,18 +335,21 @@ class ExportFlagRuleTest extends HatchTestCase
         ];
     }
 
-    /** What went out before the FTP export had a folder of its own in the bucket is in the archive alone. */
+    /**
+     * A later FTP run of the same day holds only what waits then (2026-12-22), whatever crossed earlier. The booking status file
+     * alone goes on from what already crossed today, even when that is in the archive alone.
+     */
     #[DataProvider('streams')]
-    public function test_the_days_ftp_file_goes_on_from_what_already_crossed_today(string $stream): void
+    public function test_a_later_ftp_run_of_the_day_holds_only_what_waits_then(string $stream): void
     {
         $rows = $this->twoWait($stream);
         $this->toFtp($stream);
         $this->bucket()->deleteDirectory(DigitalHatchFileEnum::from($stream)->ftpBucketDirectory());
 
-        $this->change($stream);
+        $changed = $this->change($stream);
         $this->toFtp($stream);
 
-        $this->assertSame($rows, $this->onFtp($stream));
+        $this->assertSame($stream === 'booking_status' ? $rows : [$changed], $this->onFtp($stream));
     }
 
     public function test_rows_that_wait_again_with_nothing_new_in_them_never_empty_the_ftp_file(): void

@@ -204,20 +204,27 @@ class PeopleUnderCommanderTest extends ManagementTestCase
         $this->assertTrue($sees(self::ICT_COMMANDER));
     }
 
-    public function test_the_super_admin_sees_everybody_and_changes_everybody_but_a_super_admin(): void
+    public function test_the_super_admin_sees_everybody_and_changes_a_super_admins_details_but_never_their_roles(): void
     {
         $peer = User::factory()->create(['personal_number' => '1000060', 'unit_id' => 2]);
         $peer->assignRole(RoleEnum::SUPER_ADMIN->value);
+        $department = Department::query()->where('unit_id', 1)->where('is_active', true)->orderBy('id')->firstOrFail();
 
         $everybody = User::query()->where('is_deleted', false)->pluck('personal_number')->map(fn ($number): string => (string) $number)->all();
         $this->assertEqualsCanonicalizing($everybody, $this->all(self::SUPER_ADMIN, '/api/users'));
         $this->assertContains('1000060', $this->all(self::SUPER_ADMIN, self::SUPER . '/get-admins'));
 
         foreach ([$peer->uuid, $this->uuidOf(self::SUPER_ADMIN)] as $uuid) {
+            // Their details - phone, rank, unit, department - the super admin changes (2026-12-22)...
+            $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/details", ['phone' => '0501234567'])->assertOk();
+            $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/users/{$uuid}/unit", ['unit_id' => 1, 'department_id' => null])->assertOk();
+            $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertOk();
+
+            $saved = User::where('uuid', $uuid)->firstOrFail();
+            $this->assertSame(['0501234567', 1, (int) $department->id], [$saved->phone, (int) $saved->unit_id, (int) $saved->department_id]);
+
+            // ...their roles and permissions nobody changes.
             $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . "/get-admin-permissions/{$uuid}")->assertStatus(400);
-            $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => null])->assertForbidden();
-            $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/details", ['phone' => '0501234567'])->assertForbidden();
-            $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/users/{$uuid}/unit", ['unit_id' => 1, 'department_id' => null])->assertForbidden();
             $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/assign-admin-role', [
                 'uuid' => $uuid,
                 'role_assignments' => [['booking_type_id' => 1, 'is_admin' => true]],
@@ -225,6 +232,12 @@ class PeopleUnderCommanderTest extends ManagementTestCase
         }
 
         $this->assertSame(['super_admin'], $peer->fresh()->getRoleNames()->all());
+        $this->assertFalse((bool) $peer->fresh()->is_exported_role, 'a new unit or department goes out in the next users file');
+
+        // A commander sees no super admin, and changes none of their details either.
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$peer->uuid}/details", ['phone' => '0507654321'])->assertForbidden();
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$peer->uuid}/department", ['department_id' => null])->assertForbidden();
+        $this->assertSame('0501234567', $peer->fresh()->phone);
     }
 
     public function test_a_long_list_names_its_total_on_every_page_and_for_every_search(): void

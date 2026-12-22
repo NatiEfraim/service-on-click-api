@@ -66,7 +66,10 @@ class ResetUsersCommand extends Command
 
                 $this->call('db:seed', ['--class' => RoleAndPermissionSeeder::class]);
                 $this->call('db:seed', ['--class' => UserSeeder::class]);
-                User::query()->toBase()->update(['is_exported_role' => false]);
+
+                // Everybody goes out in the next users file, each with a new version (an export reading them now cannot mark
+                // the reset as sent).
+                User::markWaiting(User::query()->pluck('id')->all());
             });
 
             app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -118,7 +121,9 @@ class ResetUsersCommand extends Command
 
                 UserSeeder::assignRoleWithRequesterGrants($user, $roleEnum);
 
-                $user->toBase()->update(['is_exported_role' => false]);
+                // This person, and only them, goes out in the next users file. ($user->toBase() was a query on the whole
+                // table: it marked every user.)
+                $user->markRolesChanged();
             });
 
             app(PermissionRegistrar::class)->forgetCachedPermissions();

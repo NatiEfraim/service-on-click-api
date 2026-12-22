@@ -31,7 +31,7 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
         }
 
-        if (!$user->isManageableBy($scope->user)) {
+        if (!$user->detailsEditableBy($scope->user)) {
             $this->audit->denied('user.department.change', 'user', $user->actorId(), 'protected_role', $scope->user, ['unit_id' => $user->unit_id]);
 
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
@@ -88,7 +88,7 @@ class UserAdminService
             throw new DomainError('שינוי יחידה שמור למנהל העל', 403);
         }
 
-        if (!$user->isManageableBy($scope->user)) {
+        if (!$user->detailsEditableBy($scope->user)) {
             $this->audit->denied('user.unit.change', 'user', $user->actorId(), 'protected_role', $scope->user, ['unit_id' => $user->unit_id]);
 
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
@@ -151,7 +151,7 @@ class UserAdminService
             throw new DomainError('הקריאה לא ניתנת לביצוע.', 404);
         }
 
-        if (!$scope->can('users.manage') || (!$scope->isSuperAdmin() && (int) $user->unit_id !== (int) $scope->user->unit_id) || !$user->isManageableBy($scope->user)) {
+        if (!$scope->can('users.manage') || (!$scope->isSuperAdmin() && (int) $user->unit_id !== (int) $scope->user->unit_id) || !$user->detailsEditableBy($scope->user)) {
             $this->audit->denied('user.details.change', 'user', $user->actorId(), 'no_permission', $scope->user, ['unit_id' => $user->unit_id]);
 
             throw new DomainError('אין לך הרשאה לשנות את פרטי המשתמש', 403);

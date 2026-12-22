@@ -85,7 +85,10 @@ class SystemReferencesExportService
         }
     }
 
-    /** Writes the day's file: for the bucket the settings waiting now, for the FTP those beside the ones it already sent today. */
+    /**
+     * Writes the file of this run: the settings waiting now (is_exported false) and nothing else, for the bucket and the FTP
+     * alike (2026-12-22, his rule). The FTP's file of the day is replaced by each run.
+     */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
@@ -96,31 +99,9 @@ class SystemReferencesExportService
 
         $fileName = ExportFileNames::systemReferencesFile(now(config('app.export_json.timezone')), DigitalHatchFileEnum::SYSTEM_REFERENCES->fileNamePrefix());
         $directory = $forFtp ? DigitalHatchFileEnum::SYSTEM_REFERENCES->ftpBucketDirectory() : DigitalHatchFileEnum::SYSTEM_REFERENCES->bucketDirectory();
-        $existing = $forFtp ? $this->sentToday($fileName, $directory) : null;
 
-        $inFile = [];
-        foreach ((json_decode((string) $existing, true)['system_references'] ?? []) as $row) {
-            if (is_array($row) && isset($row['booking_type_id'], $row['name'])) {
-                $unitKey = $row['unit_id'] ?? 0;
-                $inFile[$row['booking_type_id'] . '_' . $unitKey . '_' . $row['name']] = $row;
-            }
-        }
-
-        // A record updated again replaces its row.
-        foreach ($rows as $row) {
-            $unitKey = $row['unit_id'] ?? 0;
-            $inFile[$row['booking_type_id'] . '_' . $unitKey . '_' . $row['name']] = $row;
-        }
-
-        $refs = array_values($inFile);
-        usort($refs, fn (array $a, array $b): int => $a['booking_type_id'] <=> $b['booking_type_id'] ?: strcmp($a['name'], $b['name']));
-
-        $json = json_encode(['system_references' => $refs], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-        $result = ['file' => $fileName, 'records' => count($rows), 'in_file' => count($refs)];
-
-        if ($existing === $json) {
-            return ['written' => false, ...$result, 'reason' => 'unchanged', 'bucket_key' => $this->storageService->buildBucketKey($directory, $fileName)];
-        }
+        $json = json_encode(['system_references' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        $result = ['file' => $fileName, 'records' => count($rows), 'in_file' => count($rows)];
 
         $bucketKey = $this->storageService->putJsonToBucket($fileName, $directory, $json);
         $this->noteBucketWrite($fileName, $json);

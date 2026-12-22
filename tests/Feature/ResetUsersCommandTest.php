@@ -98,6 +98,19 @@ class ResetUsersCommandTest extends TestCase
         $this->assertGreaterThan(0, User::where('is_exported_role', false)->count());
     }
 
+    public function test_a_single_reset_sends_that_person_again_and_nobody_else(): void
+    {
+        $person = User::where('personal_number', self::SEEDED_USER)->firstOrFail();
+        User::query()->toBase()->update(['is_exported_role' => true, 'updated_at' => now()->subMinute()]);
+        $before = (string) $person->fresh()->getRawOriginal('updated_at');
+
+        $this->artisan('users:reset', ['--personalId' => $person->personal_id, '--role' => 'APPROVER'])->assertSuccessful();
+
+        $this->assertFalse((bool) $person->fresh()->is_exported_role, 'they go out in the next users file');
+        $this->assertSame([$person->id], User::where('is_exported_role', false)->pluck('id')->all(), 'nobody else does');
+        $this->assertGreaterThan($before, (string) $person->fresh()->getRawOriginal('updated_at'), 'a new version: an export that read them before cannot mark the change as sent');
+    }
+
     public function test_a_person_who_exists_by_id_number_only_gets_the_personal_number_instead_of_a_duplicate(): void
     {
         $existing = User::where('personal_number', self::SEEDED_USER)->firstOrFail();
