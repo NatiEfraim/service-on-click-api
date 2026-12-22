@@ -16,7 +16,6 @@ enum GroupBookingTypeEnum
 
     case WORK_SPACES;
 
-    /** The group's DB id, memoized per request. */
     public function getGroupBookingTypeId(): ?int
     {
         static $cache = [];
@@ -34,7 +33,6 @@ enum GroupBookingTypeEnum
         };
     }
 
-    /** Booking type ids that belong to a group. */
     public static function getBookingTypeIdsByGroupId(int $groupBookingTypeId): array
     {
         return GroupBookingTypeHasBookingType::where('group_booking_id', $groupBookingTypeId)
@@ -56,7 +54,6 @@ enum GroupBookingTypeEnum
     }
     public function getManagementNavTitle(): ?string
     {
-
         $user = Auth::user();
         $roleEnum = $user->getRoleEnum();
         $prefix = 'ניהול ';
@@ -69,13 +66,12 @@ enum GroupBookingTypeEnum
             self::WEAPON => $prefix . 'נשק',
             self::EQUIPMENT => $prefix . 'ציוד',
             self::WORK_SPACES => $prefix . 'מתחמי עבודה', 
-            self::FOODֹ_BOOKING => $prefix . 'מזון', 
+            self::FOODֹ_BOOKING => $prefix . 'מזון',
 
             default => null,
         };
     }
 
-    /** Resolves the enum from the group name. */
     public static function fromGroupBookingTypeName(string $name): ?self
     {
         return match ($name) {

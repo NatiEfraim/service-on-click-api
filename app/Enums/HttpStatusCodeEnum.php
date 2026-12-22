@@ -15,7 +15,6 @@ enum HttpStatusCodeEnum: int
     case FORBIDDEN = 403;
     case NO_CONTENT = 204;
 
-    /** Shared vague message for refused requests (403/404/405). */
     public const DENIED_MESSAGE = 'הבקשה לא ניתנת לביצוע.';
 
     public function getMessage(): string

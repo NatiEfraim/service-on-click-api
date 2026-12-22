@@ -4,7 +4,6 @@ namespace App\Enums;
 
 enum JsonModelTypeEnum: int
 {
-    /** Prefix of every exported json file name. */
     public const EXPORT_FILE_PREFIX = 'SrvOnClick_b2r_';
 
     case EXPORT_BOOKING = 1;
@@ -23,7 +22,6 @@ enum JsonModelTypeEnum: int
         return self::EXPORT_FILE_PREFIX . $this->prefixJsonFile();
     }
 
-    /** Key of the list inside the file. */
     public function payloadKey(): string
     {
         return match ($this) {
@@ -50,7 +48,6 @@ enum JsonModelTypeEnum: int
         };
     }
 
-    /** Bucket folder a file is moved to once read. */
     public static function loadedRemoteDirectory(): string
     {
         return (string) config('filesystems.folder_name.loaded_json');

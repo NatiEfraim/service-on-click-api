@@ -4,10 +4,8 @@ namespace App\Domain\Sync;
 
 final class PayloadGuard
 {
-    /** Keys that carry a unit's display name or a department. */
     public const FORBIDDEN_KEYS = ['unit_name', 'unit_display_name', 'internal_name', 'department', 'department_id', 'department_name'];
 
-    /** Shorter names are skipped: they would match ordinary words. */
     public const MIN_NAME_LENGTH = 3;
 
     public static function violations(mixed $payload, array $forbiddenValues, string $path = '$'): array

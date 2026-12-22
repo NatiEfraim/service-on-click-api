@@ -9,7 +9,6 @@ interface TypeRoute
 {
     public function key(): string;
 
-    /** The status a new request is created in. */
     public function initialStatus(): int;
 
     public function statusIds(): array;
@@ -18,7 +17,6 @@ interface TypeRoute
 
     public function terminalStatuses(): array;
 
-    /** The status that counts as "done" (the successful end). */
     public function successStatus(): int;
 
     public function stageOf(int $statusId): BookingStageEnum;
@@ -27,10 +25,8 @@ interface TypeRoute
 
     public function ownerRole(): RoleEnum;
 
-    /** The role that submits a request of this type. */
     public function requesterRole(): RoleEnum;
 
-    /** @return array<int, Transition> */
     public function transitions(): array;
 
     public function transitionsFrom(int $statusId): array;

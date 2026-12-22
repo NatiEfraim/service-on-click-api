@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Services\AuditService;
 use Illuminate\Support\Facades\Auth;
 
-/** Audit helpers for services that grant or revoke roles. */
 trait AuditsPermissionChanges
 {
     protected function grantTargetOf(array $validated): ?User

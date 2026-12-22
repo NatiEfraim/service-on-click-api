@@ -11,7 +11,6 @@ enum DigitalHatchFormatEnum: string
         return self::from(strtolower((string) config('services.digital-hatch.format', self::JSON->value)));
     }
 
-    /** File extension without the dot. */
     public function extension(): string
     {
         return match ($this) {

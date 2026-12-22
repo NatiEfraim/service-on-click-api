@@ -9,7 +9,6 @@ class SyncConflict extends Model
     public const STATE_OPEN = 'open';
     public const STATE_RESOLVED = 'resolved';
 
-    // Resolved by a person.
     public const ACCEPT_EXTERNAL = 'accept_external';
     public const KEEP_INTERNAL = 'keep_internal';
 

@@ -92,12 +92,6 @@ class ProgressService
         return $rows;
     }
 
-    /**
-     * The steps this booking actually walks. A תקשוב request the gate waved straight through never visited ביטחון
-     * מידע, so its bar must not show that step at all - let alone as one it passed.
-     *
-     * @return array<int, int>
-     */
     private function stepsOf(Booking $booking, TypeRoute $route): array
     {
         $steps = $route->steps();

@@ -15,15 +15,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Carbon\Carbon;
 
-
-
-
-
 class ShowBookingResource extends JsonResource
 {
-
-
-
     private readonly BookingValueFormatterService $bookingValueFormatterService;
     private array $selectedFieldTypeIds;
     public function __construct(
@@ -99,12 +92,10 @@ class ShowBookingResource extends JsonResource
             'uuid' => $this->user?->uuid,
             'full_name' => $this->user?->full_name,
             'personal_id' => $this->user?->personal_id,
-            // The requester is found by the ID number the booking came with; their personal number is on their user row.
             'personal_number' => $this->user?->personal_number,
             'phone' => $this->user?->phone,
         ]);
     }
-
 
     private function getStatusData(): array
     {
@@ -150,7 +141,7 @@ class ShowBookingResource extends JsonResource
             ->values()
             ->all() ?? [];
     }
-    
+
     private function getCancellationData(): array
     {
         if (app(Workflow::class)->hasRoute((int) $this->booking_type_id)) {
@@ -233,7 +224,6 @@ class ShowBookingResource extends JsonResource
         ];
     }
 
-    /** Subtracts business days (skipping Fri/Sat). */
     private function subtractBusinessDays(Carbon $date, int $days): Carbon
     {
         $cursor = $date->copy();
@@ -269,5 +259,4 @@ class ShowBookingResource extends JsonResource
             ],
         ]);
     }
-
 }

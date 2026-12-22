@@ -13,13 +13,10 @@ class BookingFilter extends Model
         'operator',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',
     ];
-
-
 
     public function bookingType()
     {
@@ -30,7 +27,6 @@ class BookingFilter extends Model
     {
         return $this->belongsTo(Unit::class, 'unit_id');
     }
-
 
     public function formField()
     {

@@ -13,14 +13,10 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-
 class SystemReferencesSeeder extends Seeder
 {
     public function run(): void
     {
-
-
-
         try {
             DB::beginTransaction();
             foreach ($this->systemReferencesData() as $bookingTypeId => $references) {
@@ -34,13 +30,8 @@ class SystemReferencesSeeder extends Seeder
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error($e->getMessage());
-
         }
-
-
     }
-
-
 
     private function systemReferencesData(): array
     {
@@ -57,13 +48,13 @@ class SystemReferencesSeeder extends Seeder
             BookingTypeEnum::EQUIPMENT_BOOKING_FEMALE->getBookingTypeId() => $this->equipmentBookingFemaleReferences(),
 
             BookingTypeEnum::BARBER_BOOKING->getBookingTypeId() => $this->barberBookingReferences(),
-            
+
             BookingTypeEnum::CAR_MAINTENANCE_BOOKING->getBookingTypeId() => $this->carMaintenanceBookingReferences(),
-            
+
             BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId() => $this->transportationBookingReferences(),
 
             BookingTypeEnum::CONSTRUCTION_BOOKING->getBookingTypeId() => $this->constructionBookingReferences(),
-            
+
         ];
     }
 
@@ -101,9 +92,6 @@ class SystemReferencesSeeder extends Seeder
             }
         }
     }
-
-
-    // CAR-BOOKING
 
     private function carBookingReferences(): array
     {
@@ -175,8 +163,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-
-    // IN_UNIT_FOOD_BOOKING system references
     private function inUnitFoodBookingReferences(): array
     {
         return [
@@ -284,10 +270,6 @@ class SystemReferencesSeeder extends Seeder
             ),
         ];
     }
-
-
-
-    // OUT_UNIT_FOOD_BOOKING system references
 
     private function outUnitFoodBookingReferences(): array
     {
@@ -397,7 +379,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-    /** Build the food max-advance-days reference (business days when that card is on). */
     private function foodMaxAdvanceDaysReference(string $name, ?int $supplyDateFormFieldId, int $maxAdvanceDays = 30): array
     {
         return [
@@ -415,10 +396,6 @@ class SystemReferencesSeeder extends Seeder
             ]),
         ];
     }
-
-
-
-    // EQUIPMENT-BOOKING-Male
 
     private function equipmentBookingMaleReferences(): array
     {
@@ -462,8 +439,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-// Equipment-Booking-Female
-
     private function equipmentBookingFemaleReferences(): array
     {
         return [
@@ -506,7 +481,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-
     private function quantityLimitReference(
         string $name,
         string $title,
@@ -530,7 +504,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-    // BARBER-BOOKING
     private function barberBookingReferences(): array
     {
         return [
@@ -641,8 +614,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-    // TRANSPORTATION-BOOKING
-
     private function transportationBookingReferences(): array
     {
         return [
@@ -706,8 +677,6 @@ class SystemReferencesSeeder extends Seeder
         ];
     }
 
-    // CONSTRUCTION-BOOKING
-
     private function constructionBookingReferences(): array
     {
         return [
@@ -725,8 +694,6 @@ class SystemReferencesSeeder extends Seeder
             ],
         ];
     }
-
-    // CAR-MAINTENANCE-BOOKING
 
     private function carMaintenanceBookingReferences(): array
     {
@@ -771,8 +738,6 @@ class SystemReferencesSeeder extends Seeder
             ],
         ];
     }
-
-    // WORK-SPACE-BOOKING
 
     private function lectureRoomBookingReferences(): array
     {
@@ -873,7 +838,4 @@ class SystemReferencesSeeder extends Seeder
             ],
         ];
     }
-
- 
-
 }

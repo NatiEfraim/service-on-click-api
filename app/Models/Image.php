@@ -30,7 +30,6 @@ class Image extends Model
         'is_downloaded' => 'boolean',
     ];
 
-
     protected $hidden = [
         'id'
     ];

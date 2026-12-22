@@ -154,7 +154,10 @@ class PeopleUnderCommanderTest extends ManagementTestCase
         foreach ($under as $personalNumber) {
             $uuid = $this->uuidOf($personalNumber);
             $this->as($commander)->getJson(self::ADMIN_BASE . "/get-approver-permissions/{$uuid}")->assertOk();
-            $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertOk();
+            // Their roles, yes; their department and details are the super admin's alone (2026-12-22).
+            $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertForbidden();
+            $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/details", ['phone' => '0501234567'])->assertForbidden();
+            $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
         }
 
         // A role on a type the commander does lead, so it is the person that is refused and not the type.

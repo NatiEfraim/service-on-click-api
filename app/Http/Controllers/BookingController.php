@@ -15,7 +15,6 @@ class BookingController extends Controller
     ) {
     }
 
-    /** Fetch one booking (serial number, status, dynamic fields). */
     public function show(string $bookingUuid): JsonResponse
     {
         $result = $this->bookingService->show(bookingUuid: $bookingUuid);
@@ -33,7 +32,6 @@ class BookingController extends Controller
 
     public function myBookings(Request $request): JsonResponse
     {
-        // Cast: a single ?status_id=1 works as well as ?status_id[]=1.
         $statusIds = array_filter((array) $request->query('status_id', []), fn($val) => !is_null($val) && $val !== '');
         $bookingTypeIds = array_filter((array) $request->query('booking_type_id', []), fn($val) => !is_null($val) && $val !== '');
         $serialNumber = $request->query('serial_number');

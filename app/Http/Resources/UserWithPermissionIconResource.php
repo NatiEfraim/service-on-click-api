@@ -13,7 +13,6 @@ class UserWithPermissionIconResource extends JsonResource
     private Collection $bookingTypes;
     public function toArray(Request $request): array
     {
-
         $this->bookingTypes = BookingType::query()
             ->select(['id', 'display_name', 'icon'])
             ->get()
@@ -22,12 +21,10 @@ class UserWithPermissionIconResource extends JsonResource
         return [
             'uuid' => $this->uuid,
             'is_super_admin' => $this->isSuperAdmin(),
-            // false = to be seen only (as in UserResource).
             'can_manage' => !$this->isSuperAdmin(),
             'full_name' => $this->full_name,
             'personal_number' => $this->personal_number,
             'phone' => $this->phone,
-            // Names come from relations the caller eager-loads; the resource queries nothing itself (as UserResource does).
             'unit_id' => $this->unit_id === null ? null : (int) $this->unit_id,
             'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
             'department_id' => $this->department_id === null ? null : (int) $this->department_id,
@@ -36,7 +33,6 @@ class UserWithPermissionIconResource extends JsonResource
             'permissions' => $this->buildPermissions(),
         ];
     }
-
 
     private function buildPermissions(): Collection
     {

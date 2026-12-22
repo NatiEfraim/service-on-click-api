@@ -26,17 +26,14 @@ enum BookingTypeIconEnum: string
     case CONSTRUCTION_BOOKING = '21';
     case ENTRY_PERMISSION_BOOKING = '22';
 
-
-    // Work spaces
     case WORK_SPACES = '23';
-    case LARGE_COMMAND_ROOM_BOOKING = '24'; // חד"ן רחט"ל גדול
-    case SMALL_COMMAND_ROOM_BOOKING = '25'; // חד"ן רחט"ל קטן
-    case LECTURE_ROOM_BOOKING = '26'; // חדר הרצאות
-    case WE_WORK_BOOKING = '27'; // we-work
-    case TECH_HAMAMA_FIRST_BOOKING = '28'; // חממה טכנולוגית 1
-    case TECH_HAMAMA_SECOND_BOOKING = '29'; // חממה טכנולוגית 2
+    case LARGE_COMMAND_ROOM_BOOKING = '24';
+    case SMALL_COMMAND_ROOM_BOOKING = '25';
+    case LECTURE_ROOM_BOOKING = '26';
+    case WE_WORK_BOOKING = '27';
+    case TECH_HAMAMA_FIRST_BOOKING = '28';
+    case TECH_HAMAMA_SECOND_BOOKING = '29';
 
-    // ביטחון מידע (Infosec)
     case INFOSEC_GROUP = '30';
     case CLEARANCE_GRANT_BOOKING = '31';
     case REMOVABLE_MEDIA_BOOKING = '32';

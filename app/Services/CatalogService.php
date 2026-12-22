@@ -44,8 +44,6 @@ class CatalogService
             'permissions' => $scope->permissions,
             'capabilities' => collect(self::CAPABILITIES)->mapWithKeys(fn (string $capability): array => [$capability => $scope->can($capability)])->all(),
             'is_super_admin' => $scope->isSuperAdmin(),
-            // is_admin keeps its old meaning - מפקד מחנה. The other two name the commander of each web-only system,
-            // and commanded_booking_types is what this person leads, whichever of the three they are.
             'is_admin' => $scope->isAdmin(),
             'is_ict_admin' => $scope->isIctAdmin(),
             'is_infosec_admin' => $scope->isInfosecAdmin(),
@@ -56,9 +54,6 @@ class CatalogService
             'route_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeBookingTypeIds(),
             'route_owner_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeOwnerBookingTypeIds(),
 
-            // Always from the real permissions, so the banner can offer another role without first coming back,
-            // and so the way out is on the screen even when the borrowed role reaches no screen at all. An empty
-            // list is how the screen is told the feature is not on here, which is what production answers.
             'view_as_options' => ViewAs::isTurnedOn() ? ViewAs::optionsFor($scope->realScope()) : [],
             ...($scope->viewAs === null ? [] : ['view_as' => [
                 ...$scope->viewAs->toArray(),
@@ -84,8 +79,6 @@ class CatalogService
         $units = $unitsQuery->get();
         $departments = $departmentsQuery->get(['id', 'unit_id', 'name']);
 
-        // The booking types the super admin linked to each unit and department on the organization screen
-        // (2026-12-13) - what the service-areas screen shows a card for when a unit or a department is picked.
         $unitTypes = $this->linkedTypeIds(UnitHasBookingType::query()->whereIn('unit_id', $units->modelKeys()), 'unit_id');
         $departmentTypes = $this->linkedTypeIds(DepartmentHasBookingType::query()->whereIn('department_id', $departments->modelKeys()), 'department_id');
 
@@ -107,7 +100,6 @@ class CatalogService
                     'unit_id' => (int) $department->unit_id,
                     'name' => $department->name,
                     'is_shared' => DepartmentRules::isSharedWithMobile($department),
-                    // A department offers what its own unit offers and the super admin left on it.
                     'booking_type_ids' => array_values(array_intersect(
                         $departmentTypes[(int) $department->id] ?? [],
                         $unitTypes[(int) $department->unit_id] ?? [],
@@ -118,7 +110,6 @@ class CatalogService
         ];
     }
 
-    /** @return array<int, array<int, int>> owner id => its linked booking type ids, in id order */
     private function linkedTypeIds(Builder $query, string $ownerColumn): array
     {
         $links = [];
@@ -143,7 +134,6 @@ class CatalogService
         $roleRow = fn (RoleEnum $role): array => ['id' => $role->value, 'name' => $role->toSpatieRoleName(), 'label' => $role->getPermissionDisplayName()];
 
         foreach ($workflow->routeTypeIds() as $bookingTypeId) {
-            /** @var TypeRoute $route */
             $route = $workflow->routeFor($bookingTypeId);
 
             $routes[$bookingTypeId] = [

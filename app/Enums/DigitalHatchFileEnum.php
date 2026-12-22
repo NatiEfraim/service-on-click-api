@@ -7,19 +7,16 @@ enum DigitalHatchFileEnum: string
     case BOOKING_STATUS = 'booking_status';
     case USERS = 'users';
     case SYSTEM_REFERENCES = 'system_references';
-    /** The organization tree: every unit with its departments nested in it (OrgExportService). */
     case ORG = 'org';
 
     case EXPORT_BOOKINGS = 'export_bookings';
     case APPLICATION_LOGS = 'application_logs';
 
-    /** Streams this system sends. @return array<int, self> */
     public static function exportable(): array
     {
         return [self::BOOKING_STATUS, self::USERS, self::SYSTEM_REFERENCES, self::ORG];
     }
 
-    /** Streams this system fetches. @return array<int, self> */
     public static function importable(): array
     {
         return [self::EXPORT_BOOKINGS, self::APPLICATION_LOGS];

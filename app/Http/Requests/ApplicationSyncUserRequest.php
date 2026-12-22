@@ -5,7 +5,6 @@ namespace App\Http\Requests;
 use Illuminate\Validation\Rule;
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Filters for the application-sync users list; all optional. */
 class ApplicationSyncUserRequest extends FormRequest
 {
     public function authorize(): bool
@@ -13,7 +12,6 @@ class ApplicationSyncUserRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

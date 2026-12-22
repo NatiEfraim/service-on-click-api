@@ -13,7 +13,6 @@ enum RoleEnum: int
     case TRANSPORTATION_CONTROL_OFFICER = 6;
     case OUT_UNIT_FOOD_CONTROL_OFFICER = 7;
 
-
     case INFOSEC_OFFICER = 101;
     case ADMIN_INFOSEC = 102;
     case DEPARTMENT_SECURITY_OFFICER = 103;
@@ -22,7 +21,6 @@ enum RoleEnum: int
     case ICT_HANDLER = 151;
     case ADMIN_ICT = 152;
 
-    /** Hebrew display name of the role. */
     public function getPermissionDisplayName(): string
     {
         return match ($this) {
@@ -42,12 +40,6 @@ enum RoleEnum: int
         };
     }
 
-    /**
-     * The commander of a system: over the booking types of their own domain they hold what the super admin holds over
-     * all of them - every step of every route, the settings, and the roles beneath them.
-     *
-     * @return array<int, self>
-     */
     public static function commanderRoles(): array
     {
         return [self::ADMIN, self::ADMIN_ICT, self::ADMIN_INFOSEC];
@@ -68,14 +60,6 @@ enum RoleEnum: int
         return in_array($this, self::commanderRoles(), true);
     }
 
-    /**
-     * The roles under this commander: whom they see and manage on the users screens (2026-12-21), besides the plain
-     * requester (USER), who is under all three. VICE_APPROVER is under two of them - the מש"ק תחום of the camp's booking
-     * types and, on the תקשוב types, the desk's handler (what ICT_HANDLER was before the desk) - so there the booking
-     * types of the person's permissions tell whose they are: see User::scopeWorkingUnder().
-     *
-     * @return array<int, self>
-     */
     public function rolesUnder(): array
     {
         return match ($this) {
@@ -95,7 +79,6 @@ enum RoleEnum: int
         };
     }
 
-    /** Maps a Spatie role name ("admin") to the enum. */
     public static function fromSpatieRole(string $roleName): ?self
     {
         return match ($roleName) {
@@ -116,7 +99,6 @@ enum RoleEnum: int
         };
     }
 
-    /** The matching PermissionEnum prefix, e.g. ADMIN -> "admin_". */
     public function toPermissionEnum(): PermissionEnum
     {
         return match ($this) {
@@ -177,7 +159,6 @@ enum RoleEnum: int
         return null;
     }
 
-    /** The Spatie role name, e.g. ADMIN -> "admin". */
     public function toSpatieRoleName(): string
     {
         return match ($this) {

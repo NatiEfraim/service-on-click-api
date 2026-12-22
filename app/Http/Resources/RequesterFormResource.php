@@ -83,7 +83,6 @@ class RequesterFormResource extends JsonResource
         return null;
     }
 
-    /** An option that is no row of option_fields: its id is the name itself, the value the request keeps. */
     private static function liveOption(string $name, ?string $code): array
     {
         return [
@@ -97,7 +96,6 @@ class RequesterFormResource extends JsonResource
         ];
     }
 
-    /** $unitName is the unit as the form's unit field names it: the screen shows the departments of the unit chosen there. */
     private static function departmentOption(\App\Models\Department $department, ?string $unitName): array
     {
         return [...self::liveOption($department->name, $department->applicationName()), 'unit_id' => (int) $department->unit_id, 'unit_name' => $unitName];

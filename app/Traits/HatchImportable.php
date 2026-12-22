@@ -59,7 +59,6 @@ trait HatchImportable
 
                 static::markProcessed($fileName, $stream->value, $source['kind']);
 
-                // The record of what crossed, kept apart from import-json where it waits to be imported.
                 HatchArchive::keep(HatchArchive::IMPORT, HatchArchive::JSON, $fileName, $content);
 
                 try {
@@ -92,8 +91,6 @@ trait HatchImportable
         try {
             $names = array_values(array_filter(
                 $this->hatchFileNames($source['disk'], $source['folder']),
-                // Only SrvOnClickFiles_ files, and never a zip, whatever its name: the FTP folder is shared with other
-                // systems. A zip is opened only when it comes in through the bucket (HatchZipExpander).
                 fn (string $fileName): bool => !$this->isHatchZipName($fileName)
                     && ($this->isAttachmentName($fileName) || $this->isAttachmentBaseName($fileName)),
             ));
@@ -139,7 +136,6 @@ trait HatchImportable
 
                 static::markProcessed($fileName, DigitalHatchFetchedFile::STREAM_ATTACHMENTS, $source['kind']);
 
-                // The bytes as they arrived, under their own name - before any conversion the bucket copy may get.
                 HatchArchive::keep(HatchArchive::IMPORT, HatchArchive::FILES, $fileName, $content);
 
                 try {
@@ -194,7 +190,6 @@ trait HatchImportable
         return ['disk' => Storage::disk('digital-hatch'), 'folder' => $folder, 'label' => "FTP folder {$folder}", 'kind' => DigitalHatchFetchedFile::SOURCE_FTP];
     }
 
-    /** The folder as configured, with exactly one slash at the end. */
     private function hatchFolder(string $configKey): string
     {
         return rtrim((string) config("services.digital-hatch.{$configKey}"), '/') . '/';
@@ -217,7 +212,6 @@ trait HatchImportable
             && AttachmentService::servedExtension($fileName) !== null;
     }
 
-    /** One answer for both channels: HatchZipExpander decides what counts as a zip. */
     private function isHatchZipName(string $fileName): bool
     {
         return app(HatchZipExpander::class)->isZipName($fileName);
@@ -258,7 +252,6 @@ trait HatchImportable
 
                 return ['extension' => 'png', 'content' => $imagick->getImageBlob()];
             } catch (\Throwable) {
-                // fall through — Imagick could not read the bytes
             }
         }
 
@@ -278,7 +271,6 @@ trait HatchImportable
         return $fetched;
     }
 
-    /** Logs a failure; returns 1 so callers can count it. */
     private function hatchFailed(string $what, \Throwable $e): int
     {
         Log::error("HatchImportable error ({$what}): {$e->getMessage()}");

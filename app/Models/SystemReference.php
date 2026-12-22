@@ -25,7 +25,6 @@ class SystemReference extends Model
         'is_exported',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',
@@ -43,7 +42,6 @@ class SystemReference extends Model
         'updated_at' => 'datetime',
     ];
 
-
     public function decodedValue(): array
     {
         $value = $this->value;
@@ -55,10 +53,6 @@ class SystemReference extends Model
         return is_array($value) ? $value : [];
     }
 
-    /**
-     * MarksExportedRows: the fields of the system references file. The blocked dates are rows of their own
-     * (booking_restriction_dates): whoever changes them calls markChanged().
-     */
     protected static function exportedFields(): array
     {
         return ['booking_type_id', 'unit_id', 'name', 'value'];

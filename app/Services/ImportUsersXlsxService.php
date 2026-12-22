@@ -24,12 +24,10 @@ use Spatie\Permission\PermissionRegistrar;
 class ImportUsersXlsxService
 {
     public const COMMON_BOOKING_TYPES = [
-        // ביטחון מידע (Infosec)
         BookingTypeEnum::CLEARANCE_GRANT_BOOKING,
         BookingTypeEnum::REMOVABLE_MEDIA_BOOKING,
         BookingTypeEnum::SECURITY_INCIDENT_BOOKING,
 
-        // תקשוב (ICT)
         BookingTypeEnum::SOFTWARE_INSTALL_BOOKING,
         BookingTypeEnum::PRINTER_INSTALL_BOOKING,
         BookingTypeEnum::EMAIL_FAULT_BOOKING,
@@ -51,14 +49,12 @@ class ImportUsersXlsxService
         'דרגה' => 'department_name',
     ];
 
-    /** @var array<string, int> */
     private array $counts = [];
 
     private array $messages = [];
 
     private array $userIdsInFile = [];
 
-    /** @var array<int, RoleEnum> the roles this file owns */
     private array $fileRoles = [];
 
     private bool $withDepartment = false;
@@ -353,7 +349,6 @@ class ImportUsersXlsxService
     {
         return match ($columnCount) {
             6 => ['personal_number' => 0, 'personal_id' => 1, 'first_name' => 3, 'last_name' => 4, 'phone' => 5],
-            // מספר אישי | ת.ז | שם פרטי | שם משפחה | מספר נייד
             5 => ['personal_number' => 0, 'personal_id' => 1, 'first_name' => 2, 'last_name' => 3, 'phone' => 4],
             default => throw new \RuntimeException("{$fileName}: no header row and an unknown layout ({$columnCount} columns). Add the header row."),
         };
@@ -478,7 +473,6 @@ class ImportUsersXlsxService
         }
 
         if ($changed) {
-            // The next users export file must carry the new grants.
             $user->markRolesChanged();
             $this->counts['granted']++;
         } else {
@@ -497,8 +491,6 @@ class ImportUsersXlsxService
                 ->with('rank')
                 ->get();
 
-            // Car booking comes with the rank too (asked 2026-12-15): a סגן or a סרן has it from vatican:sync-users, so
-            // the file leaves theirs alone - or they would lose it until that night and go to the application twice.
             if ($name === $carBooking) {
                 [$kept, $users] = $users->partition(fn (User $user): bool => $user->rank?->grantsCarBooking() === true);
 
@@ -540,7 +532,6 @@ class ImportUsersXlsxService
         $this->counts['skipped_rows']++;
     }
 
-    /** Collects a warning for the command's output and logs it. */
     private function warn(string $message): void
     {
         $this->messages[] = $message;

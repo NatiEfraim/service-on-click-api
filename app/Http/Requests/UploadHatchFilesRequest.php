@@ -6,14 +6,8 @@ use App\Services\HatchUploadService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
-/**
- * Only the shape of the request is settled here - how many files, how big altogether, and which card they belong to.
- * Whether a single file may be taken is HatchUploadService's to answer, one file at a time, so that one bad file
- * does not turn away the others sent with it.
- */
 class UploadHatchFilesRequest extends FormRequest
 {
-    /** The route already allows the super admin alone. */
     public function authorize(): bool
     {
         return true;

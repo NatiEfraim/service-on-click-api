@@ -59,7 +59,6 @@ class BookingWorkflowService
                 return $replay;
             }
 
-            // The booking may have moved on since the check above.
             $transition = $this->assertMayChange($scope, $booking, $serial, $target, $comment, $expectedVersion, $values, audit: false);
 
             if (SyncConflict::query()->where('booking_id', $booking->id)->where('state', SyncConflict::STATE_OPEN)->exists()) {
@@ -74,7 +73,6 @@ class BookingWorkflowService
             $valueChanges = null;
 
             if ($route !== null && $transition !== null) {
-                // same update as the status, so one version bump covers both.
                 $assignmentChange = [];
 
                 if ($transition->assignsActor && $booking->handler_user_id === null) {
@@ -134,7 +132,6 @@ class BookingWorkflowService
                 'status_label' => Status::query()->whereKey($target->value)->value('display_name'),
                 'version' => (int) $booking->version,
                 'correlation_id' => $correlationId,
-                // A web-only type has no mobile side to sync with.
                 'sync_state' => $webOnly ? null : 'pending',
                 'message' => $webOnly ? 'הסטטוס עודכן.' : 'הסטטוס עודכן. ההחלטה תועבר לאפליקציה בסבב הסנכרון הבא.',
             ];

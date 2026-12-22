@@ -11,10 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\Response;
 
-
 class BookingApproverManagementController extends Controller
 {
-
     public function __construct(
         private readonly BookingApproverManagementService $bookingApproverManagementService
     ) {
@@ -49,16 +47,14 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Status counts by status_id, vice_approver_uuid, from/to. */
     public function getFilteredDashboard(string $bookingType, Request $request): JsonResponse
     {
-
         $statusIds = $request->query('status_id') ? explode(',', $request->query('status_id')) : [];
         $viceApproversUuids = $request->query('vice_approver_uuid') ? explode(',', $request->query('vice_approver_uuid')) : [];
 
         $from = $request->query('from');
         $to = $request->query('to');
-       
+
         $rules = [
             'from' => 'nullable|date_format:d-m-Y',
             'to' => 'nullable|date_format:d-m-Y|after_or_equal:from',
@@ -69,7 +65,6 @@ class BookingApproverManagementController extends Controller
             'to.date_format' => 'אחד או יותר מהערכים שנשלחו אינם תקינים',
             'to.after_or_equal' => 'אחד או יותר מהערכים שנשלחו אינם תקינים',
         ];
-
 
         $v = Validator::make($request->all(), $rules, $messages);
 
@@ -99,7 +94,6 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** List the vice approvers of a booking type. */
     public function getViceApprovers(int $bookingTypeId): JsonResponse
     {
         $result = $this->bookingApproverManagementService->getViceApprovers(
@@ -117,11 +111,10 @@ class BookingApproverManagementController extends Controller
 
     public function getBookings(int $bookingTypeId, Request $request): JsonResponse
     {
-        
         $statusIds = $request->query('status_id') ? explode(',', $request->query('status_id')) : [];
         $viceApproversUuids = $request->query('vice_approver_uuid') ? explode(',', $request->query('vice_approver_uuid')) : [];
         $serialNumber=$request->query('serial_number',null);
-     
+
         $from = $request->query('from');
         $to = $request->query('to');
         $rules = [
@@ -134,7 +127,6 @@ class BookingApproverManagementController extends Controller
             'to.date_format' => 'אחד או יותר מהערכים שנשלחו אינם תקינים',
             'to.after_or_equal' => 'אחד או יותר מהערכים שנשלחו אינם תקינים',
         ];
-
 
         $v = Validator::make($request->all(), $rules, $messages);
 
@@ -165,7 +157,6 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Fetch the system reference settings of a booking type. */
     public function getSystemReferences(string $bookingType): JsonResponse
     {
         $scope = $this->accessScope();
@@ -189,10 +180,8 @@ class BookingApproverManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-
     public function updateSystemReferences(UpdateSystemReferenceRequest $request): JsonResponse
     {
-       
         $result = $this->bookingApproverManagementService->updateSystemReferences(
             updatedDetails: $request->input('details_values')
         );
@@ -203,7 +192,6 @@ class BookingApproverManagementController extends Controller
             default => response()->json(['message' => HttpStatusCodeEnum::NO_CONTENT->getMessage()], Response::HTTP_NO_CONTENT)
         };
     }
-
 
     public function getBarberBookingDate(Request $request): JsonResponse
     {
@@ -219,7 +207,6 @@ class BookingApproverManagementController extends Controller
 
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
-
 
     public function getOrderBarberBooking(Request $request): JsonResponse
     {

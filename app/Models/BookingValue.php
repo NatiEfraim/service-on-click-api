@@ -22,8 +22,6 @@ class BookingValue extends Model
         'value' => 'array',
     ];
 
-
-
     public function formField()
     {
         return $this->belongsTo(FormField::class, 'form_field_id')->with(['fieldType']);
@@ -38,5 +36,4 @@ class BookingValue extends Model
     {
         return $this->belongsTo(Booking::class, 'booking_id');
     }
-
 }

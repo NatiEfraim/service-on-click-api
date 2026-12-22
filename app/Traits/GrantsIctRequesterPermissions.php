@@ -11,11 +11,6 @@ use Spatie\Permission\Models\Permission;
 
 trait GrantsIctRequesterPermissions
 {
-    /**
-     * Whether the login may hand out the ביטחון מידע and תקשוב requester permissions on its own: only to a person of
-     * חט"ל (Unit::hatal()). A super admin may still grant them to anyone by hand. When חט"ל cannot be found, nobody
-     * gets them automatically (and it is logged), rather than everybody.
-     */
     public function belongsToHatal(User $user): bool
     {
         $hatal = Unit::hatal();
@@ -29,7 +24,6 @@ trait GrantsIctRequesterPermissions
         return $user->unit_id !== null && (int) $user->unit_id === (int) $hatal->id;
     }
 
-    /** The automatic ביטחון מידע and תקשוב types a login leaves out for a person who is not of חט"ל. @return array<int, BookingTypeEnum> */
     public function hatalOnlyBookingTypes(User $user): array
     {
         return $this->belongsToHatal($user) ? [] : [...BookingTypeEnum::infosecCases(), ...BookingTypeEnum::ictCases()];

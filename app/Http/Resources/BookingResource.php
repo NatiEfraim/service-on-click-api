@@ -12,16 +12,13 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Auth;
 
-
-
 class BookingResource extends JsonResource
 {
-
      private readonly BookingValueFormatterService $bookingValueFormatterService;
     private array $selectedFieldTypeIds;
     public function __construct(
         $resource,
-     
+
     )
     {
         parent::__construct($resource);
@@ -55,7 +52,6 @@ class BookingResource extends JsonResource
     {
         return array_filter($data, fn($value) => !is_null($value));
     }
-
 
     private function getStatusData(): array
     {
@@ -134,7 +130,6 @@ class BookingResource extends JsonResource
         ];
     }
 
-
     private function getViceApprover(): ?array
     {
         $vice = $this->viceApprovers->first();
@@ -162,8 +157,5 @@ class BookingResource extends JsonResource
             ];
         })->all();
     }
-
-
 }
-
 

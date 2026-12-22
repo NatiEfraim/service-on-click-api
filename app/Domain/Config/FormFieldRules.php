@@ -12,16 +12,13 @@ final class FormFieldRules
 
     public const CREATABLE_TYPES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 20, 21, 23];
 
-    /** Types whose value is chosen from the field's options. */
     public const OPTION_TYPES = [5, 8, 14, 20];
 
-    /** The types that hold an uploaded file or image. */
     public const UPLOAD_TYPES = [13, 23];
 
     public const LABEL_MIN = 2;
     public const LABEL_MAX = 50;
 
-    /** @return ?string Hebrew error, or null when allowed */
     public static function validateEditable(int $fieldTypeId): ?string
     {
         return in_array($fieldTypeId, self::EDITABLE_TYPES, true) ? null : 'רק שדות תאריך ושעה ניתנים לעריכה על ידי מאשר';
@@ -146,7 +143,6 @@ final class FormFieldRules
         return null;
     }
 
-    /** @return array<int, string> trimmed, empty ones dropped */
     public static function cleanOptions(mixed $options): array
     {
         return array_values(array_filter(
@@ -164,7 +160,6 @@ final class FormFieldRules
         return $usedBy > 0 ? 'archive' : 'delete';
     }
 
-    /** @return array{is_input: bool, payload_section_id: int} */
     public static function defaultsFor(int $fieldTypeId): array
     {
         $isInput = !in_array($fieldTypeId, self::OPTION_TYPES, true);

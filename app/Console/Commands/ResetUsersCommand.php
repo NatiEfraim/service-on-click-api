@@ -67,8 +67,6 @@ class ResetUsersCommand extends Command
                 $this->call('db:seed', ['--class' => RoleAndPermissionSeeder::class]);
                 $this->call('db:seed', ['--class' => UserSeeder::class]);
 
-                // Everybody goes out in the next users file, each with a new version (an export reading them now cannot mark
-                // the reset as sent).
                 User::markWaiting(User::query()->pluck('id')->all());
             });
 
@@ -121,8 +119,6 @@ class ResetUsersCommand extends Command
 
                 UserSeeder::assignRoleWithRequesterGrants($user, $roleEnum);
 
-                // This person, and only them, goes out in the next users file. ($user->toBase() was a query on the whole
-                // table: it marked every user.)
                 $user->markRolesChanged();
             });
 
@@ -141,10 +137,6 @@ class ResetUsersCommand extends Command
         }
     }
 
-    /**
-     * The role by its id (152) or by its name (ADMIN_ICT, admin_ict) - nobody remembers that the commander of
-     * תקשוב is 152, and both spellings of the name are already used elsewhere in the system.
-     */
     private function roleFrom(string $value): ?RoleEnum
     {
         $value = trim($value);
@@ -168,7 +160,6 @@ class ResetUsersCommand extends Command
         return null;
     }
 
-    /** Read off the enum itself, so this list can never fall behind the roles the system really has. */
     private function listRoles(): void
     {
         $this->table(

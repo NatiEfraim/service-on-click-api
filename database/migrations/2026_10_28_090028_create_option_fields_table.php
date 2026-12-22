@@ -6,7 +6,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use App\Enums\PayloadSectionEnum;
 
-
 return new class extends Migration
 {
     public function up(): void
@@ -22,7 +21,6 @@ return new class extends Migration
             $table->integer('gender')->default(GenderEnum::NONE->value);
             $table->boolean('is_input')->default(false);
 
-            // PayloadSectionEnum: 0 none, 1 inputs, 2 selects, 3 items.
             $table->integer('payload_section_id')
                 ->default(PayloadSectionEnum::NONE->value);
 
@@ -30,12 +28,9 @@ return new class extends Migration
             ->nullable()
             ->constrained('option_fields')
             ->nullOnDelete();
-            // false = archived; bookings that chose it keep their values.
             $table->boolean('is_active')->default(true);
-            // Stable machine key of an option (e.g. the clearance levels: restricted < secret < top_secret), independent of the Hebrew name.
             $table->string('code', 50)->nullable();
             $table->timestamps();
-
         });
     }
 

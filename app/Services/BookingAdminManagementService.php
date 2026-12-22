@@ -25,8 +25,6 @@ use App\Http\Resources\UserWithPermissionIconResource;
 use App\Models\User;
 use App\Support\PeopleSearch;
 
-
-
 class BookingAdminManagementService
 {
     use AuditsPermissionChanges;
@@ -38,7 +36,6 @@ class BookingAdminManagementService
     {
     }
 
-
     public function getApprovers(?string $identifier = null, array $filters = []): HttpStatusCodeEnum|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|array
     {
         try {
@@ -48,7 +45,6 @@ class BookingAdminManagementService
             $users = \App\Support\PeopleFilter::apply($this->approversQuery($identifier), $filters)
                 ->with([
                     'roles',
-                    // internal_name AND name: Unit::displayName() reads both.
                     'unit:id,internal_name,name',
                     'department:id,name',
                     'permissions' => function ($query) use ($permissionPrefixes) {
@@ -99,18 +95,15 @@ class BookingAdminManagementService
         })
             ->listedFor(Auth::user())
             ->when(!$this->isSuperAdmin(), fn ($query) => $query->where('unit_id', Auth::user()->unit_id))
-            // Any part of the name or of the numbers, best matches first (2026-12-13) - the rule of /users and get-admins.
             ->when(trim((string) $identifier) !== '', fn ($query) => PeopleSearch::apply($query, (string) $identifier));
     }
 
     public function getApproverPermissions(string $userUuid): array|HttpStatusCodeEnum
     {
         try {
-
             $bookingTypeIds = $this->isSuperAdmin()
                 ? BookingTypeHasRole::query()->distinct()->pluck('booking_type_id')
                 : collect($this->commandedBookingTypeIds());
-
 
             $user = User::where('uuid', $userUuid)->with(['roles', 'permissions', 'department:id,name'])
                 ->where('is_deleted', false)->first();
@@ -129,7 +122,6 @@ class BookingAdminManagementService
                 ->get();
 
             $result = $bookingTypes->map(function ($bookingType) use ($user, $approverManagementRoles, $userPermissionNames): array {
-
                 $bookingTypeId = $bookingType['id'];
 
                 $applicableRoleNames = $bookingType->roles->pluck('name');
@@ -185,9 +177,7 @@ class BookingAdminManagementService
 
     public function assignApproverRole(array $validated = []): mixed
     {
-
         try {
-
             $approverManagementRoles = $this->getApproverManagementRoles();
 
             $this->assertMayManage($validated);
@@ -271,7 +261,6 @@ class BookingAdminManagementService
 
             DB::commit();
             return $this->getApprovers(identifier: $user->personal_number);
-
         } catch (DomainError $e) {
             throw $e;
         } catch (\Exception $e) {
@@ -299,7 +288,6 @@ class BookingAdminManagementService
                 throw new DomainError('ניתן להקצות הרשאות רק בתחומים שבניהולך ולמשתמשי היחידה שלך', 403);
             }
 
-            // A personal number nobody has yet would make a new person: that is the super admin's alone (2026-12-22).
             if ($target === null) {
                 app(AuditService::class)->denied('user.create', 'user', $validated['personal_number'] ?? null, 'no_permission', $admin, ['unit_id' => $admin->unit_id]);
 
@@ -322,6 +310,12 @@ class BookingAdminManagementService
         $unitId = $target?->unit_id ?? Auth::user()?->unit_id;
         $chosen = ($validated['department_id'] ?? null) === null ? null : (int) $validated['department_id'];
         $department = null;
+
+        if ($chosen !== null && !$this->isSuperAdmin() && $chosen !== ($target?->department_id === null ? null : (int) $target->department_id)) {
+            app(AuditService::class)->denied('user.department.change', 'user', $target?->actorId() ?? ($validated['personal_number'] ?? null), 'no_permission', Auth::user(), ['unit_id' => $unitId]);
+
+            throw new DomainError('שינוי מחלקה שמור למנהל מערכת', 403);
+        }
 
         if ($chosen !== null) {
             $department = Department::query()->where('id', $chosen)->where('unit_id', $unitId)->where('is_active', true)->first()
@@ -397,12 +391,6 @@ class BookingAdminManagementService
         return Auth::user()->hasRole(RoleEnum::SUPER_ADMIN->toSpatieRoleName());
     }
 
-    /**
-     * The booking types the signed-in commander owns - as מפקד מחנה, מפקד תקשוב or מפקד ביטחון מידע. Both the roles
-     * screen and the grant check read it: a commander hands out roles inside their own system and nowhere else.
-     *
-     * @return array<int, int>
-     */
     private function commandedBookingTypeIds(): array
     {
         return collect(Auth::user()->validPermissionNames())
@@ -448,7 +436,6 @@ class BookingAdminManagementService
         return $user->load(['roles', 'permissions']);
     }
 
-    /** Roles shared by the approver management methods. */
     private function getApproverManagementRoles(): Collection
     {
         return BookingTypeHasRole::approverManagementRoleEnums();
@@ -456,11 +443,9 @@ class BookingAdminManagementService
 
     private function cleanupRolePermissions(User $user, string $rolePrefix): void
     {
-
         $role = Role::where('name', $rolePrefix)->first();
 
         if ($role) {
-
             $hasPermissions = $user->permissions->contains(function ($permission) use ($rolePrefix) {
                 $parsed = PermissionEnum::parsePermissionName($permission->name);
 

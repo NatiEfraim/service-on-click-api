@@ -7,7 +7,6 @@ use App\Models\OptionField;
 
 enum FormFieldEnum
 {
-    // CAR_BOOKING
     case CAR_BOOKING_START_DATE;
     case CAR_BOOKING_START_TIME;
     case CAR_BOOKING_END_DATE;
@@ -15,7 +14,6 @@ enum FormFieldEnum
     case CAR_BOOKING_DRIVE_PURPOSE;
     case CAR_BOOKING_NUMBER_OF_PASSENGERS;
 
-    // IN_UNIT_FOOD_BOOKING
     case IN_UNIT_EVENT_NAME;
     case IN_UNIT_REFRESHMENTS;
     case IN_UNIT_AMOUNT_PEOPLE;
@@ -27,9 +25,8 @@ enum FormFieldEnum
     case IN_UNIT_ADD_CONTACT_NAME;
     case IN_UNIT_ADD_CONTACT_PHONE;
 
-    // OUT_UNIT_FOOD_BOOKING
     case OUT_UNIT_EVENT_NAME;
- 
+
     case OUT_UNIT_TYPE_FOOD;
     case OUT_UNIT_SANDWICHES;
     case OUT_UNIT_TRAYS;
@@ -49,17 +46,14 @@ enum FormFieldEnum
     case OUT_UNIT_ADD_CONTACT_NAME;
     case OUT_UNIT_ADD_CONTACT_PHONE;
 
-    // EQUIPMENT_BOOKING_MALE / FEMALE - root wrapper fields
     case EQUIPMENT_MALE;
     case EQUIPMENT_FEMALE;
 
-    // EQUIPMENT_BOOKING_MALE - parent fields
     case CLOTHING_MALE;
     case FOOTWEAR_MALE;
     case RELATED_PRODUCTS_MALE;
     case CERTIFICATED_SUPPLIER_MALE;
 
-    // EQUIPMENT_BOOKING_MALE
     case CLOTHING_MALE_SHIRT;
     case CLOTHING_MALE_PANTS;
     case FOOTWEAR_MALE_INFANTRY;
@@ -68,20 +62,17 @@ enum FormFieldEnum
 
     case REQUEST_REASON_MALE;
 
-    // EQUIPMENT_BOOKING_MALE - request reason leaf fields
     case REQUEST_REASON_WEAR_AND_TEAR_MALE;
     case REQUEST_REASON_WINTER_ORDER_MALE;
     case REQUEST_REASON_SIZE_CHANGE_MALE;
     case REQUEST_REASON_SOLDIER_ASSIGNMENT_MALE;
     case REQUEST_REASON_EXEMPTION_MALE;
 
-    // EQUIPMENT_BOOKING_FEMALE - parent fields
     case CLOTHING_FEMALE;
     case FOOTWEAR_FEMALE;
     case RELATED_PRODUCTS_FEMALE;
     case CERTIFICATED_SUPPLIER_FEMALE;
 
-    // EQUIPMENT_BOOKING_FEMALE
     case CLOTHING_FEMALE_SHIRT;
     case CLOTHING_FEMALE_PANTS;
     case CLOTHING_FEMALE_SKIRT;
@@ -92,30 +83,24 @@ enum FormFieldEnum
 
     case REQUEST_REASON_FEMALE;
 
-    // EQUIPMENT_BOOKING_FEMALE - request reason leaf fields
     case REQUEST_REASON_WEAR_AND_TEAR_FEMALE;
     case REQUEST_REASON_WINTER_ORDER_FEMALE;
     case REQUEST_REASON_SIZE_CHANGE_FEMALE;
     case REQUEST_REASON_SOLDIER_ASSIGNMENT_FEMALE;
     case REQUEST_REASON_EXEMPTION_FEMALE;
 
-    // EQUIPMENT_BOOKING_MALE - child quantity fields
     case QUANTITY_CLOTHING_MALE;
     case QUANTITY_FOOTWEAR_MALE;
     case QUANTITY_RELATED_PRODUCTS_MALE;
 
-    // EQUIPMENT_BOOKING_MALE - exemption attachment
     case REQUEST_REASON_EXEMPTION_MALE_ATTACHED_FILE;
 
-    // EQUIPMENT_BOOKING_FEMALE - child quantity fields
     case QUANTITY_CLOTHING_FEMALE;
     case QUANTITY_FOOTWEAR_FEMALE;
     case QUANTITY_RELATED_PRODUCTS_FEMALE;
 
-    // EQUIPMENT_BOOKING_FEMALE - exemption attachment
     case REQUEST_REASON_EXEMPTION_FEMALE_ATTACHED_FILE;
 
-    // CAR_MAINTENANCE_BOOKING
     case CAR_MAINTANENCE_COMPANY_NAME;
     case CAR_MAINTANENCE_MODEL;
     case CAR_MAINTANENCE_VEHICLE_NUMBER;
@@ -128,11 +113,9 @@ enum FormFieldEnum
     case CAR_MAINTANENCE_DATE_SET;
     case CAR_MAINTANENCE_COMMENT;
 
-    // BARBER_BOOKING
     case BARBER_DATE;
     case BARBER_TIME;
 
-    // FOOD_BOOKING
     case EVENT_NAME;
     case EVENT_TYPE;
     case LOCATION;
@@ -142,43 +125,36 @@ enum FormFieldEnum
     case ALLERGY_BTN;
     case CONTACT_NAME;
     case CONTACT_PHONE;
-    // LECTURE_ROOM_BOOKING
     case LECTURE_ROOM_DATE;
     case LECTURE_ROOM_TIME;
     case LECTURE_ROOM_USER_AMOUNT;
     case LECTURE_ROOM_EVENT_PURPOSE;
 
-    // SMALL_COMMAND_ROOM_BOOKING
     case SMALL_COMMAND_ROOM_DATE;
     case SMALL_COMMAND_ROOM_TIME;
     case SMALL_COMMAND_ROOM_USER_AMOUNT;
     case SMALL_COMMAND_ROOM_EVENT_PURPOSE;
 
-    // TECH_HAMAMA_FIRST_BOOKING
     case TECH_HAMAMA_FIRST_DATE;
     case TECH_HAMAMA_FIRST_TIME;
     case TECH_HAMAMA_FIRST_USER_AMOUNT;
     case TECH_HAMAMA_FIRST_EVENT_PURPOSE;
 
-    // TECH_HAMAMA_SECOND_BOOKING
     case TECH_HAMAMA_SECOND_DATE;
     case TECH_HAMAMA_SECOND_TIME;
     case TECH_HAMAMA_SECOND_USER_AMOUNT;
     case TECH_HAMAMA_SECOND_EVENT_PURPOSE;
 
-    // CONSTRUCTION_BOOKING
     case CONSTRUCTION_BUILDING_NUMBER;
     case CONSTRUCTION_NOTES;
     case CONSTRUCTION_IMAGES;
 
-    // CONSTRUCTION_BOOKING
     case CONSTRUCTION_FAULT_TYPE;
     case CONSTRUCTION_ELECTRICITY;
     case CONSTRUCTION_STRUCTURE;
     case CONSTRUCTION_AC;
     case CONSTRUCTION_PLUMBING;
 
-    // TRANSPORTATION_BOOKING
     case TRANSPORTATION_ORDER_TYPE;
     case TRANSPORTATION_CARGO;
     case TRANSPORTATION_VEHICLE_TYPE;
@@ -193,7 +169,6 @@ enum FormFieldEnum
     case TRANSPORTATION_ADD_CONTACT_PHONE;
     case TRANSPORTATION_NOTES;
 
-    /** Finds the case matching a form field id. */
     public static function fromFormFieldId(int $formFieldId): ?self
     {
         foreach (self::cases() as $case) {
@@ -232,7 +207,7 @@ enum FormFieldEnum
             self::CAR_BOOKING_END_DATE => 'car_booking_end_date',
             self::CAR_BOOKING_END_TIME => 'car_booking_end_time',
             self::CAR_BOOKING_DRIVE_PURPOSE => 'car_booking_drive_purpose',
-        
+
             self::EVENT_NAME => 'event_name',
             self::EVENT_TYPE => 'event_type',
             self::LOCATION => 'location',
@@ -385,7 +360,6 @@ enum FormFieldEnum
         };
     }
 
-
     public static function fromFieldName(?string $fieldName): ?self
     {
         return match ($fieldName) {
@@ -434,10 +408,8 @@ enum FormFieldEnum
             'add_contact_name_out_unit_food_booking' => self::OUT_UNIT_ADD_CONTACT_NAME,
             'add_contact_phone_out_unit_food_booking' => self::OUT_UNIT_ADD_CONTACT_PHONE,
 
-
-
             'equipment_male' => self::EQUIPMENT_MALE,
-          
+
             'clothing_male' => self::CLOTHING_MALE,
             'footwear_male' => self::FOOTWEAR_MALE,
             'related_products_male' => self::RELATED_PRODUCTS_MALE,
@@ -552,7 +524,6 @@ enum FormFieldEnum
         };
     }
 
-    /** The DB id looked up by unique field_name; memoized. */
     public function getFormFieldId(): ?int
     {
         static $cache = [];
@@ -572,7 +543,6 @@ enum FormFieldEnum
         return $cache[$formFieldName];
     }
 
-    /** Child form field ids of a parent. */
     public static function getChildFormFieldIdsByFormFieldId(?int $formFieldId): array
     {
         if (empty($formFieldId)) {
@@ -585,18 +555,14 @@ enum FormFieldEnum
             ->toArray();
     }
 
-
-    /** Option field ids of a form field. */
     public static function getOptionFieldIdsByFormFieldId(?int $formFieldId): array
     {
- 
         return OptionField::query()
             ->where('form_field_id', $formFieldId)
             ->pluck('id')
             ->toArray();
     }
 
-    /** Root selectable form fields of a unit's booking type. */
     public static function getSelectableRootFormFields(
         int $unitId,
         int $bookingTypeId,
@@ -614,7 +580,6 @@ enum FormFieldEnum
             ->get();
     }
 
-    /** Form field ids of a booking type. */
     public static function getFormFieldIdsByBookingTypeId(int $bookingTypeId): array
     {
         return FormField::where('booking_type_id', $bookingTypeId)
@@ -624,7 +589,6 @@ enum FormFieldEnum
             ->toArray();
     }
 
-    /** Option field ids of a booking type. */
     public static function getOptionFieldIdsByBookingTypeId(
         int $bookingTypeId,
         ?int $formFieldId = null
@@ -641,8 +605,6 @@ enum FormFieldEnum
             ->values()
             ->toArray();
     }
-
-
 
     public function getFormFieldSubDisplayName(): ?string
     {
@@ -776,5 +738,4 @@ enum FormFieldEnum
             default => null,
         };
     }
-
 }

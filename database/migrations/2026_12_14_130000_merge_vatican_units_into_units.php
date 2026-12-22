@@ -5,17 +5,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * One table for units: Vatican's unit list moves into `units`, and vatican_units goes.
- *
- * units now holds two kinds of rows:
- *  - in_system = true: a unit of this system (letter code, application id, export to the application). These are the
- *    only rows the App\Models\Unit model shows by default (its global scope), so every existing screen, export and
- *    permission keeps seeing exactly the units it saw before.
- *  - in_system = false: a unit Vatican knows that this system does not use (yet). The super admin "creates" a unit by
- *    picking one of these and giving it a letter, which turns it in_system.
- * vatican_name is Vatican's own name of the unit; internal_name stays our display name.
- */
 return new class extends Migration
 {
     public function up(): void
@@ -23,7 +12,6 @@ return new class extends Migration
         Schema::table('units', function (Blueprint $table) {
             $table->boolean('in_system')->default(true)->after('vatican_id');
             $table->string('vatican_name')->nullable()->after('in_system');
-            // Off once the unit no longer comes back from Vatican.
             $table->boolean('is_active')->default(true)->after('vatican_name');
             $table->timestamp('synced_at')->nullable()->after('is_active');
             $table->index('in_system');
@@ -43,7 +31,6 @@ return new class extends Migration
                     'name' => '',
                     'vatican_id' => $vatican->vatican_id,
                     'in_system' => false,
-                    // Not ours: never waits for the org file.
                     'is_exported' => true,
                     'is_deleted' => false,
                     'created_at' => $vatican->created_at ?? $now,

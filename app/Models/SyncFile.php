@@ -13,7 +13,6 @@ class SyncFile extends Model
     public const STATE_QUEUED = 'queued';
     public const STATE_SENT = 'sent';
     public const STATE_FAILED = 'failed';
-    /** A snapshot that never went out, replaced by a later one. */
     public const STATE_SUPERSEDED = 'superseded';
     public const STATE_BLOCKED = 'blocked';
     public const STATE_AWAITING_SUPPORT = 'awaiting_external_support';

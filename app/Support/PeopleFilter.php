@@ -5,14 +5,8 @@ namespace App\Support;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
-/**
- * The filters of the people screens (users, role holders, commanders), asked of the server so a long list is cut
- * before it is paged: ?roles=approver,vice_approver (a person holding any of those roles), ?unit_id=, ?department_id=.
- * Read once from the request (from()), applied to each query (apply()); a blank or unusable value filters nothing.
- */
 final class PeopleFilter
 {
-    /** @return array{roles: array<int, string>, unit_id: ?int, department_id: ?int} */
     public static function from(Request $request): array
     {
         $roles = array_values(array_unique(array_filter(
@@ -24,7 +18,6 @@ final class PeopleFilter
         return ['roles' => $roles, 'unit_id' => $id('unit_id'), 'department_id' => $id('department_id')];
     }
 
-    /** @param array{roles?: array<int, string>, unit_id?: ?int, department_id?: ?int} $filters */
     public static function apply(Builder $query, array $filters): Builder
     {
         $table = $query->getModel()->getTable();

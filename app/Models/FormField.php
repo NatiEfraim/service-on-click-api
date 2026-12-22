@@ -21,7 +21,6 @@ class FormField extends Model
         'is_required',
         'payload_section_id',
         'editable',
-        // Optimistic locking, form position, archived flag.
         'version',
         'position',
         'is_active',
@@ -60,7 +59,6 @@ class FormField extends Model
     public const CUSTOM_PREFIX = 'int_';
 
     public const MOBILE_OWNED_PREFIX = 'vice_approver_handler_';
-
 
     public const MOBILE_SHARED_MAX = 1000;
     public const WEB_CREATED_FLOOR = 5001;
@@ -103,7 +101,6 @@ class FormField extends Model
         return $this->sectionEnum() === FormSectionEnum::HANDLER;
     }
 
-    /** Fields of one section. */
     public function scopeSection(Builder $query, FormSectionEnum $section): Builder
     {
         return $query->where('section', $section->value);
@@ -182,7 +179,7 @@ class FormField extends Model
             }
         });
     }
-    
+
     public function parentFormField()
     {
         return $this->belongsTo(FormField::class, 'form_field_id');

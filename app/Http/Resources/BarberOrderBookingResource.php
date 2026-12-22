@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-
 use App\Traits\ResolvesBarberSchedule;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -46,7 +45,6 @@ class BarberOrderBookingResource extends JsonResource
             ],
         ];
     }
-
 
     private function hebrewDayName(Carbon $date): string
     {

@@ -11,8 +11,6 @@ class UserResource extends JsonResource
     {
         return [
             'uuid' => $this->uuid,
-            // false = roles and permissions to be seen only: a super admin, whom the super admin sees and nobody changes
-            // (User::isManageableBy()). Their details the super admin may still change (User::detailsEditableBy()).
             'can_manage' => !$this->isSuperAdmin(),
             'name' => $this->full_name,
             'personal_number' => $this->personal_number,
@@ -20,21 +18,18 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'unit_id' => $this->unit_id,
             'unit_name' => $this->relationLoaded('unit') ? $this->unit?->displayName() : null,
+            'is_unit_from_vatican' => $this->relationLoaded('unit') && $this->unit?->vatican_id !== null,
             'department_id' => $this->department_id,
             'department_name' => $this->relationLoaded('department') ? $this->department?->name : null,
             'rank_id' => $this->rank_id,
             'rank_name' => $this->relationLoaded('rank') ? $this->rank?->name : null,
-            // A rank from Vatican is locked; without one, the web console may set it by hand.
             'is_rank_from_vatican' => (bool) $this->is_rank_from_vatican,
-            // false until the users export has written this person's current access into an export file.
             'is_exported_role' => (bool) $this->is_exported_role,
             'roles' => $this->formatRoles(),
             'permissions' => $this->formatPermissions(),
         ];
     }
 
-
-    /** @return \Illuminate\Support\Collection */
     private function formatRoles()
     {
         return $this->roles
@@ -51,7 +46,6 @@ class UserResource extends JsonResource
         ];
     }
 
-    /** @return \Illuminate\Support\Collection */
     private function formatPermissions()
     {
         return $this->getAllPermissions()

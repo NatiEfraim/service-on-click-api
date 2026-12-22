@@ -21,13 +21,11 @@ class ManagementSyncController extends Controller
         return response()->json(['data' => $this->syncService->overview($this->accessScope())], Response::HTTP_OK);
     }
 
-    /** One file and what it carries. */
     public function file(int $id): JsonResponse
     {
         return response()->json(['data' => $this->syncService->file($this->accessScope(), $id)], Response::HTTP_OK);
     }
 
-    /** Send a failed file again. */
     public function retry(int $id): JsonResponse
     {
         $result = $this->exportService->retry($this->accessScope(), $id);
@@ -42,7 +40,6 @@ class ManagementSyncController extends Controller
         return response()->json(['data' => $result, 'message' => 'ההתנגשות יושבה'], Response::HTTP_OK);
     }
 
-    /** Send what is waiting now. */
     public function run(): JsonResponse
     {
         return response()->json(['data' => $this->syncService->run($this->accessScope())], Response::HTTP_OK);

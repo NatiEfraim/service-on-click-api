@@ -2,11 +2,8 @@
 
 namespace App\Http\Requests;
 
-
 use Illuminate\Foundation\Http\FormRequest;
 use App\Models\OptionField;
-
-
 
 class RemoveOptionFieldRequest extends FormRequest
 {
@@ -17,14 +14,10 @@ class RemoveOptionFieldRequest extends FormRequest
 
     public function rules(): array
     {
-
         return [
             'option_id' => ['nullable', 'integer', 'exists:option_fields,id'],
         ];
- 
     }
-
-
 
     public function messages(): array
     {
@@ -56,5 +49,4 @@ class RemoveOptionFieldRequest extends FormRequest
 
         return true; 
     }
-
 }

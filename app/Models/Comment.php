@@ -21,7 +21,7 @@ class Comment extends Model
     {
         return $value ? Carbon::parse($value)->format('d/m/Y') : null;
     }
-    
+
     public function booking()
     {
         return $this->belongsTo(Booking::class, 'booking_id');

@@ -27,7 +27,6 @@ class ApplicationLog extends Model
         'created_at',
     ];
 
-
     public static function markAsExported(array $applicationLogIds): void
     {
         foreach (array_chunk($applicationLogIds, 1000) as $chunk) {
@@ -51,7 +50,4 @@ class ApplicationLog extends Model
     {
         return $this->belongsTo(ActionType::class, 'action_type_id');
     }
-
-
-
 }

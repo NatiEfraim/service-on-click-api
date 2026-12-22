@@ -64,7 +64,6 @@ class AuditService
                 ...$context,
             ], $actor);
         } catch (\Throwable) {
-            // The caller is already refusing the request.
         }
     }
 

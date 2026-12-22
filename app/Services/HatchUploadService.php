@@ -7,12 +7,6 @@ use App\Models\DigitalHatchFetchedFile;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 
-/**
- * A file handed over from the browser instead of fetched from the FTP or found in the bucket. Nothing here imports
- * anything of its own: a file that passes the checks is laid in the very bucket folder the hatch reads, and then the
- * import that already exists is run over it. A zip is laid down whole and opened by HatchZipExpander, the one place
- * that opens zips, so a file arriving this way behaves exactly like one that arrived by itself.
- */
 class HatchUploadService
 {
     public const KIND_BOOKINGS = 'bookings';
@@ -25,7 +19,6 @@ class HatchUploadService
 
     public const MAX_REQUEST_BYTES = 200 * 1024 * 1024;
 
-    /** @return array<int, string> */
     public static function kinds(): array
     {
         return [self::KIND_BOOKINGS, self::KIND_APPLICATION_LOG, self::KIND_FILES];
@@ -35,11 +28,6 @@ class HatchUploadService
     {
     }
 
-    /**
-     * @param array<int, UploadedFile> $files
-     *
-     * @return array{ok: bool, ran: bool, channel: string, kind: string, accepted: array<int, array<string, mixed>>, rejected: array<int, array<string, mixed>>}
-     */
     public function receive(string $kind, array $files): array
     {
         $directory = $this->directoryFor($kind);
@@ -69,8 +57,6 @@ class HatchUploadService
             return $this->answer($kind, false, $accepted, $rejected);
         }
 
-        // The import opens any zip that was just laid down, under its own lock, and says what came out of it, so
-        // whoever sent the zip is told about each file inside it by name.
         foreach ($this->runImport($kind) as $entry) {
             if ($entry['ok']) {
                 $accepted[] = ['name' => $entry['name'], 'from_zip' => $entry['from_zip']];
@@ -84,7 +70,6 @@ class HatchUploadService
         return $this->answer($kind, true, $accepted, $rejected);
     }
 
-    /** The reason this file cannot be taken, or null when it can. */
     private function refuse(string $kind, string $name, UploadedFile $file, string $directory): ?string
     {
         if ($name === '' || str_starts_with($name, '.') || !AttachmentService::isValidName($name)) {
@@ -120,16 +105,11 @@ class HatchUploadService
         return null;
     }
 
-    /** @return array<int, string> */
     private function extensionsFor(string $kind): array
     {
         return $kind === self::KIND_FILES ? ['jpg', 'jpeg', 'png', 'pdf', 'zip'] : ['json'];
     }
 
-    /**
-     * A json has to carry the name of its own stream - the importer finds its files by that prefix, and a json filed
-     * under the wrong one would simply never be read. A zip is named by whoever packed it, so it is left alone.
-     */
     private function namedForItsKind(string $kind, string $name, string $extension): bool
     {
         if ($kind === self::KIND_FILES) {
@@ -139,7 +119,6 @@ class HatchUploadService
         return str_starts_with($name, $this->streamFor($kind)->fileNamePrefix());
     }
 
-    /** The bytes decide, not the extension. */
     private function contentFits(UploadedFile $file, string $extension): bool
     {
         $path = (string) $file->getRealPath();
@@ -177,11 +156,6 @@ class HatchUploadService
         };
     }
 
-    /**
-     * The same import the bucket channel runs, synchronously, so the answer can say what became of the files.
-     *
-     * @return array<int, array{name: string, from_zip: string, ok: bool, reason: ?string}> what came out of a zip
-     */
     private function runImport(string $kind): array
     {
         if ($kind === self::KIND_FILES) {
@@ -196,12 +170,6 @@ class HatchUploadService
         return [];
     }
 
-    /**
-     * The importers note a file they took as having come from the bucket, which is where they found it. Only the
-     * ones that really were imported are here, so saying where they came from cannot mark a file that is still waiting.
-     *
-     * @param array<int, array<string, mixed>> $accepted
-     */
     private function noteAsUploaded(array $accepted): void
     {
         $names = array_values(array_unique(array_map(fn (array $row): string => (string) $row['name'], $accepted)));
@@ -220,12 +188,6 @@ class HatchUploadService
         }
     }
 
-    /**
-     * @param array<int, array<string, mixed>> $accepted
-     * @param array<int, array<string, mixed>> $rejected
-     *
-     * @return array{ok: bool, ran: bool, channel: string, kind: string, accepted: array<int, array<string, mixed>>, rejected: array<int, array<string, mixed>>}
-     */
     private function answer(string $kind, bool $ran, array $accepted, array $rejected): array
     {
         return [

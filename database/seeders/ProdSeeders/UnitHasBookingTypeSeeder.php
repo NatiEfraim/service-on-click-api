@@ -11,20 +11,12 @@ use App\Models\Unit;
 use App\Models\UnitHasBookingType;
 use Illuminate\Database\Seeder;
 
-/**
- * Wires מפקדת המחנה (H) to every booking type, and then makes every department's wiring EXPLICIT (2026-12-01): a
- * department that has no booking-type rows at all inherits its unit's current set, so the org dialogs show the truth.
- * A department that already has rows - the super admin refined it - is left exactly as it is, so the seeder never
- * fights the org screen.
- */
 class UnitHasBookingTypeSeeder extends Seeder
 {
     public function run(): void
     {
         $bookingTypesIds = BookingType::all()->pluck('id');
 
-        // The org file carries the application's booking types of every unit and department (2026-12-13): a link this
-        // run adds for one of them goes out in the next org file.
         $applicationTypeIds = BookingTypeEnum::mobileSyncedIds();
         $unitsToSend = [];
         $departmentsToSend = [];

@@ -32,7 +32,6 @@ class AuditLog extends Model
         'hash',
     ];
 
-    // Hashes serve the chain check, not the screen.
     protected $hidden = [
         'prev_hash',
         'hash',

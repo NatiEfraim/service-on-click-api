@@ -8,16 +8,6 @@ use App\Models\Department;
 use App\Models\OptionField;
 use Illuminate\Database\Seeder;
 
-/**
- * The departments of the רמ"ד תו"ב under unit H, PINNED to the ids shared with the mobile app (DepartmentEnum): the users
- * file, the bookings file and the xlsx all carry these raw ids. Safe to run again. Every row is checked BEFORE anything is
- * written: an id taken by another department, or one of these names sitting at another id, stops the run with the exact
- * conflict - nothing is renumbered silently. Departments created on the organization screen keep their own (higher) ids.
- *
- * The super admin may rename the six there, and that name stays. Once an option of "בחירת רמ"ד תו"ב" stands for a department
- * (ViceApproverHandlerFieldSeeder, right after this one in ProdSeeder), its id is known to be pinned and its name is not
- * checked or written again.
- */
 class SharedDepartmentSeeder extends Seeder
 {
     public function run(): void

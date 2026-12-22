@@ -11,18 +11,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * Form fields and their options are per unit, but the seeders only ever write unit H. A unit handed one of the web-only
- * booking types (ביטחון מידע, תקשוב) would therefore open an empty form - so the first time it gets the type, it gets
- * its own copy of H's. From then on the two are independent: each unit's commander manages their own labels and option
- * lists, which is the only thing the per-unit schema can express.
- *
- * Only the web-only types are copied. The camp types (1-13) are a shared contract with the mobile app, whose field and
- * option ids live in the block the app reads; this service never allocates there.
- */
 final class FormProvisioningService
 {
-    /** Give the unit its own copy of the type's form, unless it already has one. */
     public function ensureFor(int $unitId, int $bookingTypeId): void
     {
         if ($unitId === (int) UnitEnum::H->getUnitId() || !BookingTypeEnum::isWebOnlyId($bookingTypeId)) {
@@ -48,7 +38,6 @@ final class FormProvisioningService
         }
     }
 
-    /** @return Collection<int, FormField> */
     private function formsOf(int $unitId, int $bookingTypeId): Collection
     {
         return FormField::query()
@@ -58,10 +47,6 @@ final class FormProvisioningService
             ->get();
     }
 
-    /**
-     * @param Collection<int, FormField> $source
-     * @return array<int, int> source field id => new field id
-     */
     private function copyFields(Collection $source, int $unitId, int $bookingTypeId): array
     {
         $domain = SystemDomainEnum::ofBookingTypeId($bookingTypeId);
@@ -77,7 +62,6 @@ final class FormProvisioningService
             $map[(int) $field->id] = (int) $copy->id;
         }
 
-        // Second pass: a child field points at its parent's NEW id, which exists only once every field is created.
         foreach ($source as $field) {
             if ($field->form_field_id !== null && isset($map[(int) $field->form_field_id])) {
                 FormField::query()->whereKey($map[(int) $field->id])->update(['form_field_id' => $map[(int) $field->form_field_id]]);
@@ -87,10 +71,6 @@ final class FormProvisioningService
         return $map;
     }
 
-    /**
-     * @param Collection<int, FormField> $source
-     * @param array<int, int> $fieldIdMap
-     */
     private function copyOptions(Collection $source, array $fieldIdMap, int $bookingTypeId): void
     {
         $domain = SystemDomainEnum::ofBookingTypeId($bookingTypeId);

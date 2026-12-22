@@ -28,7 +28,6 @@ class ExportSysRefJsonBucketJob implements ShouldQueue
         $this->timeout = (int) config('app.jobs.digital_hatch_send_system_references.timeout');
     }
 
-    /** @return array<string, mixed> */
     public function handle(): array
     {
         try {

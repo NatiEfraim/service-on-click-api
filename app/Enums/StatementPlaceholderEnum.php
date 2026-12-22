@@ -15,7 +15,6 @@ enum StatementPlaceholderEnum: string
         };
     }
 
-    /** JSON key read from the system reference value. */
     public function getJsonKey(): string
     {
         return $this->value;
@@ -26,7 +25,6 @@ enum StatementPlaceholderEnum: string
         return '{' . $this->value . '}';
     }
 
-    /** Config path used when the system reference has no value. */
     public function getConfigFallback(): ?string
     {
         return match ($this) {

@@ -37,7 +37,6 @@ class ImportBookingService
 {
     use ReadsImportJsonFiles, ResolvesBarberSchedule;
 
-    /** @var array<int, ?int> unit id by booking type id */
     private array $unitIdByBookingType = [];
 
     private ?int $barberSlotMinutes = null;
@@ -225,7 +224,6 @@ class ImportBookingService
         $ownerPersonalId = null;
 
         if ($booking === null) {
-            // Only a full record can create a booking.
             if ($bookingTypeId === null) {
                 return "booking {$serialNumber} is not saved here and the row is only a change record";
             }
@@ -446,12 +444,6 @@ class ImportBookingService
         return [array_values($rows), $skipped];
     }
 
-    /**
-     * "בחירת רמ"ד תו"ב" (vice_approver_handler_*): the mobile app sends the option of the booking's department, and in
-     * its display_name the רמ"ד תו"ב the requester chose - e.g. option 357 "משקים ומטה" named "לירז עזרא". The option keeps
-     * the department; the names are kept as the option's value, so the booking shows "משקים ומטה: לירז עזרא" as the app
-     * shows "לירז עזרא". A booking made before the app kept the names sends the option's own name: nothing to keep.
-     */
     private function chosenOfficers(array $option, OptionField $optionField): ?string
     {
         $officers = is_string($option['display_name'] ?? null) ? trim($option['display_name']) : '';
@@ -495,7 +487,6 @@ class ImportBookingService
         $this->customFieldIds = [];
         $this->customOptionIds = [];
 
-        // The name is read by chosenOfficers(): the "בחירת רמ"ד תו"ב" option is compared with the name the app sent.
         $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'name', 'form_field_id', 'department_id'])->keyBy('id');
 
         $this->handlerOptionIds = [];
@@ -506,7 +497,6 @@ class ImportBookingService
         }
         $formFieldIds = array_merge($formFieldIds, $optionFields->pluck('form_field_id')->all());
 
-        // field_name tells the mobile-owned "בחירת רמ"ד תו"ב" fields apart (FormField::isMobileOwned()).
         $formFields = FormField::whereIn('id', array_values(array_unique(array_filter($formFieldIds))))
             ->get(['id', 'unit_id', 'booking_type_id', 'field_type_id', 'form_field_id', 'field_name'])
             ->keyBy('id');
@@ -551,7 +541,6 @@ class ImportBookingService
         try {
             return DB::transaction(fn () => $this->saveBooking($row, $this->lockedBooking($row['booking']), $userIds));
         } catch (UniqueConstraintViolationException $e) {
-            // Another job saved this booking meanwhile: update it instead.
             $booking = Booking::where('serial_number', $row['serial_number'])->first();
 
             if ($booking === null) {
@@ -584,7 +573,6 @@ class ImportBookingService
                 'ext_status_id' => $row['status_id'],
                 'status_source' => 'external',
                 'status_changed_at' => $row['updated_at'],
-                // Nothing is sent back to the mobile app.
                 'is_exported' => true,
                 'is_status_exported' => true,
                 'is_updated_value' => false,
@@ -620,15 +608,8 @@ class ImportBookingService
         return ['outcome' => $outcome, 'comments_added' => $commentsAdded, 'attachments_added' => $attachmentsAdded];
     }
 
-    /**
-     * The mobile app moves a requester who has no department into the department of the רמ"ד תו"ב they chose, and sends
-     * that department with the booking (department_id of a full record). The same is done here: a department this side
-     * already has is never changed, and the next users file carries the new one back to the mobile app - whose users
-     * import takes a person's department from that file, null included.
-     */
     private function fillOwnerDepartment(Booking $booking, ?int $departmentId): void
     {
-        // A change record carries no department: only a full record of the booking can fill.
         if ($departmentId === null) {
             return;
         }
@@ -639,12 +620,10 @@ class ImportBookingService
             return;
         }
 
-        // A רמ"ד תו"ב's department decides which bookings they treat: it is given on the users screens only.
         if (DepartmentRules::heldRolesRequiringDepartment($owner) !== []) {
             return;
         }
 
-        // What the users screens ask of a department set by hand: one of the person's own unit, and in use.
         $department = Department::query()
             ->whereKey($departmentId)
             ->where('unit_id', $owner->unit_id)
@@ -658,7 +637,6 @@ class ImportBookingService
             return;
         }
 
-        // save(), not a query update: User::updated flags the person for the next users file.
         $owner->forceFill(['department_id' => $department->id])->save();
 
         app(AuditService::class)->record([
@@ -704,7 +682,6 @@ class ImportBookingService
                 return $this->applyIncomingStatus($booking, $statusId, $updatedAt, $storedAt, $decisionWaiting);
 
             default:
-                // noop or stale: our decision stands.
                 return false;
         }
     }
@@ -788,7 +765,6 @@ class ImportBookingService
         );
 
         if (!$conflict->wasRecentlyCreated) {
-            // The mobile app moved again before anyone decided.
             $conflict->update(['external_status_id' => $externalStatusId, 'external_changed_at' => $changedAt]);
         }
 
@@ -983,7 +959,6 @@ class ImportBookingService
         return array_values(array_filter(array_is_list($value) ? $value : [$value], 'is_array'));
     }
 
-    /** A time of the row - unix seconds or "Y-m-d H:i:s" Israel time; one in neither form is logged and read as missing. */
     private function timeOf(array $bookingData, string $key, int $serialNumber): ?Carbon
     {
         $value = $bookingData[$key] ?? null;

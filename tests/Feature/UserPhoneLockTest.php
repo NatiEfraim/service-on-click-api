@@ -7,8 +7,9 @@ use App\Models\Rank;
 use App\Models\User;
 
 /**
- * 2026-12-22: a phone already there (Vatican's nightly sync writes it) is not changed from the web console, by the
- * commander or by the super admin; only an empty phone is filled. The rank keeps its own Vatican lock.
+ * 2026-12-22: a person's details are the super admin's alone (the route is role:super_admin; a commander only sees them),
+ * and even the super admin does not change a phone already there (Vatican's nightly sync writes it): only an empty phone is
+ * filled. The rank keeps its own Vatican lock.
  */
 class UserPhoneLockTest extends ManagementTestCase
 {
@@ -31,16 +32,18 @@ class UserPhoneLockTest extends ManagementTestCase
         $person = User::where('personal_number', self::PLAIN_USER)->firstOrFail();
         $person->forceFill(['phone' => null])->save();
 
-        $this->details(self::ADMIN, $person, ['phone' => '054-3524993'])->assertOk()->assertJsonPath('data.phone', '0543524993');
+        // The commander of the person's unit changes nothing, not even an empty phone.
+        $this->details(self::ADMIN, $person, ['phone' => '0541111111'])->assertForbidden();
+        $this->assertNull($person->fresh()->phone);
 
-        foreach ([self::ADMIN, self::SUPER_ADMIN] as $actor) {
-            $this->details($actor, $person, ['phone' => '0507654321'])->assertUnprocessable()
-                ->assertJsonPath('message', 'הטלפון כבר קיים (מ־Vatican) ואינו ניתן לעריכה; ניתן להזין טלפון רק כשהשדה ריק');
-            $this->details($actor, $person, ['phone' => null])->assertUnprocessable();
-        }
+        $this->details(self::SUPER_ADMIN, $person, ['phone' => '054-3524993'])->assertOk()->assertJsonPath('data.phone', '0543524993');
+
+        $this->details(self::SUPER_ADMIN, $person, ['phone' => '0507654321'])->assertUnprocessable()
+            ->assertJsonPath('message', 'הטלפון כבר קיים (מ־Vatican) ואינו ניתן לעריכה; ניתן להזין טלפון רק כשהשדה ריק');
+        $this->details(self::SUPER_ADMIN, $person, ['phone' => null])->assertUnprocessable();
 
         $this->assertSame('0543524993', $person->fresh()->phone);
-        $this->assertSame(4, AuditLog::where(['action' => 'user.details.change', 'result' => 'denied', 'reason' => 'phone_already_set'])->count());
+        $this->assertSame(2, AuditLog::where(['action' => 'user.details.change', 'result' => 'denied', 'reason' => 'phone_already_set'])->count());
     }
 
     public function test_the_same_phone_sent_back_in_any_spelling_is_no_change(): void
@@ -49,7 +52,7 @@ class UserPhoneLockTest extends ManagementTestCase
         // Vatican writes the number as it has it, hyphen included.
         $person->forceFill(['phone' => '054-3524993'])->save();
 
-        $this->details(self::ADMIN, $person, ['phone' => '0543524993'])->assertOk();
+        $this->details(self::SUPER_ADMIN, $person, ['phone' => '0543524993'])->assertOk();
         $this->details(self::SUPER_ADMIN, $person, ['phone' => '054-3524993'])->assertOk();
 
         $this->assertDatabaseMissing('audit_log', ['reason' => 'phone_already_set']);
@@ -65,10 +68,14 @@ class UserPhoneLockTest extends ManagementTestCase
         $person = User::where('personal_number', self::PLAIN_USER)->firstOrFail();
         $person->forceFill(['rank_id' => $rankIds[0], 'is_rank_from_vatican' => true])->save();
 
-        $this->details(self::ADMIN, $person, ['rank_id' => $rankIds[1]])->assertUnprocessable();
         $this->details(self::SUPER_ADMIN, $person, ['rank_id' => $rankIds[1]])->assertUnprocessable();
 
         $person->forceFill(['rank_id' => null, 'is_rank_from_vatican' => false])->save();
-        $this->details(self::ADMIN, $person, ['rank_id' => $rankIds[1]])->assertOk()->assertJsonPath('data.rank_id', $rankIds[1]);
+        $this->details(self::ADMIN, $person, ['rank_id' => $rankIds[1]])->assertForbidden();
+        $this->details(self::SUPER_ADMIN, $person, ['rank_id' => $rankIds[1]])->assertOk()->assertJsonPath('data.rank_id', $rankIds[1]);
+
+        // The ranks to pick from are the super admin's list too.
+        $this->as(self::ADMIN)->getJson(self::ADMIN_BASE . '/users/ranks')->assertForbidden();
+        $this->as(self::SUPER_ADMIN)->getJson(self::ADMIN_BASE . '/users/ranks')->assertOk();
     }
 }

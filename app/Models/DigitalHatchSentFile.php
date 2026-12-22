@@ -25,10 +25,6 @@ class DigitalHatchSentFile extends Model
         'sent_at' => 'datetime',
     ];
 
-    /**
-     * Whether the last version of the file that went to the destination is this one, so it is what lies there. A version
-     * that went earlier and was replaced does not count: a change taken back on the same day makes its content again.
-     */
     public static function isLastSent(string $fileName, string $sha256, string $destination): bool
     {
         return static::where('file_name', $fileName)->where('destination', $destination)

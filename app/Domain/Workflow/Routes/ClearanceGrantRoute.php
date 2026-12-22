@@ -85,18 +85,15 @@ final class ClearanceGrantRoute implements TypeRoute
 
         return [
             new Transition(from: Status::INTERVIEW_ASSIGNMENT->value, to: Status::INTERVIEW_SCHEDULED->value, roles: [$officer, $coordinator], label: 'נקבע מול המועמד', requiresHandler: true, requiredFields: $interview),
-            // T2: the interview moment has passed (scheduler), or the officer says it already happened.
             new Transition(from: Status::INTERVIEW_SCHEDULED->value, to: Status::INTERVIEWED->value, roles: [], label: 'תוחקר', auto: Transition::AUTO_DUE),
             new Transition(from: Status::INTERVIEW_SCHEDULED->value, to: Status::INTERVIEWED->value, roles: [$officer, $coordinator], label: 'התחקיר בוצע'),
             new Transition(from: Status::INTERVIEWED->value, to: Status::AWAITING_CLEARANCE->value, roles: [$officer, $coordinator], label: 'התחקיר בוצע - העברה להכשר'),
             new Transition(from: Status::AWAITING_CLEARANCE->value, to: Status::CLEARANCE_GRANTED->value, roles: [], label: 'קיבל הכשר ביטחוני', direction: Transition::DIRECTION_CLOSE, auto: Transition::AUTO_REGISTRY),
-            // T5: במ confirms the clearance was recorded.
             new Transition(from: Status::AWAITING_CLEARANCE->value, to: Status::CLEARANCE_GRANTED->value, roles: [$officer], label: 'הסיווג נקלט בוותיקן - סגירת פנייה', direction: Transition::DIRECTION_CLOSE),
             ...array_map(
                 fn (Status $from): Transition => new Transition(from: $from->value, to: Status::INTERVIEW_ASSIGNMENT->value, roles: [$officer], label: 'החזרה להקצאה לתחקיר', direction: Transition::DIRECTION_BACK, commentRequired: true, clearsFields: $interview),
                 [Status::INTERVIEW_SCHEDULED, Status::INTERVIEWED, Status::AWAITING_CLEARANCE],
             ),
-            // T7: the request is refused.
             ...array_map(
                 fn (Status $from): Transition => new Transition(from: $from->value, to: Status::REJECTED->value, roles: [$officer], label: 'דחיית הבקשה', direction: Transition::DIRECTION_REJECT, commentRequired: true),
                 [Status::INTERVIEW_ASSIGNMENT, Status::INTERVIEW_SCHEDULED, Status::INTERVIEWED, Status::AWAITING_CLEARANCE],

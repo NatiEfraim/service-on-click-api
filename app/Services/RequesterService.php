@@ -48,26 +48,20 @@ class RequesterService
     ) {
     }
 
-    // GET /requester/catalog
-
     public function getCatalog(): array
     {
-        /** @var User $user */
         $user = Auth::user();
 
         $availableIds = $this->availableBookingTypeIds($user);
 
-        // Booking types that belong to a topic-group (infosec / ICT).
         $topicGroups = GroupBookingType::whereNotNull('topic')
             ->with(['bookingTypes'])
             ->get();
 
         $topicTypeIds = $topicGroups->flatMap(fn ($g) => $g->bookingTypes->pluck('id'))->unique()->all();
 
-        // Build the topic tree (filtered to available ids).
         $topics = $this->buildTopicTree($topicGroups, $availableIds);
 
-        // Everything else is a plain domain.
         $domainIds = array_diff($availableIds, $topicTypeIds);
         $domains = BookingType::whereIn('id', $domainIds)->orderBy('position')->get();
 
@@ -83,11 +77,8 @@ class RequesterService
         ];
     }
 
-    // GET /requester/form/{bookingTypeId}
-
     public function getFormDetails(int $bookingTypeId): ?AnonymousResourceCollection
     {
-        /** @var User $user */
         $user = Auth::user();
 
         $fields = FormField::where('booking_type_id', $bookingTypeId)
@@ -108,8 +99,6 @@ class RequesterService
         return RequesterFormResource::collection($fields);
     }
 
-    // GET /requester/person-lookup
-
     public function lookupPerson(User $user, int $bookingTypeId, string $personalNumber): array
     {
         $result = $this->personLookup->byPersonalNumber($personalNumber);
@@ -123,10 +112,8 @@ class RequesterService
             'after' => ['found' => $result['found'], 'available' => $result['available'], 'source' => $result['source']],
         ], $user);
 
-        // The classification never reaches the browser: it is the server's own input to InfosecGate, not a form value.
         $person = $result['person'] === null ? null : array_diff_key($result['person'], ['clearance_level' => true]);
 
-        // The unit the form's departments are limited to: the same answer the booking check gives, so the form never offers a department the server rejects.
         if ($person !== null) {
             $person['unit_id'] = $this->personUnitId($bookingTypeId, $personalNumber, $person['unit'] ?? null);
         }
@@ -164,13 +151,6 @@ class RequesterService
             ->exists();
     }
 
-    // POST /bookings/{bookingTypeId}
-
-    /**
-     * createBooking() behind the Idempotency-Key header: a resend of the same request (the first answer was lost)
-     * gets the booking already made. The key is claimed first, so a resend that arrives while the first one is still
-     * running waits on the unique index and then reads its result.
-     */
     public function createBookingOnce(StoreBookingRequest $request, int $bookingTypeId): Booking
     {
         $key = (string) $request->header('Idempotency-Key');
@@ -203,7 +183,6 @@ class RequesterService
         } catch (UniqueConstraintViolationException $e) {
             $row = DB::table('idempotency_keys')->where('user_id', $userId)->where('key', $key)->first();
 
-            // Another unique index was hit (the key was never taken): that is its own error.
             if ($row === null) {
                 throw $e;
             }
@@ -218,7 +197,6 @@ class RequesterService
 
     public function createBooking(StoreBookingRequest $request, int $bookingTypeId): Booking
     {
-        /** @var User $user */
         $user = Auth::user();
         $unitId = (int) $user->unit_id;
 
@@ -235,7 +213,6 @@ class RequesterService
 
                 [$values, $lookup, $person] = $this->applyPersonLookup($fields, $request->input('values', []));
 
-                // The gate reads the looked-up person, never the browser: it must run after the lookup and before the status.
                 $gate = $this->infosecGate($bookingTypeId, $fields, $values, $person);
                 $initialStatus = app(Workflow::class)->initialStatus($bookingTypeId, $gate['required']);
 
@@ -281,7 +258,6 @@ class RequesterService
                 return $booking->load(['bookingType', 'status']);
             });
         } catch (\Throwable $e) {
-            // Bucket objects are outside the transaction: remove completed uploads on any later failure.
             foreach ($uploadedKeys as $objectKey) {
                 try {
                     if (!$this->storageService->deleteFile($objectKey)) {
@@ -295,8 +271,6 @@ class RequesterService
             throw $e;
         }
     }
-
-    // GET /requester/counters
 
     public function getCounters(): array
     {
@@ -313,11 +287,9 @@ class RequesterService
         $open = $bookings->whereNotIn('status_id', $terminalIds)->count();
         $done = $bookings->whereIn('status_id', $doneIds)->count();
 
-        // "action" = waiting for the user (PENDING_FILE = 8).
         $actionIds = [StatusBookingEnum::PENDING_FILE->value];
         $action = $bookings->whereIn('status_id', $actionIds)->count();
 
-        // "handling" = open but NOT waiting for the user.
         $handling = $bookings->whereNotIn('status_id', $terminalIds)
             ->whereNotIn('status_id', $actionIds)
             ->count();
@@ -325,14 +297,11 @@ class RequesterService
         return compact('open', 'action', 'handling', 'done');
     }
 
-    // Private helpers
-
     public function availableBookingTypeIds(User $user): array
     {
         $unitIds = UnitHasBookingType::where('unit_id', $user->unit_id)->pluck('booking_type_id')->map(fn ($id): int => (int) $id)->all();
         $requesterRolesByType = $this->requesterRolesByType();
 
-        // "תצוגה כ...": the signed-in commander looking through a role sees what that role may open, not their own.
         $viewAs = $user->is(Auth::user()) ? ApplyViewAs::of(request()) : null;
 
         if ($viewAs !== null) {
@@ -354,8 +323,6 @@ class RequesterService
         foreach ($permissionNames as $permissionName) {
             $parsed = PermissionEnum::parsePermissionName($permissionName);
 
-            // The ביטחון מידע / תקשוב people open the requests of the types they stand over; the camp commander keeps
-            // the plain requester rule of their own types (the camp forms already name their requester role).
             if ($parsed !== null && in_array($parsed['permission'], [PermissionEnum::INFOSEC_OFFICER, PermissionEnum::ADMIN_ICT, PermissionEnum::ADMIN_INFOSEC], true)) {
                 $handledTypeIds[] = $parsed['booking_type_id'];
             }
@@ -459,7 +426,6 @@ class RequesterService
         };
     }
 
-    /** @return array{0: array<int|string, mixed>, 1: ?string, 2: ?array<string, mixed>} values, what the lookup did, and the person it found */
     private function applyPersonLookup($fields, array $values): array
     {
         $lookupField = $fields->first(fn (FormField $field): bool => $field->lookup_source === 'person' && (bool) $field->is_active);
@@ -501,7 +467,6 @@ class RequesterService
                 }
             }
 
-            // what the requester chose.
             if (in_array((int) $field->field_type_id, FieldTypeEnum::selectedFieldTypeIds(), true)) {
                 $optionId = OptionField::query()
                     ->where('form_field_id', $field->id)
@@ -523,14 +488,8 @@ class RequesterService
         return [$values, 'found', $result['person']];
     }
 
-    /**
-     * Does this new request wait for ביטחון מידע? Decided here, on the server, from the person the registry returned.
-     *
-     * @return array{required: bool, reason: string}
-     */
     private function infosecGate(int $bookingTypeId, $fields, array $values, ?array $person): array
     {
-        // The rule itself lives in InfosecGate; this only spares the lookups on a type that never meets the gate.
         if (!in_array($bookingTypeId, BookingTypeEnum::infosecGatedIds(), true)) {
             return InfosecGate::decide(null, null, null);
         }
@@ -540,7 +499,6 @@ class RequesterService
         return InfosecGate::decide($type, $person, $this->chosenOptionName($fields, $values, 'network'));
     }
 
-    /** The NAME of the option chosen in a select, by field name; null when the form has no such field or nothing was picked. */
     private function chosenOptionName($fields, array $values, string $fieldName): ?string
     {
         $field = $fields->first(fn (FormField $candidate): bool => $candidate->field_name === $fieldName);
@@ -570,7 +528,6 @@ class RequesterService
                 continue;
             }
 
-            // Upload fields (FILE/IMAGE) are handled separately.
             if (FieldTypeEnum::isUploadFieldTypeId((int) $field->field_type_id)) {
                 continue;
             }

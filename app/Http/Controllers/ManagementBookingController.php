@@ -101,7 +101,6 @@ class ManagementBookingController extends Controller
         return response()->json(['data' => $result, 'message' => $result['handler'] === null ? 'הקצאת המטפל בוטלה' : 'המטפל הוקצה'], Response::HTTP_OK);
     }
 
-    /** Route types: the people who may be assigned this request. */
     public function handlerCandidates(string $key): JsonResponse
     {
         $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);

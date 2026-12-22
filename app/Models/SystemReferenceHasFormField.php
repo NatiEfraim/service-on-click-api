@@ -11,7 +11,6 @@ class SystemReferenceHasFormField extends Model
         'form_field_id',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',

@@ -11,7 +11,6 @@ class GroupBookingTypeHasBookingType extends Model
         'booking_type_id',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',

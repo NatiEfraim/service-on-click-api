@@ -271,7 +271,7 @@ class ProtectedRolesTest extends ManagementTestCase
             $this->assertNull(User::where('personal_number', $hidden)->value('department_id'));
         }
 
-        $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change', 'result' => 'denied', 'reason' => 'protected_role']);
+        // (Since 2026-12-22 the route itself is the super admin's: no commander changes anybody's department.)
 
         // The super admin puts an admin in a department, and a super admin too (2026-12-22: their details are the super
         // admin's to change; only their roles and permissions stay out of reach).

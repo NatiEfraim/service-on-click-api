@@ -58,7 +58,6 @@ class PrunePermissionsCommand extends Command
 
         DB::transaction(function () use ($invalidByUser, $users, $audit, $invalidDefinitions): void {
             foreach ($invalidByUser as $userId => $names) {
-                /** @var User $user */
                 $user = $users[$userId];
                 $before = $user->fresh()->getAllPermissions()->pluck('name')->sort()->values()->all();
 

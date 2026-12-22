@@ -11,7 +11,6 @@ class SetBookingHandlerRequest extends FormRequest
         return true;
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -20,7 +19,6 @@ class SetBookingHandlerRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         $generic = 'אחד או יותר מהנתונים שנשלחו אינו תקין.';

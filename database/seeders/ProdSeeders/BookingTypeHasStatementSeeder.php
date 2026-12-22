@@ -12,7 +12,6 @@ class BookingTypeHasStatementSeeder extends Seeder
 {
     public function run(): void
     {
-        // [booking type, statement, when shown]; an empty statement is seeded inactive.
         $bookingTypeStatements = [
             [BookingTypeEnum::CAR_BOOKING, $this->getCarBookingStatement(), StatementShowTimeEnum::ON_SUBMIT],
             [BookingTypeEnum::CAR_MAINTENANCE_BOOKING, $this->getCarMaintenanceBookingStatement(), StatementShowTimeEnum::ON_SUBMIT],
@@ -42,7 +41,6 @@ class BookingTypeHasStatementSeeder extends Seeder
         }
     }
 
-    /** Mirrors the drive purpose date rules in StoreBookingRequest::validateCarBookingDrivePurposeDateRange(). */
     private function getCarBookingStatement(): string
     {
         return <<<TEXT
@@ -53,10 +51,8 @@ class BookingTypeHasStatementSeeder extends Seeder
     }
     private function getBarberBookingStatement(): string
     {
-        // Placeholders are interpolated when the statement is retrieved.
         return "לידיעתך, יוקצה לך זמן תספורת של {haircut_time} דקות בלבד";
     }
-
 
     private function getCarMaintenanceBookingStatement(): string
     {
@@ -68,7 +64,6 @@ class BookingTypeHasStatementSeeder extends Seeder
         TEXT;
     }
 
-    /** Shared by EQUIPMENT_BOOKING_MALE and EQUIPMENT_BOOKING_FEMALE. */
     private function getEquipmentBookingStatement(): string
     {
         return 'הזמנת ציוד ניתנת רק לאוכלוסיית חובה';

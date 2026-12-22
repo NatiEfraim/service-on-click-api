@@ -31,16 +31,11 @@ trait HatchExportable
 
         DigitalHatchSentFile::record($fileName, $sha256, $destination);
 
-        // What actually went out, kept where everything that crosses the hatch is kept.
         HatchArchive::keep(HatchArchive::EXPORT, HatchArchive::JSON, $fileName, $fileContent);
 
         return true;
     }
 
-    /**
-     * The day's file as the FTP export left it, null on its first run of the day. One file a day goes out under one name and
-     * takes the place of the one before it, read there or not, so each has to hold what already went today.
-     */
     protected function sentToday(string $fileName, string $directory): ?string
     {
         $storage = app(StorageService::class);
@@ -50,7 +45,6 @@ trait HatchExportable
             return $file;
         }
 
-        // Not in the FTP export's folder, and yet something crossed today (the day this folder came into use): go on from that.
         $crossed = $storage->bucketFileContents($fileName, HatchArchive::directory(HatchArchive::EXPORT, HatchArchive::JSON));
 
         if ($crossed !== null) {

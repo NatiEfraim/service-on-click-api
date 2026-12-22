@@ -25,7 +25,6 @@ trait ResolvesBarberSchedule
         return $dates;
     }
 
-    /** @return array{start_time?: string, end_time?: string} */
     protected function barberServiceHours(): array
     {
         return [
@@ -37,7 +36,6 @@ trait ResolvesBarberSchedule
         ];
     }
 
-    /** @return array{start_time?: string, end_time?: string} */
     protected function barberBreakHours(): array
     {
         return [

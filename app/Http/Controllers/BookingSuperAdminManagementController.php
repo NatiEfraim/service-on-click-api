@@ -22,11 +22,8 @@ use App\Models\OptionField;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
-
-
 class BookingSuperAdminManagementController extends Controller
 {
-
     public function __construct(
         private readonly BookingSuperAdminManagementService $bookingSuperAdminManagementService
     ) {
@@ -56,7 +53,6 @@ class BookingSuperAdminManagementController extends Controller
         }
 
         $names = $user->validPermissionNames();
-        // The commander of the type's system, or the ביטחון מידע officer who owns its form.
         $administers = $bookingTypeId !== null && (
             in_array(PermissionEnum::INFOSEC_OFFICER->keyForId($bookingTypeId), $names, true)
             || array_intersect(array_map(fn (string $prefix): string => $prefix . $bookingTypeId, PermissionEnum::commanderPrefixes()), $names) !== []
@@ -107,7 +103,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['message' => 'קובץ ההנחיות הועלה בהצלחה'], Response::HTTP_OK);
     }
 
-    /** Replace the blank form the requester of a booking type downloads (e.g. שאלון לזימון תחקיר ביטחוני of type 14). */
     public function uploadFormTemplate(int $bookingTypeId, UploadFormTemplateRequest $request): JsonResponse
     {
         $this->assertSelectScope(unitId: (int) Auth::user()?->unit_id, bookingTypeId: $bookingTypeId);
@@ -138,10 +133,8 @@ class BookingSuperAdminManagementController extends Controller
         };
     }
 
-    /** Assign/remove admin roles and permissions per booking type. */
     public function assignAdminRole(AssignAdminRoleRequest $request): JsonResponse
     {
-
         $result = $this->bookingSuperAdminManagementService->assignAdminRole(validated: $request->validated());
         if ($result instanceof HttpStatusCodeEnum) {
             return match ($result) {
@@ -171,7 +164,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result->items(), 'meta' => $this->pageMeta($result)], Response::HTTP_OK);
     }
 
-    /** Booking types with the user's is_admin flag. */
     public function getAdminPermissions(string $userUuid): JsonResponse
     {
         $result = $this->bookingSuperAdminManagementService->getAdminPermissions(
@@ -189,7 +181,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Selectable fields/options of a booking type in a unit. */
     public function indexSelects(int $unitId, string $bookingType): JsonResponse
     {
         $this->assertSelectScope(unitId: $unitId, bookingTypeId: \App\Enums\BookingTypeEnum::getBookingTypeIdFromRouteName($bookingType));
@@ -211,7 +202,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Fetch a form field with its select options. */
     public function getSelectOptions(int $formFieldId): JsonResponse
     {
         $this->assertSelectScope(formFieldId: $formFieldId);
@@ -232,10 +222,8 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-
     public function getOptions(Request $request): JsonResponse
     {
-      
         $this->assertSelectScope(
             formFieldId: $request->query("formFieldId") !== null ? (int) $request->query("formFieldId") : null,
             optionFieldId: $request->query("optionFieldId") !== null ? (int) $request->query("optionFieldId") : null,
@@ -258,8 +246,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-
-    /** Fetch the statement of a booking type. */
     public function getStatement(int $bookingTypeId): JsonResponse
     {
         $result = $this->bookingSuperAdminManagementService->getStatement(
@@ -278,8 +264,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data'=> $result], Response::HTTP_OK);
     }
 
-
-    /** Option fields that share the given option's parent. */
     public function getSiblingsOptions(int $optionFieldId): JsonResponse
     {
         $this->assertSelectScope(optionFieldId: $optionFieldId);
@@ -300,10 +284,8 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    /** Update option names and categories of a field. */
     public function updateSelectOptions(int $formFieldId, UpdateFormFieldOptionRequest $request): JsonResponse
     {
-
         $this->assertSelectScope(formFieldId: $formFieldId);
 
         $result = $this->bookingSuperAdminManagementService->updateSelectOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
@@ -321,10 +303,8 @@ class BookingSuperAdminManagementController extends Controller
         };
     }
 
-    /** Sync the nested option_fields tree of a form field. */
     public function updateOptions(int $formFieldId, UpdateOptionFieldRequest $request): JsonResponse
     {
-   
         $this->assertSelectScope(formFieldId: $formFieldId);
 
         $result = $this->bookingSuperAdminManagementService->updateOptions(formFieldId: $formFieldId, fieldOptions: $request->input('option_fields'));
@@ -342,10 +322,8 @@ class BookingSuperAdminManagementController extends Controller
         };
     }
 
-    /** Update an existing option or create a new one. */
     public function updateOption(int $formFieldId, UpdateOptionFieldRequest $request): JsonResponse
     {
-  
         $this->assertSelectScope(formFieldId: $formFieldId);
 
         $result = $this->bookingSuperAdminManagementService->updateOption(formFieldId: $formFieldId, fieldOptions: $request->validated());
@@ -367,8 +345,6 @@ class BookingSuperAdminManagementController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-
-    /** Delete root options and all their children. */
     public function removeSelectOptions(int $formFieldId, RemoveOptionFieldRequest $request): JsonResponse
     {
         $this->assertSelectScope(formFieldId: $formFieldId);
@@ -387,7 +363,6 @@ class BookingSuperAdminManagementController extends Controller
         };
     }
 
-    /** Delete a single option by option_id. */
     public function removeOption(int $formFieldId, RemoveOptionFieldRequest $request): JsonResponse
     {
         $this->assertSelectScope(formFieldId: $formFieldId);
@@ -407,10 +382,8 @@ class BookingSuperAdminManagementController extends Controller
         };
     }
 
-    /** Set statement, is_active, show_time (omit = keep). */
     public function updateStatement(int $unitId,int $booingTypeId, UpdateStatementRequest $request): JsonResponse
     {
-       
         $result = $this->bookingSuperAdminManagementService->updateStatement(
             unitId: $unitId,
             bookingTypeId: $booingTypeId,

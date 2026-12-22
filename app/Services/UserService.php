@@ -10,6 +10,7 @@ use App\Enums\RoleEnum;
 use App\Http\Resources\CurrentUserResource;
 use App\Http\Resources\UserResource;
 use App\Models\BookingTypeHasRole;
+use App\Models\Unit;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Support\PeopleFilter;
@@ -64,13 +65,10 @@ class UserService
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
 
-                // A number longer than any personal number or ID number is a mistake, not a search.
                 if (ctype_digit($squashed) && (strlen($squashed) < self::MIN_LEN || strlen($squashed) > self::MAX_LEN)) {
                     return HttpStatusCodeEnum::UNPROCESSABLE_ENTITY;
                 }
 
-                // Any part of the name or of the numbers, best matches first (2026-12-13) - one rule with get-approvers
-                // and get-admins, and the web console's "בעלי תפקידים" tab.
                 PeopleSearch::apply($query, $identifier);
             }
 
@@ -153,7 +151,6 @@ class UserService
             $this->fillMissingDetails($user, $vatican);
         }
 
-
         if ($user) {
             $this->ensureIctRequesterPermissions($user);
         }
@@ -187,7 +184,6 @@ class UserService
         }
     }
 
-    /** @param array<int, BookingTypeEnum> $except types left out of the permissions (grantRequesterPermissions()) */
     public function ensureUserRole(User $user, array $except = []): void
     {
         if ($user->roles()->doesntExist()) {
@@ -211,12 +207,6 @@ class UserService
             ->all();
     }
 
-    /**
-     * user_{id} on every type of the person's unit that takes a plain requester, as far as they do not have it yet.
-     * @param array<int, BookingTypeEnum> $except types left out: the Vatican sync leaves car booking to the person's
-     *     rank (VaticanSyncService::grantCarBookingByRank())
-     * @return array<int, string> the permissions given
-     */
     public function grantRequesterPermissions(User $user, array $except = []): array
     {
         $exceptIds = array_map(fn (BookingTypeEnum $type): int => (int) $type->getBookingTypeId(), $except);
@@ -247,7 +237,35 @@ class UserService
 
     public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
     {
-        return $this->vatican->person($personalNumber);
+        $person = $this->vatican->person($personalNumber);
+
+        if ($person instanceof HttpStatusCodeEnum) {
+            return $person;
+        }
+
+        return [...$person, 'system_unit' => $this->unitOfVatican($person['unit_vatican_id'] ?? null, $person['unit'] ?? null)];
+    }
+
+    private function unitOfVatican(?string $vaticanId, ?string $name): ?array
+    {
+        $units = Unit::withVatican()->whereNotNull('vatican_id')->get(['id', 'name', 'internal_name', 'name_en', 'application_name', 'vatican_id', 'vatican_name', 'in_system', 'is_deleted']);
+        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
+
+        $unit = ($vaticanId !== null ? $units->firstWhere('vatican_id', $vaticanId) : null)
+            ?? ($name !== null && $key($name) !== '' ? $units->first(fn (Unit $row): bool => $key($row->vatican_name) === $key($name)) : null);
+
+        if ($unit === null) {
+            return null;
+        }
+
+        $inSystem = (bool) $unit->in_system && !$unit->is_deleted;
+
+        return [
+            'id' => (int) $unit->id,
+            'name' => $inSystem ? $unit->displayName() : (string) $unit->vatican_name,
+            'vatican_name' => (string) $unit->vatican_name,
+            'in_system' => $inSystem,
+        ];
     }
 
     private function getUserFromVatican(string $personalNumber): ?array
@@ -282,7 +300,6 @@ class UserService
                     'is_deleted' => false,
                 ])->id;
             } catch (UniqueConstraintViolationException) {
-                // Another job saved this person a moment ago.
                 $userIds[$personalId] = (int) User::where('personal_id', $personalId)->value('id');
             }
         }

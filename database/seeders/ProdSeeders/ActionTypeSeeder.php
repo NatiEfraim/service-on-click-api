@@ -8,7 +8,6 @@ use Illuminate\Database\Seeder;
 
 class ActionTypeSeeder extends Seeder
 {
-    /** Rows are built from ActionTypeEnum so ids cannot drift (unguarded: the route action types start at 101, far from the next auto-increment). */
     public function run(): void
     {
         foreach (ActionTypeEnum::rows() as $row) {

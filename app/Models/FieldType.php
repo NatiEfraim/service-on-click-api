@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-
 class FieldType extends Model
 {
     protected $fillable = [
@@ -26,5 +25,4 @@ class FieldType extends Model
     {
         return $this->hasMany(SystemReference::class);
     }
-
 }

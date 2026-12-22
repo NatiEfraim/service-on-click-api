@@ -6,7 +6,6 @@ use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** The details of a person the web console may change by hand: the phone, and the rank while Vatican gives none. */
 class SetUserDetailsRequest extends FormRequest
 {
     public function authorize(): bool
@@ -21,7 +20,6 @@ class SetUserDetailsRequest extends FormRequest
         }
     }
 
-    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -30,7 +28,6 @@ class SetUserDetailsRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, string> */
     public function messages(): array
     {
         return [

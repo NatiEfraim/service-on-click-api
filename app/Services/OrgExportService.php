@@ -16,16 +16,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
-/**
- * The organization tree on its way out (r2b): one object per unit, with the unit's departments nested in it, and on
- * each unit and each department the application's booking types linked to it (2026-12-13). Built the same way as the
- * users and the system references files, from the rows whose units.is_exported / departments.is_exported is false:
- *
- *   export()          to the FTP (exportOrgJson:ftp), and then their flag turns true
- *   exportToBucket()  to the bucket (exportOrgJson:bucket); the flag stays false, so the FTP export still finds them
- *
- * A change to a field of the file turns the flag back to false (MarksExportedRows).
- */
 class OrgExportService
 {
     use GuardsDigitalHatchRuns, HatchExportable;
@@ -93,12 +83,6 @@ class OrgExportService
         }
     }
 
-    /**
-     * Writes the file of this run: the units waiting now - changed themselves, or with a department or a booking type that
-     * changed - and no other, for the bucket and the FTP alike (2026-12-22, his rule). Each goes with its booking types and
-     * ALL its departments: the application switches off a department its unit's object leaves out. The FTP's file of the day
-     * is replaced by each run.
-     */
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
         $rows = $this->payload($waiting);
@@ -126,45 +110,6 @@ class OrgExportService
         return ['written' => true, 'bucket_key' => $bucketKey, ...$result];
     }
 
-    /**
-     * One object per unit that is waiting (is_exported = 0) or that has a department waiting, carrying the unit and
-     * ALL its departments - the other side mirrors the tree from one object, so a single department change sends its
-     * whole unit again.
-     *
-     * The file speaks the application's language only (2026-12-10) - nothing of this system's own names leaves it - and
-     * since 2026-12-13 every unit, department and booking type in it answers to the same two keys, application_id and
-     * application_name (until then: unit_id, department_id, booking_type_id, booking_type_name):
-     *   - a unit:         application_id   = units.application_id (the row id until the super admin sets another)
-     *                     application_name = units.application_name (the unit's letter until the super admin sets another)
-     *   - a department:   application_id   = departments.application_id (the row id until the super admin sets another)
-     *                     application_name = departments.application_name, null until the super admin gives it one
-     *   - a booking type: application_id   = booking_types.application_id (the row id; nothing on the web sets another yet)
-     *                     application_name = booking_types.name (e.g. "car_booking"), the same on both sides
-     * The application keeps every application_id as its web_id. A unit's and a department's are the very numbers the
-     * users file carries as each person's unit_id / department_id (that file's keys did not change). A department
-     * without an application name still goes out (its is_deleted and its unit matter to the other side) and is counted
-     * in a warning.
-     *
-     * Every unit and every department carries is_deleted (2026-12-09), so the other side's import can see what is
-     * gone instead of guessing from a missing object:
-     *   - a unit: units.is_deleted. A deleted unit goes out ONE more time (deleting it makes it wait again), flagged.
-     *   - a department: true when departments.is_deleted = 1 OR it is switched off (is_active = 0, the org screen's
-     *     archive). A switched-off department stays in its unit's object, flagged; switched on again, it goes out as
-     *     false. It is marked as sent like any other, so it never drags its unit into every later round.
-     *
-     * Every unit and every department carries booking_types (2026-12-13): which of the application's booking types
-     * (BookingTypeEnum::mobileSyncedIds(), the nine מפקדת מחנה types - ביטחון מידע and תקשוב never leave the web) the
-     * super admin linked to it on the organization screen. The list is WHOLE every time - each of the nine, in id order,
-     * as {application_id, application_name, is_deleted} - and is_deleted is true for a type that is not linked. So the
-     * other side needs no memory of earlier files: whatever arrives last is the full truth.
-     *   - a unit:       linked when unit_has_booking_types holds the pair.
-     *   - a department: linked when department_has_booking_types holds the pair AND its unit has the type, so the file
-     *     never gives a department a type its own unit does not have.
-     * A link added or taken away makes the unit (or the department) wait again - OrgService and UnitHasBookingTypeSeeder
-     * call markWaiting() - so the change travels like any other.
-     *
-     * @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting
-     */
     public function payload(array &$waiting = []): array
     {
         $waiting = ['units' => [], 'departments' => []];
@@ -230,12 +175,6 @@ class OrgExportService
         return $rows;
     }
 
-    /**
-     * The booking types the application has, in id order, as the file names them. Every column is read on purpose:
-     * applicationId() falls back to the row id on a database that has no application_id column yet.
-     *
-     * @return array<int, array{application_id: int, application_name: string}> booking_types.id => its two keys
-     */
     private function fileBookingTypes(): array
     {
         return BookingType::query()
@@ -249,12 +188,6 @@ class OrgExportService
             ->all();
     }
 
-    /**
-     * The linked booking types of each row of a link table, only those the file carries.
-     *
-     * @param array<int, int> $bookingTypeIds
-     * @return array<int, array<int, int>> owner id => booking type ids
-     */
     private function links(Builder $query, string $ownerColumn, array $bookingTypeIds): array
     {
         $links = [];
@@ -266,13 +199,6 @@ class OrgExportService
         return $links;
     }
 
-    /**
-     * The whole list, one row per booking type the application has: is_deleted is true for a type not linked.
-     *
-     * @param array<int, array{application_id: int, application_name: string}> $bookingTypes booking_types.id => its two keys
-     * @param array<int, int>                                                  $linkedIds    booking_types.id of the linked ones
-     * @return array<int, array{application_id: int, application_name: string, is_deleted: bool}>
-     */
     private function bookingTypeRows(array $bookingTypes, array $linkedIds): array
     {
         $rows = [];
@@ -288,7 +214,6 @@ class OrgExportService
         return $rows;
     }
 
-    /** @param array{units?: array<int, string|null>, departments?: array<int, string|null>} $waiting */
     private function markExported(array $waiting): int
     {
         return Unit::markExported($waiting['units'] ?? []) + Department::markExported($waiting['departments'] ?? []);

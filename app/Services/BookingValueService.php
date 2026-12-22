@@ -104,8 +104,6 @@ class BookingValueService
                 throw new DomainError('לא בוצע שינוי', 422);
             }
 
-            // The rules of the type, as the mobile app checks them when the booking is made: how far ahead it has to
-            // be, and for a car the service hours. Before the slot is moved, so a refused correction moves nothing.
             $this->assertObeysBookingRules($booking, $edits);
 
             if ((int) $booking->booking_type_id === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()) {
@@ -328,7 +326,6 @@ class BookingValueService
             throw new DomainError('השעה שנבחרה חופפת להפסקת המספרה', 422);
         }
 
-        // Inside the service hours, so it is still the same day.
         $end = sprintf('%02d:%02d', intdiv($endAt, 60), $endAt % 60);
 
         $slotFreeingStatuses = array_values(array_unique([...StatusBookingEnum::terminalIds(), ...array_map(
@@ -356,7 +353,6 @@ class BookingValueService
 
     private function queueForMobileApp(Booking $booking, array $edits, ?string $personalId, string $correlationId): void
     {
-        // An ICT or ביטחון מידע booking is not in the mobile app - its edits stay here.
         if (!BookingTypeEnum::isMobileSyncedId((int) $booking->booking_type_id)) {
             return;
         }

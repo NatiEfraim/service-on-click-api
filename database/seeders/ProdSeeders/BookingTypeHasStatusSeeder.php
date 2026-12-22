@@ -11,7 +11,6 @@ use Illuminate\Database\Seeder;
 
 class BookingTypeHasStatusSeeder extends Seeder
 {
-    /** Statuses common to every booking type but the barber's (no PROCESSING; vice approver uses VICE_APPROVER_*). @var array<int> */
     private array $commonStatusIds = [
         StatusBookingEnum::RECEIVED->value,
         StatusBookingEnum::VICE_APPROVER_APPROVED->value,
@@ -23,11 +22,6 @@ class BookingTypeHasStatusSeeder extends Seeder
         StatusBookingEnum::CANCELED_BY_APPROVER->value,
     ];
 
-    /**
-     * BARBER_BOOKING has a route of its own, with one step: the barber approves (11) or rejects (12) a received booking. 13 is set by the system when
-     * the barber's schedule changes, and the requester may cancel (6). No vice approver or approver statuses.
-     * @var array<int>
-     */
     private array $barberStatusIds = [
         StatusBookingEnum::RECEIVED->value,
         StatusBookingEnum::CANCELED_BY_USER->value,
@@ -50,7 +44,6 @@ class BookingTypeHasStatusSeeder extends Seeder
                 ]);
             }
 
-            // On a database seeded before the route of a type changed, drop the statuses the type no longer has.
             BookingTypeHasStatus::query()
                 ->where('booking_type_id', $bookingType->id)
                 ->whereNotIn('status_id', $statusIds)
@@ -58,10 +51,8 @@ class BookingTypeHasStatusSeeder extends Seeder
         }
     }
 
-    /** @return array<int> Every status the booking type can reach. */
     private function statusIdsByBookingType(int $bookingTypeId): array
     {
-        // A type with a route of its own (the clearance grant) reaches the route's statuses only.
         if (($route = RouteRegistry::byBookingTypeId()[$bookingTypeId] ?? null) !== null) {
             return $route->statusIds();
         }
@@ -76,12 +67,10 @@ class BookingTypeHasStatusSeeder extends Seeder
         ];
     }
 
-    /** @return array<int> Extra statuses on top of $commonStatusIds, only relevant to specific booking types. */
     private function extraStatusIdsByBookingType(int $bookingTypeId): array
     {
         $extra = [];
 
-        // The supplier holds stay transportation-only.
         if ($bookingTypeId === BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId()) {
             $extra = [
                 StatusBookingEnum::PENDING_FILE->value,
@@ -90,7 +79,6 @@ class BookingTypeHasStatusSeeder extends Seeder
             ];
         }
 
-        // The control officer's answers (17/18) belong to the types whose route starts at a רמ"ד תו"ב.
         if (in_array($bookingTypeId, BookingTypeEnum::controlOfficerBookingTypeIds(), true)) {
             $extra = [
                 ...$extra,
@@ -99,7 +87,6 @@ class BookingTypeHasStatusSeeder extends Seeder
             ];
         }
 
-        // Waiting for an external party (19), only on the types that know it (3, 4, 8, 10, 11, 13).
         if (in_array($bookingTypeId, BookingTypeEnum::waitingForExternalPartyBookingTypeIds(), true)) {
             $extra[] = StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value;
         }

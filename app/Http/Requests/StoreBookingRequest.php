@@ -92,7 +92,6 @@ class StoreBookingRequest extends FormRequest
                 $value = $submitted[$fieldId] ?? null;
                 $isEmpty = $value === null || $value === '' || $value === [];
 
-                // otherwise it is neither required nor checked.
                 if (is_array($field->depends_on) && isset($field->depends_on['field'])) {
                     $parent = $rootFields->firstWhere('field_name', $field->depends_on['field']);
                     $parentValue = $parent ? (string) ($submitted[(string) $parent->id] ?? '') : '';
@@ -121,7 +120,6 @@ class StoreBookingRequest extends FormRequest
                     continue;
                 }
 
-                // For SELECT fields: value must be a valid option_field_id.
                 if ($field->field_type_id == FieldTypeEnum::SELECT->value) {
                     $optionId = (int) $value;
                     $option = OptionField::where('id', $optionId)
@@ -169,7 +167,6 @@ class StoreBookingRequest extends FormRequest
         });
     }
 
-    /** A web-only multi-select: at least one option when required, and each one a live, final option of this very field. */
     private function multiChoiceError(FormField $field, array $picked): ?string
     {
         if ($picked === []) {
@@ -206,7 +203,6 @@ class StoreBookingRequest extends FormRequest
         if ($field->options_source === VaticanPlacement::UNITS) {
             $units = VaticanPlacement::units()->pluck('vatican_name')->all();
 
-            // Typed until vatican:sync-units has loaded the list.
             return $units === [] || in_array(trim($value), $units, true) || $this->isGivenByVatican($field, $value, $rootFields, $submitted)
                 ? FieldValueValidator::errorsFor($field, $value)[0] ?? null
                 : 'יש לבחור יחידה מהרשימה';
@@ -237,7 +233,6 @@ class StoreBookingRequest extends FormRequest
             $unitField = $unitFieldName !== null
                 ? $rootFields->firstWhere('field_name', $unitFieldName)
                 : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
-            // A form that asks for no unit (מתן סיווג ביטחוני until its seeder adds the unit field) offers the departments of the form's person's unit.
             $unitIds = $units->pluck('id');
             $personUnitId = null;
 
@@ -258,7 +253,6 @@ class StoreBookingRequest extends FormRequest
                 if ($personUnitId !== null) {
                     $inUnit = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [$personUnitId]);
 
-                    // A unit with no departments of its own falls back to every wired unit's, like the form does.
                     if ($inUnit->exists()) {
                         $unitIds = collect([$personUnitId]);
                     }
@@ -267,7 +261,6 @@ class StoreBookingRequest extends FormRequest
 
             $departments = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, $unitIds->map(fn ($id): int => (int) $id)->all());
 
-            // With no unit asked and no department wired there is nothing to choose from, so the typed name stands.
             if ($unitField === null && !(clone $departments)->exists()) {
                 return null;
             }
@@ -280,7 +273,6 @@ class StoreBookingRequest extends FormRequest
         return null;
     }
 
-    /** Whether Vatican gives this very value to the person the request is about: it may know a unit our nightly list does not have yet. */
     private function isGivenByVatican(FormField $field, string $value, $rootFields, array $submitted): bool
     {
         $lookupField = $rootFields->firstWhere('lookup_source', 'person');
@@ -290,10 +282,6 @@ class StoreBookingRequest extends FormRequest
             && (app(PersonLookupService::class)->byPersonalNumber($personalNumber)['person'][$field->autofill_key] ?? null) === trim($value);
     }
 
-    /**
-     * The unit whose departments a unit-less form offers: the unit of the person the form's person-lookup field names
-     * (local user first, then Vatican's unit name matched to a wired unit), else the submitter's own unit.
-     */
     private function personUnitId($rootFields, array $submitted, $units): ?int
     {
         $own = Auth::user()->unit_id === null ? null : (int) Auth::user()->unit_id;

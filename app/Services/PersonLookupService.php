@@ -61,7 +61,6 @@ class PersonLookupService
             $vaticanDown = $person !== HttpStatusCodeEnum::NOT_FOUND;
         }
 
-        // fallback when Vatican is not configured or is down.
         if ($local !== null) {
             [$firstName, $lastName] = $this->splitName($local->full_name);
 

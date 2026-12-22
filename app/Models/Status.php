@@ -12,7 +12,6 @@ class Status extends Model
         'position',
     ];
 
-
     protected $hidden = [
         'created_at',
         'updated_at',

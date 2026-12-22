@@ -4,11 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * The department of a "בחירת רמ"ד תו"ב" option (fields 106/107) and of a booking (the department its requester picked).
- * The department rows themselves are pinned by SharedDepartmentSeeder (they need unit H, which UnitSeeder creates), and
- * ViceApproverHandlerFieldSeeder fills both columns - so this migration only adds them.
- */
 return new class extends Migration
 {
     public function up(): void

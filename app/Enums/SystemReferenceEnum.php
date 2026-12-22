@@ -6,19 +6,14 @@ use App\Models\SystemReference;
 use App\Models\SystemReferenceHasFormField;
 use App\Models\BookingRestrictionDate;
 
-
-
-
 enum SystemReferenceEnum
 {
-    // CAR BOOKING
     case CAR_TOTAL_CAR_STOCK;
     case CAR_SERVICE_HOURS;
     case CAR_CONTACT_PHONE;
     case CAR_RESTRICTIONS;
     case CAR_RESTRICTION_DATES;
 
-    // IN_UNIT_FOOD_BOOKING
     case IN_UNIT_FOOD_CONTACT_PHONE;
     case IN_UNIT_RESTRICTION_DATES;
     case IN_UNIT_FOOD_RESTRICTIONS;
@@ -28,7 +23,6 @@ enum SystemReferenceEnum
     case IN_UNIT_FOOD_CANCELLATION_ADVANCE_DAYS;
     case IN_UNIT_FOOD_MAX_ADVANCE_DAYS;
 
-    // OUT_UNIT_FOOD_BOOKING
     case OUT_UNIT_FOOD_CONTACT_PHONE;
     case OUT_UNIT_RESTRICTION_DATES;
     case OUT_UNIT_FOOD_RESTRICTIONS;
@@ -38,20 +32,16 @@ enum SystemReferenceEnum
     case OUT_UNIT_FOOD_CANCELLATION_ADVANCE_DAYS;
     case OUT_UNIT_FOOD_MAX_ADVANCE_DAYS;
 
-
-    // EQUIPMENT BOOKING MALE
     case EQUIPMENT_MALE_CONTACT_PHONE;
     case EQUIPMENT_MALE_QTY_LIMIT_CLOTHING;
     case EQUIPMENT_MALE_QTY_LIMIT_FOOTWEAR;
     case EQUIPMENT_MALE_QTY_LIMIT_RELATED_PRODUCTS;
 
-    // EQUIPMENT BOOKING FEMALE
     case EQUIPMENT_FEMALE_CONTACT_PHONE;
     case EQUIPMENT_FEMALE_QTY_LIMIT_CLOTHING;
     case EQUIPMENT_FEMALE_QTY_LIMIT_FOOTWEAR;
     case EQUIPMENT_FEMALE_QTY_LIMIT_RELATED_PRODUCTS;
 
-    // BARBER BOOKING
     case BARBER_DATE_ACTIVITI;
     case BARBER_CONTACT_PHONE;
     case BARBER_SERVICE_HOURS;
@@ -62,53 +52,40 @@ enum SystemReferenceEnum
     case BARBER_ADVANCE_MONTHS;
     case BARBER_RESTRICTION_DATES;
 
-
-    // FOOD BOOKING
     case FOOD_CONTACT_PHONE;
     case FOOD_RESTRICTIONS;
     case FOOD_SERVICE_HOURS;
-    // LECTURE ROOM BOOKING
     case LECTURE_ROOM_CONTACT_PHONE;
     case LECTURE_ROOM_SERVICE_HOURS;
     case LECTURE_ROOM_RESTRICTIONS;
     case LECTURE_ROOM_DURATION_TIME;
 
-    // SMALL COMMAND ROOM BOOKING
     case SMALL_COMMNAD_ROOM_CONTACT_PHONE;
     case SMALL_COMMNAD_ROOM_SERVICE_HOURS;
     case SMALL_COMMNAD_ROOM_RESTRICTIONS;
     case SMALL_COMMNAD_ROOM_DURATION_TIME;
 
-    // TECH HAMAMA FIRST BOOKING
     case TECH_HAMAMA_FIRST_CONTACT_PHONE;
     case TECH_HAMAMA_FIRST_SERVICE_HOURS;
     case TECH_HAMAMA_FIRST_RESTRICTIONS;
     case TECH_HAMAMA_FIRST_DURATION_TIME;
 
-    // TECH HAMAMA SECOND BOOKING
     case TECH_HAMAMA_SECOND_CONTACT_PHONE;
     case TECH_HAMAMA_SECOND_SERVICE_HOURS;
     case TECH_HAMAMA_SECOND_RESTRICTIONS;
     case TECH_HAMAMA_SECOND_DURATION_TIME;
 
-
-    // TRANSPORTATION BOOKING
     case TRANSPORTATION_CONTACT_PHONE;
     case TRANSPORTATION_SERVICE_HOURS;
     case TRANSPORTATION_MINIMUM_ADVANCE_DAYS;
     case TRANSPORTATION_RESTRICTION_DATES;
 
-    // CAR MAINTENANCE BOOKING
     case CAR_MAINTENANCE_CONTACT_PHONE;
     case CAR_MAINTENANCE_DRIVERS_AMOUNT;
     case CAR_MAINTENANCE_RESTRICTION_DATES;
 
-    // CONSTRUCTION BOOKING
     case CONSTRUCTION_CONTACT_PHONE;
 
-
-
-    /** System reference ids linked to a form field id. */
     public static function getSystemReferenceIdsByFormFieldId(int $formFieldId): array
     {
         return SystemReferenceHasFormField::query()
@@ -119,7 +96,6 @@ enum SystemReferenceEnum
             ->toArray();
     }
 
-    /** System reference ids linked to a booking type id. */
     public static function getSystemReferenceIdsByBookingTypeId(int $bookingTypeId): array
     {
         return SystemReference::query()
@@ -130,7 +106,6 @@ enum SystemReferenceEnum
             ->toArray();
     }
 
-    /** Unique system_references.name of this case. */
     public function getSystemReferenceName(): string
     {
         return match ($this) {
@@ -201,7 +176,6 @@ enum SystemReferenceEnum
             self::TECH_HAMAMA_SECOND_RESTRICTIONS => 'restrictions_tech_hamama_second_booking',
             self::TECH_HAMAMA_SECOND_DURATION_TIME => 'duration_time_tech_hamama_second_booking',
 
-
             self::TRANSPORTATION_CONTACT_PHONE => 'contact_phone_transportation_booking',
             self::TRANSPORTATION_SERVICE_HOURS => 'service_hours_transportation_booking',
             self::TRANSPORTATION_MINIMUM_ADVANCE_DAYS => 'minimum_advance_days_transportation_booking',
@@ -213,7 +187,6 @@ enum SystemReferenceEnum
         };
     }
 
-    /** Finds the case by its unique system_references.name. */
     public static function fromSystemReferenceName(?string $name): ?self
     {
         return match ($name) {
@@ -298,8 +271,7 @@ enum SystemReferenceEnum
             default => null,
         };
     }
-    
-    /** This case's DB id, looked up by name and cached. */
+
     public function getSystemReferenceId(): ?int
     {
         static $cache = [];
@@ -314,7 +286,6 @@ enum SystemReferenceEnum
 
         return $cache[$name];
     }
-
 
     public static function getBookingRestrictionDates(int $bookingTypeId): array
     {
@@ -331,7 +302,6 @@ enum SystemReferenceEnum
             ->toArray();
     }
 
-    /** Decoded system reference value of a booking type. */
     public static function getSystemReferenceValue(
         int $bookingTypeId,
         ?int $systemReferenceId,
@@ -372,7 +342,7 @@ enum SystemReferenceEnum
             default => false,
         };
     }
-    
+
     public function label(): string
     {
         return match ($this) {
@@ -393,11 +363,8 @@ enum SystemReferenceEnum
             self::BARBER_BREAK_HOURS =>
             'שעות פעילות בוקר — הזמנת מספרה',
 
-    
             self::BARBER_HAIRCUT_TIME =>
             'זמן פעילות תספורת — הזמנת מספרה',
-
-        
 
             self::FOOD_CONTACT_PHONE =>
             'טלפון ליצירת קשר — הזמנת מזון',
@@ -407,7 +374,6 @@ enum SystemReferenceEnum
 
             self::FOOD_SERVICE_HOURS =>
             'שעות פעילות — הזמנת מזון',
-
         };
     }
 
@@ -438,7 +404,6 @@ enum SystemReferenceEnum
         };
     }
 
-    /** Hebrew label for a system reference value key. */
     private function getLabelForKey(string $key): string
     {
         return match ($key) {

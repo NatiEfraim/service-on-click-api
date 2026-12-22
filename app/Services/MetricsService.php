@@ -164,7 +164,6 @@ class MetricsService
             'pools' => $pools,
             'rates' => [
                 'closed' => $closed->count(),
-                // Completed, or the successful end of a type's own route.
                 'completed_pct' => $rate($scope->workflow()->completedStatusIds()),
                 'rejected_pct' => $rate([StatusBookingEnum::REJECTED->value]),
                 'canceled_by_user_pct' => $rate([StatusBookingEnum::CANCELED_BY_USER->value]),

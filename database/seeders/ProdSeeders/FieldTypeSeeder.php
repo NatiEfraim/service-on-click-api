@@ -41,6 +41,5 @@ class FieldTypeSeeder extends Seeder
                 ['display_name' => $type['display_name']]
             );
         }
-
     }
 }

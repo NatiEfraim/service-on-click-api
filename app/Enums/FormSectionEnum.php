@@ -15,7 +15,6 @@ enum FormSectionEnum: string
         };
     }
 
-    /** @return array<int, array{id: string, label: string}> */
     public static function rows(): array
     {
         return array_map(fn (self $section): array => ['id' => $section->value, 'label' => $section->label()], self::cases());

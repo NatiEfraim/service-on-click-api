@@ -11,12 +11,10 @@ class UnitHasBookingType extends Model
         'booking_type_id',
     ];
 
-
     protected $hidden = [
         'updated_at',
         'created_at',
     ];
-
 
     public function unit()
     {
@@ -27,5 +25,4 @@ class UnitHasBookingType extends Model
     {
         return $this->belongsTo(BookingType::class, 'booking_type_id');
     }
-
 }

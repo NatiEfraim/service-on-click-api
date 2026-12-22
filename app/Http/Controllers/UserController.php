@@ -29,7 +29,6 @@ class UserController extends Controller
     ) {
     }
 
-    /** Fetch the authenticated user's details. */
     public function user(): JsonResponse
     {
         $result = $this->userService->user();
@@ -103,5 +102,4 @@ class UserController extends Controller
 
         return response()->json(['data' => $result], Response::HTTP_CREATED);
     }
-
 }

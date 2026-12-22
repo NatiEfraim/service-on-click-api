@@ -58,7 +58,6 @@ final class DepartmentRules
         return null;
     }
 
-    /** The super admin may rename a shared department (the two systems know it by its id), never switch it off. */
     public static function refuseSharedSwitchOff(Department $department, array $data): ?string
     {
         $switchedOff = array_key_exists('is_active', $data) && !$data['is_active'];
@@ -66,7 +65,6 @@ final class DepartmentRules
         return $switchedOff && self::isSharedWithMobile($department) ? 'מחלקת תו"ב משותפת עם האפליקציה: לא ניתן להשבית אותה' : null;
     }
 
-    /** The shared department of this name: the one it has today, else the one it was seeded with. */
     public static function sharedByName(?string $name): ?DepartmentEnum
     {
         $wanted = DepartmentEnum::normalizeName($name);
@@ -80,7 +78,6 @@ final class DepartmentRules
         return $id !== false ? DepartmentEnum::tryFrom((int) $id) : DepartmentEnum::fromName($name);
     }
 
-    /** @return array<int, string> the shared departments' names of today, by id */
     private static function sharedNames(): array
     {
         return Department::query()->whereIn('id', array_column(DepartmentEnum::cases(), 'value'))->orderBy('id')->pluck('name', 'id')->all();

@@ -45,7 +45,7 @@ class DepartmentRolesTest extends ManagementTestCase
     }
 
     /** The transport grant (type 8) as the roles screen sends it: the two answered flags, the officer flag and - when given - the department. */
-    private function grantTransport(string $uuid, bool $isOfficer, ?int $departmentId = null, bool $sendNullDepartment = false): TestResponse
+    private function grantTransport(string $uuid, bool $isOfficer, ?int $departmentId = null, bool $sendNullDepartment = false, string $actor = self::ADMIN): TestResponse
     {
         $payload = [
             'uuid' => $uuid,
@@ -61,7 +61,7 @@ class DepartmentRolesTest extends ManagementTestCase
             $payload['department_id'] = $departmentId;
         }
 
-        return $this->as(self::ADMIN)->postJson(self::ADMIN_BASE . '/assign-approver-role', $payload);
+        return $this->as($actor)->postJson(self::ADMIN_BASE . '/assign-approver-role', $payload);
     }
 
     /** @return array<int, string> the person's permission names, read fresh */
@@ -108,7 +108,8 @@ class DepartmentRolesTest extends ManagementTestCase
     {
         $uuid = User::where('personal_number', self::PLAIN_USER)->value('uuid');
 
-        $this->grantTransport($uuid, true, DepartmentEnum::LID->value)->assertOk();
+        // A department comes with a grant from the super admin alone (2026-12-22: a commander changes roles only).
+        $this->grantTransport($uuid, true, DepartmentEnum::LID->value, false, self::SUPER_ADMIN)->assertOk();
 
         $user = User::where('uuid', $uuid)->firstOrFail();
 
@@ -125,12 +126,12 @@ class DepartmentRolesTest extends ManagementTestCase
         $department = $this->webDepartment();
         $uuid = User::where('personal_number', self::PLAIN_USER)->value('uuid');
 
-        $this->grantTransport($uuid, true, $department->id)->assertUnprocessable();
+        $this->grantTransport($uuid, true, $department->id, false, self::SUPER_ADMIN)->assertUnprocessable();
         $this->assertNotContains('transportation_control_officer_8', $this->permissionsOf(self::PLAIN_USER));
         $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
 
         // The same department with a grant that is not a control officer's: nothing is demanded and the person is put in it.
-        $this->grantTransport($uuid, false, $department->id)->assertOk();
+        $this->grantTransport($uuid, false, $department->id, false, self::SUPER_ADMIN)->assertOk();
         $this->assertSame($department->id, (int) User::where('uuid', $uuid)->value('department_id'));
     }
 
@@ -156,8 +157,29 @@ class DepartmentRolesTest extends ManagementTestCase
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
         $uuid = User::where('personal_number', self::PLAIN_USER)->value('uuid');
 
-        $this->grantTransport($uuid, false, $other->id)->assertUnprocessable();
+        $this->grantTransport($uuid, false, $other->id, false, self::SUPER_ADMIN)->assertUnprocessable();
         $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
+    }
+
+    /** 2026-12-22: a commander grants roles, never a department - the person's department is the super admin's to change. */
+    public function test_a_commander_grants_the_role_but_never_changes_the_department(): void
+    {
+        $uuid = User::where('personal_number', self::PLAIN_USER)->value('uuid');
+
+        // A department the person does not have: refused before anything is written, the role too.
+        $this->grantTransport($uuid, true, DepartmentEnum::LID->value)->assertForbidden();
+        $this->assertNotContains('transportation_control_officer_8', $this->permissionsOf(self::PLAIN_USER));
+        $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
+        $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change', 'result' => 'denied', 'reason' => 'no_permission']);
+
+        // Once the super admin put them in a shared department, the commander grants the role; sending that same department is fine.
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => DepartmentEnum::LID->value])->assertOk();
+        $this->grantTransport($uuid, true, DepartmentEnum::LID->value)->assertOk();
+        $this->assertContains('transportation_control_officer_8', $this->permissionsOf(self::PLAIN_USER));
+
+        // Moving them to another shared department is still the super admin's.
+        $this->grantTransport($uuid, true, DepartmentEnum::ADERET->value)->assertForbidden();
+        $this->assertSame(DepartmentEnum::LID->value, (int) User::where('uuid', $uuid)->value('department_id'));
     }
 
     //----------------------------- A control officer keeps a department -------------------//
@@ -167,11 +189,11 @@ class DepartmentRolesTest extends ManagementTestCase
         $officer = $this->foodOfficer();
         $route = self::ADMIN_BASE . "/users/{$officer->uuid}/department";
 
-        $this->as(self::ADMIN)->putJson($route, ['department_id' => null])->assertUnprocessable();
-        $this->as(self::ADMIN)->putJson($route, ['department_id' => $this->webDepartment()->id])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson($route, ['department_id' => null])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson($route, ['department_id' => $this->webDepartment()->id])->assertUnprocessable();
         $this->assertSame(DepartmentEnum::BORDERS_AND_EXPOSURE->value, (int) $officer->fresh()->department_id);
 
-        $this->as(self::ADMIN)->putJson($route, ['department_id' => DepartmentEnum::STRIKE_AND_FIRE->value])
+        $this->as(self::SUPER_ADMIN)->putJson($route, ['department_id' => DepartmentEnum::STRIKE_AND_FIRE->value])
             ->assertOk()->assertJsonPath('data.department_name', DepartmentEnum::STRIKE_AND_FIRE->displayName());
 
         $this->assertSame(DepartmentEnum::STRIKE_AND_FIRE->value, (int) $officer->fresh()->department_id);
@@ -191,11 +213,11 @@ class DepartmentRolesTest extends ManagementTestCase
         $route = self::ADMIN_BASE . "/users/{$officer->uuid}/department";
 
         // The same department again changes nothing: they stay sent.
-        $this->as(self::ADMIN)->putJson($route, ['department_id' => DepartmentEnum::BORDERS_AND_EXPOSURE->value])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson($route, ['department_id' => DepartmentEnum::BORDERS_AND_EXPOSURE->value])->assertOk();
         $this->assertTrue((bool) $officer->fresh()->is_exported_role);
         $this->assertNull($this->userFileRow(), 'nobody is waiting');
 
-        $this->as(self::ADMIN)->putJson($route, ['department_id' => DepartmentEnum::ROBOTICS_AND_MANEUVER->value])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson($route, ['department_id' => DepartmentEnum::ROBOTICS_AND_MANEUVER->value])->assertOk();
 
         $this->assertFalse((bool) $officer->fresh()->is_exported_role, 'the department changed, so the person waits again');
         $this->assertSame(DepartmentEnum::ROBOTICS_AND_MANEUVER->value, $this->userFileRow()['department_id']);
@@ -281,13 +303,13 @@ class DepartmentRolesTest extends ManagementTestCase
         // Still the shared department: its id did not move, so a רמ"ד תו"ב still belongs to it.
         $row = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('id', DepartmentEnum::LID->value);
         $this->assertSame(['ליווי ודיווח', true], [$row['name'], $row['is_shared']]);
-        $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, DepartmentEnum::LID->value)->assertOk();
+        $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, DepartmentEnum::LID->value, false, self::SUPER_ADMIN)->assertOk();
 
         // A sibling's name is refused for it like for any other.
         $this->as(self::SUPER_ADMIN)->putJson($shared, ['name' => DepartmentEnum::ADERET->displayName()])->assertUnprocessable();
 
         // A refused grant names the departments as they are called today.
-        $message = (string) $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, $this->webDepartment()->id)->assertUnprocessable()->json('message');
+        $message = (string) $this->grantTransport(User::where('personal_number', self::PLAIN_USER)->value('uuid'), true, $this->webDepartment()->id, false, self::SUPER_ADMIN)->assertUnprocessable()->json('message');
         $this->assertStringContainsString('ליווי ודיווח', $message);
         $this->assertStringNotContainsString(DepartmentEnum::LID->displayName(), $message);
     }

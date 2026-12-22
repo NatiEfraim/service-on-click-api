@@ -26,7 +26,6 @@ use Illuminate\Support\Str;
 
 class BookingQueryService
 {
-    /** Columns the list can be sorted by in SQL. */
     private const SQL_SORT = ['serial_number', 'status_changed_at', 'created_at', 'status_id', 'booking_type_id', 'stage_due_at'];
 
     private const MAX_PER_PAGE = 100;
@@ -67,7 +66,6 @@ class BookingQueryService
             }
         }
 
-        // ?departments= (2026-12-13): the bookings of those departments, by the rule the service-areas cards count with.
         if ($departmentIds = $this->ids($filters['departments'] ?? null)) {
             $query->ofDepartments($departmentIds);
         }
@@ -117,7 +115,6 @@ class BookingQueryService
         $sort = (string) ($filters['sort'] ?? 'status_changed_at');
 
         if ($sort === 'stage_age_hours') {
-            // The longer in the stage, the earlier it was entered.
             $query->orderBy('status_changed_at', $direction === 'desc' ? 'asc' : 'desc');
         } else {
             $query->orderBy(in_array($sort, self::SQL_SORT, true) ? $sort : 'status_changed_at', $direction);
@@ -183,7 +180,6 @@ class BookingQueryService
                 'occurred_at' => $log->created_at?->toIso8601String(),
                 'correlation_id' => $log->correlation_id,
             ])->values()->all(),
-            // Route types: the handler and the section the handlers fill.
             'handler' => $booking->handler === null ? null : [
                 'uuid' => $booking->handler->uuid,
                 'full_name' => $booking->handler->full_name,
@@ -208,7 +204,6 @@ class BookingQueryService
         ];
     }
 
-    /** The name of today: the super admin may rename a department, the shared ones included. */
     private function departmentName(int $id): ?string
     {
         $this->departmentNames ??= Department::query()->pluck('name', 'id')->all();
@@ -238,7 +233,6 @@ class BookingQueryService
             'unit_id' => $booking->unit_id,
             'owner_name' => $booking->user?->full_name,
             'owner_personal_id' => $booking->user?->personal_id,
-            // The requester is found by the ID number the booking came with; their personal number is on their user row.
             'owner_personal_number' => $booking->user?->personal_number,
             'department_id' => $booking->department_id === null ? null : (int) $booking->department_id,
             'department_label' => $booking->department_id === null ? null : $this->departmentName((int) $booking->department_id),
@@ -261,7 +255,6 @@ class BookingQueryService
             'handler_uuid' => $booking->relationLoaded('handler') ? $booking->handler?->uuid : null,
             'handler_name' => $booking->relationLoaded('handler') ? $booking->handler?->full_name : null,
             'stage_due_at' => $booking->stage_due_at?->toIso8601String(),
-            // A web-only type has no mobile side to be in sync with.
             'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->isSentToApplication() ? 'synced' : 'pending')),
             'has_conflict' => $hasConflict,
             'actions' => $closed ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
@@ -274,7 +267,6 @@ class BookingQueryService
         $rows = [];
 
         foreach ($scope->workflow()->availableActions($position, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus()) as $action) {
-            /** @var ?Transition $transition */
             $transition = $action['transition'] ?? null;
             $enabled = true;
             $disabledReason = null;

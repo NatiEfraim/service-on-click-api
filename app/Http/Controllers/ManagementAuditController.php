@@ -22,7 +22,6 @@ class ManagementAuditController extends Controller
         return response()->json($this->auditService->search($request->query()), Response::HTTP_OK);
     }
 
-    /** Check the hash chain of the whole log. */
     public function verify(): JsonResponse
     {
         $this->need();
@@ -37,7 +36,6 @@ class ManagementAuditController extends Controller
         return response()->json(['message' => HttpStatusCodeEnum::DENIED_MESSAGE], Response::HTTP_METHOD_NOT_ALLOWED);
     }
 
-    /** @throws DomainError 403 */
     private function need(): void
     {
         if (!$this->accessScope()->can('audit.view')) {

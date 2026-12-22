@@ -5,14 +5,6 @@ namespace App\Domain\Workflow;
 use App\Domain\Clearance\ClearanceLevel;
 use App\Enums\BookingTypeEnum;
 
-/**
- * Decides, once and on the server, whether a new תקשוב request waits for ביטחון מידע before the service desk.
- *
- * Closed by default: a person the registry could not confirm goes to the officer, because the service type would
- * otherwise be the requester's own untested choice. The clearance half of the rule stays off until the registry
- * exposes a classification column (workflow.ict.infosec_gate.clearance_check); until then the service type decides
- * alone, which is exactly what the requirements ask for מילואים and יועץ.
- */
 final class InfosecGate
 {
     public const REASON_ALWAYS = 'always';
@@ -21,10 +13,6 @@ final class InfosecGate
     public const REASON_CLEARANCE = 'clearance';
     public const REASON_AUTO = 'auto_approved';
 
-    /**
-     * @param array<string, mixed>|null $person the person-lookup result, or null when nobody was found
-     * @return array{required: bool, reason: string}
-     */
     public static function decide(?BookingTypeEnum $type, ?array $person, ?string $networkName): array
     {
         if ($type === null || !in_array($type, BookingTypeEnum::infosecGatedCases(), true)) {
@@ -58,13 +46,11 @@ final class InfosecGate
         return self::auto();
     }
 
-    /** @return array{required: bool, reason: string} */
     private static function auto(): array
     {
         return ['required' => false, 'reason' => self::REASON_AUTO];
     }
 
-    /** @return array<int, string> Vatican population names that may skip the officer. */
     private static function autoServiceTypes(): array
     {
         return array_values(array_filter(array_map(

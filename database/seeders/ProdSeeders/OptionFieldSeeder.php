@@ -14,7 +14,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-
 class OptionFieldSeeder extends Seeder
 {
     public function run(): void
@@ -66,7 +65,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    // Helpers
     private function shouldCreateOptionFieldRecursive(int $bookingTypeId): bool
     {
         return in_array(
@@ -75,7 +73,6 @@ class OptionFieldSeeder extends Seeder
                 BookingTypeEnum::EQUIPMENT_BOOKING_MALE->getBookingTypeId(),
                 BookingTypeEnum::EQUIPMENT_BOOKING_FEMALE->getBookingTypeId(),
 
-                // OUT_UNIT_FOOD_BOOKING has nested option fields.
                 BookingTypeEnum::OUT_UNIT_FOOD_BOOKING->getBookingTypeId(),
             ],
             true,
@@ -147,12 +144,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-    /**
-     * These options are mobile-shared: the b2r booking files carry raw option ids, so every option here must hold the
-     * EXACT id the mobile app seeds it with. On a fresh database the seed order reproduces the mobile ids (1-350); an
-     * option added later to an existing database cannot rely on auto-increment - give its entry an 'id' key with the
-     * mobile id, or the guard below stops the seeding.
-     */
     private function upsertOption(array $keys, array $values): OptionField
     {
         $option = OptionField::query()->where($keys)->first();
@@ -203,7 +194,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-    // CAR-MAINTENANCE-BOOKING
     private function carMaintenanceBookingOptionFields(): array
     {
         return [
@@ -255,9 +245,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    // CONSTRUCTION-BOOKING
-
-    /** CONSTRUCTION_BOOKING option fields - flat leaf lists under each of the 4 fault category FormFields. */
     private function constructionBookingOptionFields(): array
     {
         $electricityFormFieldId = FormFieldEnum::CONSTRUCTION_ELECTRICITY->getFormFieldId();
@@ -320,7 +307,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-    /** Build flat construction fault leaf options (plain SELECTS, no quantity). */
     private function constructionFaultOptions(array $names, int $formFieldId): array
     {
         return array_map(
@@ -333,9 +319,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-    // TRANSPORTATION-BOOKING
-
-    /** TRANSPORTATION_BOOKING option fields - flat leaf lists under each of the 4 root select FormFields. */
     private function transportationBookingOptionFields(): array
     {
         $orderTypeFormFieldId = FormFieldEnum::TRANSPORTATION_ORDER_TYPE->getFormFieldId();
@@ -372,7 +355,7 @@ class OptionFieldSeeder extends Seeder
                         'רכב גרירה מעל 5 טון',
                         'נוסעים + ציוד',
                         'כספת ריקה',
-                     
+
                     ],
                     formFieldId: $cargoFormFieldId
                 )
@@ -504,7 +487,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-    /** Build flat transportation leaf options (plain SELECTS, no quantity). */
     private function transportationOptions(array $names, int $formFieldId): array
     {
         return array_map(
@@ -517,7 +499,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-    // CAR-BOOKING
     private function carBookingOptionFields(): array
     {
         return [
@@ -536,9 +517,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    // IN_UNIT_FOOD_BOOKING
-
-    /** IN_UNIT_FOOD_BOOKING option fields - same flat shape as CAR_BOOKING's drive_purpose. */
     private function inUnitFoodBookingOptionFields(): array
     {
         return [
@@ -557,9 +535,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    // OUT_UNIT_FOOD_BOOKING
-
-    /** OUT_UNIT_FOOD_BOOKING option fields. */
     private function outUnitFoodBookingOptionFields(): array
     {
         $sandwichesFormFieldId = FormFieldEnum::OUT_UNIT_SANDWICHES->getFormFieldId();
@@ -610,8 +585,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-
-    /** OUT_UNIT_FOOD_BOOKING sandwich delivery option (leaf); frontend sends its UUID in form_fields.items[]. */
     private function sandwichDeliveryOption(
         string $name,
         int $formFieldId
@@ -627,7 +600,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-    /** OUT_UNIT_FOOD_BOOKING diet amount option fields: leaf children of the dairy/meat/parve FormFields. */
     private function sandwichDietOptions(int $formFieldId): array
     {
         return [
@@ -650,7 +622,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    /** Diet amount input option (leaf); frontend sends its UUID in form_fields.items[]. */
     private function sandwichDietAmountInputOption(
         string $name,
         int $formFieldId
@@ -666,8 +637,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-
-    /** OUT_UNIT_FOOD_BOOKING tray package option (leaf); frontend sends its UUID in form_fields.items[]. */
     private function trayPackageOption(
         string $name,
         int $formFieldId
@@ -683,11 +652,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-
-
-    // EQUIPMENT-BOOKING-MALE
-
-    /** EQUIPMENT_BOOKING_MALE option fields - clothing_male/footwear_male items are promoted to FormFields. */
     private function equipmentBookingMaleOptionFields(): array
     {
         $relatedProductsMaleFormFieldId = FormFieldEnum::RELATED_PRODUCTS_MALE->getFormFieldId();
@@ -836,7 +800,6 @@ class OptionFieldSeeder extends Seeder
                 ),
             ],
 
-            // Promoted to its own FormField; sub-items keep the category+sizes shape.
             $clothingMaleCottonUniformFormFieldId => $clothingMaleCottonUniformFormFieldId
                 ? [
                     $this->maleCategoryOption(
@@ -890,8 +853,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-    // EQUIPMENT-BOOKING-FEMALE
-    /** EQUIPMENT_BOOKING_FEMALE option fields - same idea as the male version, promoted to FormFields. */
     private function equipmentBookingFemaleOptionFields(): array
     {
         $relatedProductsFemaleFormFieldId = FormFieldEnum::RELATED_PRODUCTS_FEMALE->getFormFieldId();
@@ -1063,7 +1024,6 @@ class OptionFieldSeeder extends Seeder
                 ),
             ],
 
-            // Promoted to its own FormField; sub-items keep the category+sizes shape.
             $clothingFemaleCottonUniformFormFieldId => $clothingFemaleCottonUniformFormFieldId
                 ? [
                     $this->femaleCategoryOption(
@@ -1116,9 +1076,6 @@ class OptionFieldSeeder extends Seeder
         ]);
     }
 
-    // Equipment helpers (male and female)
-
-    // MALE
     private function maleTextOptions(
         array $names,
         int $formFieldId,
@@ -1200,7 +1157,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-    // FEMALE
     private function femaleTextOptions(
         array $names,
         int $formFieldId,
@@ -1281,7 +1237,6 @@ class OptionFieldSeeder extends Seeder
         );
     }
 
-
     private function genderOption(
         string $name,
         int $fieldTypeId,
@@ -1304,7 +1259,6 @@ class OptionFieldSeeder extends Seeder
         ];
     }
 
-    /** "Other" size: a flat sibling of the fixed size leaves, but is_input=true opens a free-text input. */
     private function otherSizeOption(int $gender, int $formFieldId): array
     {
         return $this->genderOption(
@@ -1327,8 +1281,6 @@ class OptionFieldSeeder extends Seeder
         return $this->otherSizeOption(gender: GenderEnum::FEMALE->value, formFieldId: $formFieldId);
     }
 
-
-    /** Recursively create OptionField records from a nested $data array. */
     private function seedOptionField(array $node, ?int $parentId = null, $selectedFieldTypeIds = []): OptionField
     {
         $payload = [
@@ -1342,7 +1294,6 @@ class OptionFieldSeeder extends Seeder
             'option_field_id' => $parentId,
         ];
 
-        /** @var OptionField $created */
         $created = OptionField::create($payload);
 
         $isTextLeaf = in_array($created->field_type_id, $selectedFieldTypeIds) && !$created->has_category;
@@ -1358,7 +1309,4 @@ class OptionFieldSeeder extends Seeder
 
         return $created;
     }
-
-
-   
 }

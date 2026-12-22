@@ -19,12 +19,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // The access token arrives in a cookie; turn it into a bearer token first.
         $middleware->prepend([
             VerifyCookie::class,
         ]);
 
-        // After the token is read, so the view can be checked against the real permissions of whoever is logged in.
         $middleware->api(append: [
             \App\Http\Middleware\ApplyViewAs::class,
         ]);
@@ -40,10 +38,8 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
-        // A business-rule refusal is an answer, not an error: not logged.
         $exceptions->dontReport(DomainError::class);
 
-        // One vague answer for 403/404/405 so it never reveals whether a record exists.
         $exceptions->render(function (HttpExceptionInterface $e, Request $request) {
             $deniedStatusCodes = [
                 SymfonyResponse::HTTP_FORBIDDEN,
@@ -58,7 +54,6 @@ return Application::configure(basePath: dirname(__DIR__))
             return response()->json(['message' => HttpStatusCodeEnum::DENIED_MESSAGE], $e->getStatusCode());
         });
 
-        // 403/404/405 get the same vague answer; other statuses (409, 422...) say what is wrong.
         $exceptions->render(function (DomainError $e, Request $request) {
             $denied = in_array($e->status, [
                 SymfonyResponse::HTTP_FORBIDDEN,

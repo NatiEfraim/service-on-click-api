@@ -2,7 +2,6 @@
 
 namespace App\Domain\Sync;
 
-/** Names of the r2b files sent back to the mobile app. */
 final class ExportFileNames
 {
     public const R2B_PREFIX = 'SrvOnClick_r2b_';
@@ -22,7 +21,6 @@ final class ExportFileNames
         return ($prefix ?? self::R2B_PREFIX . 'system_references_') . $day->format('Y-m-d') . '.json';
     }
 
-    /** The organization tree: the units of the day's file, each with its departments. */
     public static function orgFile(\DateTimeInterface $day, ?string $prefix = null): string
     {
         return ($prefix ?? self::R2B_PREFIX . 'org_') . $day->format('Y-m-d') . '.json';
