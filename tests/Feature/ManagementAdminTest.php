@@ -133,10 +133,10 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'הדרכה'])->assertOk()->assertJsonPath('data.name', 'הדרכה');
 
         // A person in it keeps it from being switched off.
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => $id])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => $id])->assertOk();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['is_active' => false])->assertStatus(409);
 
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => null])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . '/users/' . User::where('personal_number', self::APPROVER)->value('uuid') . '/department', ['department_id' => null])->assertOk();
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
 
         // Unit H also holds the six shared רמ"ד תו"ב departments (SharedDepartmentSeeder): find this one by its id.
@@ -147,20 +147,25 @@ class ManagementAdminTest extends ManagementTestCase
 
     //----------------------------- People and departments --------------------//
 
-    public function test_an_admin_puts_a_person_of_their_unit_in_a_department_of_that_unit(): void
+    /** 2026-12-22: a person's department is the super admin's to change; a commander sees it and changes roles only. */
+    public function test_only_the_super_admin_puts_a_person_in_a_department(): void
     {
         $department = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true]);
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
         $uuid = User::where('personal_number', self::VICE_APPROVER)->value('uuid');
 
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])
+        // The admin of the person's own unit: refused.
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertForbidden();
+        $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
+
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])
             ->assertOk()->assertJsonPath('data.department_name', 'לוגיסטיקה');
 
         $this->assertSame($department->id, User::where('uuid', $uuid)->value('department_id'));
         $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change']);
 
-        // A department of another unit is refused, and so is a person of another unit.
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $other->id])->assertUnprocessable();
+        // A department of another unit is refused; a person of another unit is put in one of theirs.
+        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $other->id])->assertUnprocessable();
 
         $stranger = User::factory()->create(['personal_number' => '1000090', 'unit_id' => 2]);
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$stranger->uuid}/department", ['department_id' => $other->id])->assertForbidden();

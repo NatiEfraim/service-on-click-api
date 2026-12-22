@@ -115,9 +115,10 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
         Route::controller(UserController::class)
             ->prefix('users')
             ->group(function () {
-                Route::get('/lookup-vatican', 'lookupVatican');
+                // A new person, filled from Vatican's details: the super admin's alone (2026-12-22).
+                Route::get('/lookup-vatican', 'lookupVatican')->middleware('role:super_admin');
                 Route::get('/{identifier?}', 'index');
-                Route::post('/', 'store');
+                Route::post('/', 'store')->middleware('role:super_admin');
             });
 
         Route::prefix('bookings-admin-management')->group(function () {
@@ -144,10 +145,13 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                     Route::post('/export', 'export');
                 });
 
-            Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
-            // A person's phone, and their rank while Vatican gives none; the ranks to pick from.
-            Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
-            Route::get('/users/ranks', [ManagementOrgController::class, 'userRanks']);
+            // A person's department, their phone, their rank while Vatican gives none, and the ranks to pick from: the
+            // super admin's alone (2026-12-22). A commander sees the details and changes roles only.
+            Route::middleware('role:super_admin')->group(function () {
+                Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
+                Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
+                Route::get('/users/ranks', [ManagementOrgController::class, 'userRanks']);
+            });
         });
     });
 

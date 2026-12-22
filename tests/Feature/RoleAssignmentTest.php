@@ -146,6 +146,11 @@ class RoleAssignmentTest extends ManagementTestCase
             ->assertForbidden();
 
         $this->assertDatabaseMissing('users', ['personal_number' => '3000002']);
-        $this->assertSame(2, \App\Models\AuditLog::where(['action' => 'user.create', 'result' => 'denied', 'reason' => 'no_permission'])->count());
+        // POST /users is closed in the route file (role:super_admin); the grant path refuses in the service, audited.
+        $this->assertSame(1, \App\Models\AuditLog::where(['action' => 'user.create', 'result' => 'denied', 'reason' => 'no_permission'])->count());
+
+        // The Vatican lookup that fills the new-user dialog is the super admin's too.
+        $this->app['auth']->forgetGuards();
+        $this->actingAsPersonalNumber(self::ADMIN)->getJson('/api/users/lookup-vatican?personal_number=3000002')->assertForbidden();
     }
 }

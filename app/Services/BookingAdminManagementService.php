@@ -323,6 +323,14 @@ class BookingAdminManagementService
         $chosen = ($validated['department_id'] ?? null) === null ? null : (int) $validated['department_id'];
         $department = null;
 
+        // A person's department is the super admin's to change (2026-12-22): a commander grants roles only, so a
+        // department sent with a grant must be the one the person already has.
+        if ($chosen !== null && !$this->isSuperAdmin() && $chosen !== ($target?->department_id === null ? null : (int) $target->department_id)) {
+            app(AuditService::class)->denied('user.department.change', 'user', $target?->actorId() ?? ($validated['personal_number'] ?? null), 'no_permission', Auth::user(), ['unit_id' => $unitId]);
+
+            throw new DomainError('שינוי מחלקה שמור למנהל מערכת', 403);
+        }
+
         if ($chosen !== null) {
             $department = Department::query()->where('id', $chosen)->where('unit_id', $unitId)->where('is_active', true)->first()
                 ?? throw new DomainError('המחלקה אינה שייכת ליחידה של המשתמש', 422);
