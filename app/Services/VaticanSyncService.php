@@ -6,9 +6,13 @@ use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Enums\StatusBookingEnum;
+use App\Models\Booking;
+use App\Models\Comment;
 use App\Models\Rank;
 use App\Models\Unit;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -28,12 +32,18 @@ class VaticanSyncService
     public function __construct(
         private readonly VaticanService $vatican,
         private readonly UserService $users,
+        private readonly BookingStatusRecorder $recorder,
+        private readonly AuditService $audit,
     ) {
     }
 
     public const SLICES = 10;
 
     public const SLICE_MAX_ROWS = 200;
+
+    public const USERS_SLICE_ROWS = 300;
+
+    public const RETIRED_BOOKING_COMMENT = 'בקשה בוטלה באופן אוטומטי עקב משתמש שאינו פעיל במערכת';
 
     public function syncUnits(): array
     {
@@ -61,12 +71,33 @@ class VaticanSyncService
         $run = function () use ($kind, $plan): array {
             $counts = $plan['counts'];
             $this->begin($kind, $plan['rows'], $counts);
-            $this->applySlice($kind, $plan['rows'], $counts, $plan['unit']);
+
+            foreach ($this->slices($kind, $plan['rows']) as $part) {
+                $this->applySlice($kind, $part, $counts, $plan['unit']);
+            }
+
+            if ($kind === 'users') {
+                $after = 0;
+
+                while (($ids = $this->goneIds($plan['unit'], $plan['rows'], $after)) !== []) {
+                    $this->retireSlice($ids, $counts, $plan['unit']);
+                    $after = max($ids);
+                }
+            }
 
             return $this->finish($kind, $plan['rows'], $counts, $plan['unit']);
         };
 
         return $kind === 'users' ? $run() : DB::transaction($run);
+    }
+
+    public function slices(string $kind, array $rows): array
+    {
+        $size = $kind === 'users'
+            ? self::USERS_SLICE_ROWS
+            : max(1, min(self::SLICE_MAX_ROWS, (int) ceil(count($rows) / self::SLICES)));
+
+        return array_chunk($rows, $size);
     }
 
     public function prepare(string $kind, ?Unit $target = null): array
@@ -116,12 +147,6 @@ class VaticanSyncService
 
             return ['ok' => true, 'message' => 'Vatican ranks synced.', 'counts' => $counts];
         }
-
-        $seen = array_values(array_filter(
-            array_column($rows, 'personal_number'),
-            fn ($number): bool => preg_match(PersonLookupService::PERSONAL_NUMBER_REGEX, (string) $number) === 1,
-        ));
-        [$counts['deleted'], $counts['kept_with_role']] = $this->deleteTheGone($unit, $seen);
 
         return ['ok' => true, 'message' => "The people of {$unit->vatican_name} synced into unit {$unit->name}.", 'counts' => $counts];
     }
@@ -232,7 +257,7 @@ class VaticanSyncService
 
         $this->changes = [];
 
-        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'restored' => 0, 'unchanged' => 0, 'in_other_unit' => 0, 'skipped' => 0, 'deleted' => 0, 'kept_with_role' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0], 'rows' => array_values($people), 'unit' => $unit];
+        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'restored' => 0, 'moved' => 0, 'unchanged' => 0, 'skipped' => 0, 'deleted' => 0, 'canceled_bookings' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0], 'rows' => array_values($people), 'unit' => $unit];
     }
 
     private function savePeople(array $people, array &$counts, Unit $unit): void
@@ -350,16 +375,21 @@ class VaticanSyncService
 
         $user->is_deleted = false;
 
-        $inOtherUnit = $user->unit_id !== null && (int) $user->unit_id !== (int) $unit->id;
+        $fromUnitId = $user->unit_id === null ? null : (int) $user->unit_id;
+        $fromDepartmentId = $user->department_id === null ? null : (int) $user->department_id;
+        $moved = $fromUnitId !== null && $fromUnitId !== (int) $unit->id;
 
-        if ($user->unit_id === null) {
+        if ($fromUnitId !== (int) $unit->id) {
             $user->unit_id = $unit->id;
+            $user->department_id = null;
         }
 
         $dirty = $user->isDirty();
         $user->save();
 
-        if ($user->roles()->doesntExist()) {
+        if ($moved && !$user->isSuperAdmin()) {
+            $this->resetToPlainUser($user, $unit, $fromUnitId, $fromDepartmentId);
+        } elseif ($user->roles()->doesntExist()) {
             $this->users->ensureUserRole($user, [BookingTypeEnum::CAR_BOOKING]);
         }
 
@@ -372,10 +402,32 @@ class VaticanSyncService
             return ['restored', $carBooking];
         }
 
-        $action = $inOtherUnit ? 'in_other_unit' : ($dirty || $carBooking ? 'updated' : 'unchanged');
+        $action = $moved ? 'moved' : ($dirty || $carBooking ? 'updated' : 'unchanged');
         $this->record($action, $user, $before);
 
         return [$action, $carBooking];
+    }
+
+    private function resetToPlainUser(User $user, Unit $unit, int $fromUnitId, ?int $fromDepartmentId): void
+    {
+        $roles = $user->getRoleNames()->sort()->values()->all();
+        $permissions = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
+
+        $user->syncPermissions([]);
+        $user->syncRoles([RoleEnum::USER->value]);
+        $granted = $this->users->grantRequesterPermissions($user, [BookingTypeEnum::CAR_BOOKING]);
+        $user->markRolesChanged();
+
+        $this->audit->record([
+            'action' => 'user.move',
+            'entity_type' => 'user',
+            'entity_id' => $user->actorId(),
+            'unit_id' => $unit->id,
+            'source' => 'automation',
+            'before' => ['unit_id' => $fromUnitId, 'department_id' => $fromDepartmentId, 'roles' => $roles, 'permissions' => $permissions],
+            'after' => ['unit_id' => (int) $unit->id, 'department_id' => null, 'roles' => [RoleEnum::USER->toSpatieRoleName()], 'permissions' => $granted],
+            'reason' => "מופיע ב-Vatican ביחידה {$unit->vatican_name}",
+        ]);
     }
 
     private function grantCarBookingByRank(User $user, ?Rank $rank): bool
@@ -437,38 +489,129 @@ class VaticanSyncService
             'phone' => $user->phone,
             'rank' => $user->rank()->value('name'),
             'unit_id' => $user->unit_id === null ? null : (int) $user->unit_id,
+            'department_id' => $user->department_id === null ? null : (int) $user->department_id,
             'is_deleted' => (bool) $user->is_deleted,
             'roles' => $user->roles()->pluck('name')->sort()->implode(', '),
             'car_booking' => $user->permissions()->where('name', (string) PermissionEnum::USER->keyForBooking(BookingTypeEnum::CAR_BOOKING))->exists(),
             'bookings' => $user->exists ? DB::table('bookings')->where('user_id', $user->id)->count() : 0,
+            'open_bookings' => $user->exists ? $this->openBookingsOf([(int) $user->id])->count() : 0,
         ];
     }
 
-    private function deleteTheGone(Unit $unit, array $seen): array
+    public function goneIds(Unit $unit, array $rows, int $after = 0, int $limit = self::USERS_SLICE_ROWS): array
     {
-        $deleted = 0;
-        $kept = 0;
+        return $this->goneQuery($unit, $rows)
+            ->where('id', '>', $after)
+            ->orderBy('id')
+            ->limit($limit)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+    }
 
-        $gone = $this->goneFrom($unit, $seen);
-
-        foreach ($gone as $user) {
-            if ($this->isSpecial($user)) {
-                $kept++;
-                Log::info("vatican:sync-users: user {$user->id} ({$user->personal_number}) is not in Vatican but holds a managing role, so was kept.");
-                $this->changes[] = ['action' => 'kept_with_role', 'id' => (int) $user->id, 'before' => $this->snapshot($user), 'after' => $this->snapshot($user)];
-                continue;
+    public function retireSlice(array $userIds, array &$counts, Unit $unit): void
+    {
+        foreach (User::query()->whereIn('id', $userIds)->where('is_deleted', false)->orderBy('id')->get() as $user) {
+            try {
+                $canceled = DB::transaction(fn (): int => $this->retire($user, $unit));
+                $counts['deleted']++;
+                $counts['canceled_bookings'] += $canceled;
+            } catch (\Throwable $e) {
+                Log::error("vatican:sync-users: user {$user->id} ({$user->personal_number}) was not marked inactive: " . $e->getMessage());
+                $counts['skipped']++;
+                $this->changes[] = ['action' => 'skipped', 'id' => (int) $user->id, 'before' => null, 'after' => ['personal_number' => $user->personal_number, 'full_name' => $user->full_name, 'error' => $e->getMessage()]];
             }
+        }
+    }
 
-            $before = $this->snapshot($user);
-            $user->tokens()->delete();
-            $user->permissions()->detach();
-            $user->delete();
-            Log::info("vatican:sync-users: user {$user->id} ({$user->personal_number}) is not in Vatican: deleted for good, with {$before['bookings']} bookings.");
-            $this->changes[] = ['action' => 'deleted', 'id' => (int) $user->id, 'before' => $before, 'after' => null];
-            $deleted++;
+    private function retire(User $user, Unit $unit): int
+    {
+        $user = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        $before = $this->snapshot($user);
+        $roles = $user->getRoleNames()->sort()->values()->all();
+        $permissions = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
+
+        $canceled = $this->cancelOpenBookings($user, $unit);
+        $released = $this->releaseHandledBookings($user);
+
+        $user->syncPermissions([]);
+        $user->syncRoles([]);
+        $user->tokens()->delete();
+        $user->is_deleted = true;
+        $user->save();
+
+        if (!$user->in_app) {
+            User::query()->whereKey($user->id)->toBase()->update(['is_exported_role' => true]);
         }
 
-        return [$deleted, $kept];
+        $this->audit->record([
+            'action' => 'user.retire',
+            'entity_type' => 'user',
+            'entity_id' => $user->actorId(),
+            'unit_id' => $unit->id,
+            'source' => 'automation',
+            'before' => ['is_deleted' => false, 'roles' => $roles, 'permissions' => $permissions],
+            'after' => ['is_deleted' => true, 'roles' => [], 'permissions' => [], 'canceled_bookings' => $canceled, 'released_bookings' => $released],
+            'reason' => "לא מופיע ב-Vatican ביחידה {$unit->vatican_name}",
+        ]);
+
+        Log::info("vatican:sync-users: user {$user->id} ({$user->personal_number}) is not in Vatican: marked inactive, roles and permissions taken, " . count($canceled) . ' open bookings canceled.');
+        $this->changes[] = ['action' => 'deleted', 'id' => (int) $user->id, 'before' => $before, 'after' => $this->snapshot($user->fresh() ?? $user)];
+
+        return count($canceled);
+    }
+
+    private function cancelOpenBookings(User $user, Unit $unit): array
+    {
+        $serials = [];
+
+        foreach ($this->openBookingsOf([(int) $user->id])->orderBy('id')->lockForUpdate()->get() as $booking) {
+            $before = ['status_id' => (int) $booking->status_id, 'version' => (int) $booking->version];
+            $correlationId = $this->recorder->apply($booking, StatusBookingEnum::CANCELED_BY_USER, $user, 'system');
+            Comment::query()->create(['booking_id' => $booking->id, 'user_id' => $user->id, 'comment' => self::RETIRED_BOOKING_COMMENT]);
+
+            $this->audit->record([
+                'action' => 'booking.canceled_requester_inactive',
+                'entity_type' => 'booking',
+                'entity_id' => $booking->serial_number,
+                'booking_serial' => $booking->serial_number,
+                'unit_id' => $booking->unit_id,
+                'booking_type_id' => $booking->booking_type_id,
+                'source' => 'automation',
+                'before' => $before,
+                'after' => ['status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'version' => (int) $booking->version],
+                'reason' => "המבקש אינו מופיע ב-Vatican ביחידה {$unit->vatican_name}",
+                'correlation_id' => $correlationId,
+            ]);
+
+            $serials[] = $booking->serial_number === null ? (int) $booking->id : (int) $booking->serial_number;
+        }
+
+        return $serials;
+    }
+
+    private function releaseHandledBookings(User $user): array
+    {
+        $serials = [];
+
+        $handled = Booking::query()
+            ->where('handler_user_id', $user->id)
+            ->whereNotIn('status_id', StatusBookingEnum::terminalIds())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($handled as $booking) {
+            $booking->forceFill(['handler_user_id' => null, 'handler_assigned_at' => null, 'version' => (int) $booking->version + 1])->save();
+            $serials[] = $booking->serial_number === null ? (int) $booking->id : (int) $booking->serial_number;
+        }
+
+        return $serials;
+    }
+
+    private function openBookingsOf(array $userIds): Builder
+    {
+        return Booking::query()->whereIn('user_id', $userIds)->whereNotIn('status_id', StatusBookingEnum::terminalIds());
     }
 
     public function previewUsers(?Unit $target = null): array
@@ -479,44 +622,62 @@ class VaticanSyncService
             return $plan;
         }
 
+        $unit = $plan['unit'];
+        [$numbers, $ids] = $this->listed($plan['rows']);
         $valid = array_values(array_filter(
             $plan['rows'],
             fn (array $person): bool => preg_match(PersonLookupService::PERSONAL_NUMBER_REGEX, (string) $person['personal_number']) === 1,
         ));
-        $numbers = array_values(array_unique(array_column($valid, 'personal_number')));
-        $ids = array_values(array_filter(array_column($valid, 'personal_id')));
         $knownNumbers = User::query()->whereIn('personal_number', $numbers)->pluck('personal_number')->map(fn ($n): string => (string) $n)->flip();
         $knownIds = User::query()->whereIn('personal_id', $ids)->pluck('personal_id')->map(fn ($n): string => (string) $n)->flip();
         $existing = count(array_filter($valid, fn (array $person): bool => isset($knownNumbers[(string) $person['personal_number']])
             || ($person['personal_id'] !== null && isset($knownIds[(string) $person['personal_id']]))));
+        $moved = User::query()
+            ->where(fn (Builder $query) => $query->whereIn('personal_number', $numbers)->orWhereIn('personal_id', $ids))
+            ->whereNotNull('unit_id')
+            ->where('unit_id', '!=', $unit->id)
+            ->count();
 
-        $gone = $this->goneFrom($plan['unit'], $numbers)
-            ->reject(fn (User $user): bool => $user->personal_id !== null && in_array((string) $user->personal_id, array_map('strval', $ids), true));
-        [$kept, $deleted] = $gone->partition(fn (User $user): bool => $this->isSpecial($user));
+        $retired = $this->goneQuery($unit, $plan['rows'])->pluck('id')->map(fn ($id): int => (int) $id)->all();
 
         return ['ok' => true, 'message' => '', 'counts' => [
             'total' => count($plan['rows']),
             'created' => count($valid) - $existing,
             'existing' => $existing,
+            'moved' => $moved,
             'skipped' => count($plan['rows']) - count($valid),
-            'deleted' => $deleted->count(),
-            'deleted_bookings' => $deleted->isEmpty() ? 0 : DB::table('bookings')->whereIn('user_id', $deleted->pluck('id'))->count(),
-            'kept_with_role' => $kept->count(),
+            'deleted' => count($retired),
+            'canceled_bookings' => $retired === [] ? 0 : $this->openBookingsOf($retired)->count(),
         ]];
     }
 
-    private function goneFrom(Unit $unit, array $seen): Collection
+    private function goneQuery(Unit $unit, array $rows): Builder
     {
+        [$numbers, $ids] = $this->listed($rows);
+
         return User::query()
             ->where('unit_id', $unit->id)
-            ->where(fn ($query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', array_values(array_unique($seen))))
-            ->with('roles')
-            ->get();
+            ->where('is_deleted', false)
+            ->where(fn (Builder $query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', $numbers))
+            ->where(fn (Builder $query) => $query->whereNull('personal_id')->orWhereNotIn('personal_id', $ids));
     }
 
-    private function isSpecial(User $user): bool
+    private function listed(array $rows): array
     {
-        return $user->roles->contains(fn ($role): bool => $role->name !== RoleEnum::USER->toSpatieRoleName());
+        $numbers = [];
+        $ids = [];
+
+        foreach ($rows as $person) {
+            if (preg_match(PersonLookupService::PERSONAL_NUMBER_REGEX, (string) $person['personal_number']) === 1) {
+                $numbers[(string) $person['personal_number']] = true;
+            }
+
+            if (!blank($person['personal_id'] ?? null)) {
+                $ids[(string) $person['personal_id']] = true;
+            }
+        }
+
+        return [array_map('strval', array_keys($numbers)), array_map('strval', array_keys($ids))];
     }
 
     private function freeOrNull(string $column, ?string $value, ?int $userId): ?string

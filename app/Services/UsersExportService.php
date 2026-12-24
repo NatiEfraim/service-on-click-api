@@ -23,6 +23,8 @@ class UsersExportService
 
     private const NO_BOOKING_TYPE_ID = 9999;
 
+    public const DELETED_SIGN_ID = 9999;
+
     public function __construct(private readonly StorageService $storageService)
     {
     }
@@ -94,6 +96,7 @@ class UsersExportService
 
     public function run(array &$waiting = [], bool $forFtp = false): array
     {
+        $this->settleInactiveNeverSent();
         $rows = $this->payload($waiting);
 
         if ($rows === []) {
@@ -133,10 +136,15 @@ class UsersExportService
         $superAdmin = RoleEnum::SUPER_ADMIN->toSpatieRoleName();
         $bookingTypeIds = BookingTypeEnum::mobileSyncedIds();
 
+        $sendsDeleted = (bool) config('app.export_json.users_deleted_sign', false);
+
         $users = User::query()
-            ->where('is_deleted', false)
             ->where('is_exported_role', false)
-            ->where(fn ($query) => $query->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin))->orWhere('in_app', true))
+            ->where(fn ($query) => $query
+                ->where(fn ($active) => $active
+                    ->where('is_deleted', false)
+                    ->where(fn ($reach) => $reach->has('permissions')->orWhereHas('roles', fn ($roles) => $roles->where('name', $superAdmin))->orWhere('in_app', true)))
+                ->when($sendsDeleted, fn ($either) => $either->orWhere(fn ($gone) => $gone->where('is_deleted', true)->where('in_app', true))))
             ->with(['permissions:id,name', 'roles:id,name', 'unit', 'department'])
             ->get();
 
@@ -146,6 +154,15 @@ class UsersExportService
         $leftOutWithoutRole = 0;
 
         foreach ($users as $user) {
+            if ($user->is_deleted) {
+                if (($row = $this->deletedRow($user)) !== null) {
+                    $rows[] = $row;
+                    $waiting[$user->id] = $user->getRawOriginal('updated_at');
+                }
+
+                continue;
+            }
+
             $idsByRole = [];
 
             foreach ($user->permissions as $permission) {
@@ -258,5 +275,39 @@ class UsersExportService
         usort($rows, fn (array $first, array $second): int => strcmp($first['personal_id'], $second['personal_id']));
 
         return $rows;
+    }
+
+    public function settleInactiveNeverSent(): int
+    {
+        return User::query()
+            ->where('is_deleted', true)
+            ->where('in_app', false)
+            ->where('is_exported_role', false)
+            ->toBase()
+            ->update(['is_exported_role' => true]);
+    }
+
+    private function deletedRow(User $user): ?array
+    {
+        $personalId = UserService::normalizePersonalId($user->personal_id);
+        $phone = PhoneNumber::clean($user->phone);
+        $createdAt = $user->created_at ? JsonTimestamp::format($user->created_at) : null;
+        $updatedAt = $user->updated_at ? JsonTimestamp::format($user->updated_at) : null;
+
+        if ($personalId === null || $phone === null || preg_match('/^05\d{8}$/', $phone) !== 1 || $createdAt === null || $updatedAt === null) {
+            Log::warning("UsersExportService: personalNumber {$user->personal_number} is inactive but cannot leave the application - no valid personal_id, phone or dates.");
+
+            return null;
+        }
+
+        return [
+            'personal_id' => $personalId,
+            'phone' => $phone,
+            'unit_id' => self::DELETED_SIGN_ID,
+            'booking_type_roles' => [['role_id' => self::DELETED_SIGN_ID, 'booking_type_ids' => [self::NO_BOOKING_TYPE_ID]]],
+            'department_id' => null,
+            'created_at' => $createdAt,
+            'updated_at' => $updatedAt,
+        ];
     }
 }

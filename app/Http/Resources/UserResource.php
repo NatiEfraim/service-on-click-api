@@ -11,7 +11,8 @@ class UserResource extends JsonResource
     {
         return [
             'uuid' => $this->uuid,
-            'can_manage' => !$this->isSuperAdmin(),
+            'can_manage' => !$this->isSuperAdmin() && !$this->is_deleted,
+            'is_deleted' => (bool) $this->is_deleted,
             'name' => $this->full_name,
             'personal_number' => $this->personal_number,
             'personal_id' => $this->personal_id,

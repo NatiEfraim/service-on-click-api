@@ -47,16 +47,24 @@ class UserService
         }
     }
 
-    public function index(?string $identifier = null): mixed
+    public function index(?string $identifier = null, bool $inactive = false): mixed
     {
         try {
-            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
+            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank']);
 
             $actor = Auth::user();
             $query->listedFor($actor);
 
-            if (!$actor->isSuperAdmin()) {
-                $query->where('unit_id', $actor->unit_id);
+            if ($inactive && !$actor->isSuperAdmin()) {
+                return HttpStatusCodeEnum::FORBIDDEN;
+            }
+
+            if ($inactive) {
+                $query->where('is_deleted', true)->orderBy('is_exported_role')->orderByDesc('updated_at');
+            } elseif ($actor->isSuperAdmin()) {
+                $query->where(fn ($listed) => $listed->where('is_deleted', false)->orWhere('is_exported_role', false))->orderBy('is_deleted');
+            } else {
+                $query->where('is_deleted', false)->where('unit_id', $actor->unit_id);
             }
 
             if (!is_null($identifier)) {
@@ -67,6 +75,8 @@ class UserService
                 }
 
                 PeopleSearch::apply($query, $identifier);
+            } elseif ($actor->isSuperAdmin()) {
+                $query->orderBy('id');
             }
 
             return UserResource::collection($query->paginate(PaginationEnum::PER_PAGE->value));

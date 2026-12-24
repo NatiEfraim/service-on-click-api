@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class VaticanSyncRun extends Model
 {
@@ -34,6 +35,32 @@ class VaticanSyncRun extends Model
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
     ];
+
+    public static function open(string $kind, ?int $unitId = null): ?self
+    {
+        $lock = Cache::lock("vatican-sync:{$kind}", 10);
+
+        if (!$lock->get()) {
+            return null;
+        }
+
+        try {
+            self::expireStale();
+
+            if (self::query()->where('kind', $kind)->whereIn('status', self::BUSY)->exists()) {
+                return null;
+            }
+
+            return self::query()->create([
+                'kind' => $kind,
+                'status' => self::QUEUED,
+                'unit_id' => $unitId,
+                'started_at' => now(),
+            ]);
+        } finally {
+            $lock->release();
+        }
+    }
 
     public static function expireStale(): void
     {

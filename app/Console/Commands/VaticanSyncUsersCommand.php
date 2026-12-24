@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\RunVaticanSyncJob;
+use App\Models\VaticanSyncRun;
 use App\Services\VaticanSyncService;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
@@ -11,10 +13,11 @@ use OpenSpout\Writer\XLSX\Writer;
 class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
 {
     protected $signature = 'vatican:sync-users
-        {--dry-run : Ask Vatican and show what would change, without saving anything}
-        {--report= : Write the people it creates, updates and deletes, before and after, to this .xlsx file}';
+        {--sync : Run here, 300 people at a time, instead of queueing the run}
+        {--dry-run : Ask Vatican and show what would change, without saving anything (runs here)}
+        {--report= : Write the people it creates, updates and marks inactive, before and after, to this .xlsx file (runs here)}';
 
-    protected $description = 'Bring the people of חט"ל from Vatican: update, create, and mark deleted the plain users who left.';
+    protected $description = 'Bring the people of חט"ל from Vatican, 300 at a time on the queue: update and create them, and mark inactive the people who left (roles taken, open bookings canceled).';
 
     private const FIELDS = [
         'personal_number' => 'מספר אישי',
@@ -23,34 +26,63 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
         'phone' => 'טלפון',
         'rank' => 'דרגה',
         'unit_id' => 'יחידה (id)',
-        'is_deleted' => 'מחוק',
+        'department_id' => 'מחלקה (id)',
+        'is_deleted' => 'לא פעיל',
         'roles' => 'תפקידים',
         'car_booking' => 'הזמנת רכב',
         'bookings' => 'קריאות',
+        'open_bookings' => 'קריאות פתוחות',
     ];
 
     private const SHEETS = [
         'created' => 'נוצרים',
         'updated' => 'מתעדכנים',
-        'restored' => 'משוחזרים',
-        'deleted' => 'נמחקים סופית (עם הקריאות)',
-        'kept_with_role' => 'נשמרים (בעלי תפקיד)',
-        'in_other_unit' => 'ביחידה אחרת',
+        'restored' => 'חוזרים לפעילות',
+        'moved' => 'עוברים ליחידה (כמשתמש רגיל)',
+        'deleted' => 'לא פעילים (תפקידים הוסרו, קריאות בוטלו)',
         'unchanged' => 'ללא שינוי',
         'skipped' => 'דולגו',
     ];
 
     public function handle(VaticanSyncService $sync): int
     {
+        $path = $this->option('report');
+        $report = is_string($path) && $path !== '';
+
+        if (!$this->option('sync') && !$this->option('dry-run') && !$report) {
+            return $this->queue();
+        }
+
         $code = $this->run_(fn (): array => $sync->syncUsers(), fn () => null);
 
-        $path = $this->option('report');
-        if (is_string($path) && $path !== '') {
+        if ($report) {
             $this->writeReport($path, $sync->changes(), (bool) $this->option('dry-run'));
             $this->info("Report written: {$path}");
         }
 
         return $code;
+    }
+
+    private function queue(): int
+    {
+        $run = VaticanSyncRun::open('users');
+
+        if ($run === null) {
+            $this->error('A people sync is already running, so this one was not started.');
+
+            return self::FAILURE;
+        }
+
+        RunVaticanSyncJob::dispatch($run->id);
+        $run->refresh();
+
+        if ($run->status === VaticanSyncRun::COMPLETED || $run->status === VaticanSyncRun::FAILED) {
+            return $this->report(['ok' => $run->status === VaticanSyncRun::COMPLETED, 'message' => (string) $run->message, 'counts' => $run->counts ?? []]);
+        }
+
+        $this->info("Queued as run {$run->id}: the queue saves the people " . VaticanSyncService::USERS_SLICE_ROWS . ' at a time, then marks inactive the people who left.');
+
+        return self::SUCCESS;
     }
 
     private function writeReport(string $path, array $changes, bool $dryRun): void
@@ -75,7 +107,7 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
         foreach (self::SHEETS as $action => $title) {
             $writer->addNewSheetAndMakeItCurrent();
             $sheet = $writer->getCurrentSheet();
-            $sheet->setName($title);
+            $sheet->setName(mb_substr($title, 0, 31));
             $sheet->setSheetView(new SheetView(rightToLeft: true, freezeRow: 2));
 
             $header = ['id'];

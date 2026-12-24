@@ -266,6 +266,8 @@ class BookingStatusExportService
 
     public function waitingRows(?int $bookingTypeId = null, ?int $statusId = null): array
     {
+        app(RetiredBookingConflictService::class)->settleOpen();
+
         $rows = [];
         $waiting = [];
 

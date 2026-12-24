@@ -89,6 +89,21 @@ class ImportBookingOwnerDepartmentTest extends ImportJsonTestCase
         $this->assertSame(0, AuditLog::query()->where('action', 'user.department.change')->count());
     }
 
+    public function test_an_inactive_owner_takes_no_department_and_is_not_sent_again(): void
+    {
+        $owner = $this->owner(['is_deleted' => true]);
+
+        $this->putBookingFile([$this->transportationBooking(1209, ['status_id' => 6])]);
+        $this->import();
+
+        $owner->refresh();
+
+        $this->assertNull($owner->department_id);
+        $this->assertTrue($owner->is_exported_role, 'nothing changed, the 9999 row is not sent again');
+        $this->assertSame((int) $owner->id, (int) Booking::where('serial_number', 1209)->value('user_id'), 'the booking is still theirs');
+        $this->assertSame(0, AuditLog::query()->where('action', 'user.department.change')->count());
+    }
+
     public function test_an_owner_the_web_did_not_know_is_created_in_the_department(): void
     {
         $this->putBookingFile([$this->transportationBooking(1203)]);

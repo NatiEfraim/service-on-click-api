@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\RoleEnum;
+use App\Models\Booking;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Http\Client\Request;
@@ -127,13 +128,22 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
     {
         $this->linkTwoUnits();
         $this->plainUser('7700010', 2);
-        $this->plainUser('7700011', 2);
-        $this->fakeVatican($this->units(), [self::OTHER => [$this->person('7700010', 'גל', 'אור'), $this->person('7700012', 'דן', 'לוי')]]);
+        $leaving = $this->plainUser('7700011', 2);
+        $this->plainUser('7700013', 1);
+        $this->createPerson('7700014', RoleEnum::SUPER_ADMIN, ['unit_id' => 2]);
+        Booking::create([
+            'serial_number' => 990011, 'unit_id' => 2, 'booking_type_id' => 11, 'user_id' => $leaving->id,
+            'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
+        ]);
+        $this->fakeVatican($this->units(), [self::OTHER => [$this->person('7700010', 'גל', 'אור'), $this->person('7700012', 'דן', 'לוי'), $this->person('7700013', 'טל', 'רז')]]);
 
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users/preview', ['unit_id' => 2])
-            ->assertOk()->assertJson(['data' => ['created' => 1, 'existing' => 1, 'deleted' => 1]]);
+            ->assertOk()->assertJson(['data' => ['created' => 1, 'existing' => 2, 'moved' => 1, 'deleted' => 2, 'canceled_bookings' => 1]])
+            ->assertJsonMissingPath('data.kept_super_admin');
 
         $this->assertFalse($this->gone('7700011'));
+        $this->assertSame(1, (int) User::where('personal_number', '7700013')->value('unit_id'), 'not moved by a preview');
+        $this->assertDatabaseHas('bookings', ['serial_number' => 990011, 'status_id' => 1]);
         $this->assertTrue($this->gone('7700012'), 'not created by a preview');
     }
 

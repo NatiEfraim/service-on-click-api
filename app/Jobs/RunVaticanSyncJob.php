@@ -25,6 +25,7 @@ class RunVaticanSyncJob implements ShouldQueue
     public function __construct(
         public readonly int $runId,
         public readonly int $step = 0,
+        public readonly ?int $after = null,
     ) {
     }
 
@@ -52,20 +53,36 @@ class RunVaticanSyncJob implements ShouldQueue
             return;
         }
 
-        $size = max(1, min(VaticanSyncService::SLICE_MAX_ROWS, (int) ceil(count($rows) / VaticanSyncService::SLICES)));
-        $parts = array_chunk($rows, $size);
+        $parts = $sync->slices($run->kind, $rows);
         $counts = $run->counts;
 
-        if ($this->step > count($parts)) {
-            $result = $run->kind === 'users'
-                ? $sync->finish($run->kind, $rows, $counts, $unit)
-                : DB::transaction(fn (): array => $sync->finish($run->kind, $rows, $counts, $unit));
-
-            $this->end($run, VaticanSyncRun::COMPLETED, $result['message'], ['counts' => $result['counts'], 'progress' => 100]);
+        if ($this->step <= count($parts)) {
+            $this->saveSlice($sync, $run, $unit, $parts, count($rows), $counts);
 
             return;
         }
 
+        if ($run->kind === 'users') {
+            $gone = $sync->goneIds($unit, $rows, $this->after ?? 0);
+
+            if ($gone !== []) {
+                $sync->retireSlice($gone, $counts, $unit);
+                $run->update(['status' => VaticanSyncRun::FINALIZING, 'counts' => $counts]);
+                self::dispatch($this->runId, $this->step + 1, max($gone));
+
+                return;
+            }
+        }
+
+        $result = $run->kind === 'users'
+            ? $sync->finish($run->kind, $rows, $counts, $unit)
+            : DB::transaction(fn (): array => $sync->finish($run->kind, $rows, $counts, $unit));
+
+        $this->end($run, VaticanSyncRun::COMPLETED, $result['message'], ['counts' => $result['counts'], 'progress' => 100]);
+    }
+
+    private function saveSlice(VaticanSyncService $sync, VaticanSyncRun $run, ?Unit $unit, array $parts, int $total, array $counts): void
+    {
         $part = $parts[$this->step - 1];
 
         if ($run->kind === 'users') {
@@ -76,11 +93,11 @@ class RunVaticanSyncJob implements ShouldQueue
             });
         }
 
-        $processed = min(count($rows), $this->step * $size);
+        $processed = min($total, $this->step * count($parts[0]));
         $run->update([
             'status' => $this->step === count($parts) ? VaticanSyncRun::FINALIZING : VaticanSyncRun::PROCESSING,
             'processed' => $processed,
-            'progress' => min(99, intdiv($processed * 100, count($rows))),
+            'progress' => min(99, intdiv($processed * 100, $total)),
             'counts' => $counts,
         ]);
 

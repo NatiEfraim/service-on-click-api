@@ -614,7 +614,7 @@ class ImportBookingService
             return;
         }
 
-        $owner = User::query()->whereKey($booking->user_id)->whereNull('department_id')->lockForUpdate()->first();
+        $owner = User::query()->whereKey($booking->user_id)->whereNull('department_id')->where('is_deleted', false)->lockForUpdate()->first();
 
         if ($owner === null) {
             return;
@@ -665,6 +665,12 @@ class ImportBookingService
         $outcome = $decisionWaiting
             ? StatusConflictResolver::resolve((int) $booking->ext_status_id, (int) $booking->status_id, $statusId, $updatedAt->getTimestamp(), $storedAt->getTimestamp(), (string) $booking->status_source)
             : StatusConflictResolver::APPLY;
+
+        if ($outcome === StatusConflictResolver::CONFLICT && app(RetiredBookingConflictService::class)->ownerLeft($booking)) {
+            app(RetiredBookingConflictService::class)->keepCancel($booking, $statusId);
+
+            return false;
+        }
 
         switch ($outcome) {
             case StatusConflictResolver::CONFIRM:

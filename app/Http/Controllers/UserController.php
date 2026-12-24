@@ -43,16 +43,18 @@ class UserController extends Controller
         return response()->json(['data' => $result], Response::HTTP_OK);
     }
 
-    public function index(?string $identifier = null): JsonResponse
+    public function index(Request $request, ?string $identifier = null): JsonResponse
     {
         $result = $this->userService->index(
-            identifier: $identifier
+            identifier: $identifier,
+            inactive: $request->boolean('inactive'),
         );
 
         if ($result instanceof HttpStatusCodeEnum) {
             return match ($result) {
                 HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
                 HttpStatusCodeEnum::UNPROCESSABLE_ENTITY => response()->json(['message' => HttpStatusCodeEnum::UNPROCESSABLE_ENTITY->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY),
+                HttpStatusCodeEnum::FORBIDDEN => response()->json(['message' => HttpStatusCodeEnum::FORBIDDEN->getMessage()], Response::HTTP_FORBIDDEN),
                 default => response()->json(['message' => HttpStatusCodeEnum::NO_CONTENT->getMessage()], Response::HTTP_NO_CONTENT)
             };
         }
