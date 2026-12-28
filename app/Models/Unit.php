@@ -50,6 +50,36 @@ class Unit extends Model
         return static::query()->withoutGlobalScope(self::IN_SYSTEM);
     }
 
+    public function isActivated(): bool
+    {
+        return $this->in_system && !$this->is_deleted && trim((string) $this->application_name) !== '';
+    }
+
+    public function scopeActivated(Builder $query): Builder
+    {
+        return $query->where('in_system', true)->where('is_deleted', false)->where('application_name', '!=', '');
+    }
+
+    public function isSent(): bool
+    {
+        return $this->in_system && $this->is_exported;
+    }
+
+    public static function ofVatican(?string $vaticanId, ?string $name): ?self
+    {
+        $listed = self::withVatican()->whereNotNull('vatican_id');
+        $unit = blank($vaticanId) ? null : (clone $listed)->where('vatican_id', $vaticanId)->first();
+
+        if ($unit !== null || blank($name)) {
+            return $unit;
+        }
+
+        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
+        $wanted = $key($name);
+
+        return $wanted === '' ? null : $listed->get()->first(fn (self $row): bool => $key($row->vatican_name) === $wanted);
+    }
+
     protected function isKnownToTheApplication(): bool
     {
         return $this->getAttribute('in_system') !== false;

@@ -79,7 +79,7 @@ final class AccessScope
     public function managedBookingTypeIds(): array
     {
         return $this->managed ??= array_values(array_unique([
-            ...$this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_']),
+            ...$this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'barber_']),
             ...$this->officerBookingTypeIds(),
             ...$this->routeBookingTypeIds(),
         ]));
@@ -178,7 +178,7 @@ final class AccessScope
             && $this->approverOfBookingTypeIds() === []
             && $this->officerBookingTypeIds() === []
             && $this->routeOwnerBookingTypeIds() === []
-            && $this->managedBookingTypeIds() !== [];
+            && $this->actionableStatusesByType() !== [];
     }
 
     public function isHandlerOnlyFor(int $bookingTypeId): bool
@@ -199,6 +199,13 @@ final class AccessScope
             && !in_array($bookingTypeId, $this->officerBookingTypeIds(), true);
     }
 
+    private function seesOnlyWaiting(int $bookingTypeId): bool
+    {
+        return $this->isHandlerOnlyFor($bookingTypeId)
+            && !$this->isRouteType($bookingTypeId)
+            && !$this->workflow()->isBarberBooking($bookingTypeId);
+    }
+
     public function dashboardBookingTypeIds(): array
     {
         if ($this->isSuperAdmin()) {
@@ -207,7 +214,7 @@ final class AccessScope
 
         $ids = array_values(array_unique([
             ...$this->commandedBookingTypeIds(),
-            ...$this->bookingTypeIdsOf(['approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_']),
+            ...$this->bookingTypeIdsOf(['approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'barber_']),
             ...$this->routeOwnerBookingTypeIds(),
             ...$this->officerBookingTypeIds(),
         ]));
@@ -234,7 +241,7 @@ final class AccessScope
 
         foreach ($bookingTypeIds as $bookingTypeId) {
             foreach (StatusBookingEnum::cases() as $status) {
-                if ($this->workflow()->availableActions($status, $this->actingPermissions, $bookingTypeId) !== []) {
+                if ($this->workflow()->waitsFor($status, $this->actingPermissions, $bookingTypeId)) {
                     $byType[$bookingTypeId][] = $status->value;
                 }
             }
@@ -264,7 +271,7 @@ final class AccessScope
         }
 
         $managed = $this->managedBookingTypeIds();
-        $handlerTypes = array_values(array_filter($managed, fn (int $bookingTypeId): bool => $this->isHandlerOnlyFor($bookingTypeId) && !$this->isRouteType($bookingTypeId)));
+        $handlerTypes = array_values(array_filter($managed, $this->seesOnlyWaiting(...)));
 
         $query->where('unit_id', $this->user->unit_id)->whereIn('booking_type_id', $managed ?: [-1]);
 
@@ -335,8 +342,7 @@ final class AccessScope
             return false;
         }
 
-        return !$this->isHandlerOnlyFor($bookingTypeId)
-            || $this->isRouteType($bookingTypeId)
+        return !$this->seesOnlyWaiting($bookingTypeId)
             || in_array($statusId, $this->actionableStatusesByType()[$bookingTypeId] ?? [], true);
     }
 
@@ -349,7 +355,7 @@ final class AccessScope
     {
         return $this->isSuperAdmin()
             || ($this->managesBooking($unitId, $bookingTypeId)
-                && (!$this->isHandlerOnlyFor($bookingTypeId) || $this->isCampViceApproverOf($bookingTypeId)));
+                && (!$this->isHandlerOnlyFor($bookingTypeId) || $this->isCampViceApproverOf($bookingTypeId) || $this->workflow()->isBarberBooking($bookingTypeId)));
     }
 
     private function isCampViceApproverOf(int $bookingTypeId): bool

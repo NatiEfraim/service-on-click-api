@@ -7,14 +7,24 @@ use App\Models\User;
 use App\Services\UsersExportService;
 use App\Services\VaticanSyncService;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Http;
 
 /**
- * A person the Vatican sync marked inactive (is_deleted): the users file sends them as unit_id 9999 + role_id 9999 once the
- * mobile import understands it (EXPORT_USERS_DELETED_SIGN), and only the super admin still sees them in the people list.
+ * A person the Vatican sync marked inactive (is_deleted): the users file sends them as unit_id 9999 + role_id 9999 (unless
+ * EXPORT_USERS_DELETED_SIGN=false), and only the super admin still sees them in the people list.
  */
 class InactiveUserTest extends ManagementTestCase
 {
     private const PERSONAL_ID = '100000007';
+
+    /** Vatican is asked about each person first; here it knows none of them. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['services.vatican.url' => 'http://vatican.test', 'services.vatican.token' => 'vatican-secret']);
+        Http::fake(['vatican.test/api/systems/login' => Http::response(['access_token' => 'vatican-token']), '*' => Http::response(['message' => 'not found'], 404)]);
+    }
 
     private function markInactive(string $personalNumber, bool $inApp = true): User
     {
@@ -47,7 +57,7 @@ class InactiveUserTest extends ManagementTestCase
 
     public function test_an_inactive_person_leaves_the_application_once_with_the_9999_sign(): void
     {
-        config(['app.export_json.users_deleted_sign' => true]);
+        $this->assertTrue(config('app.export_json.users_deleted_sign'), 'on unless a server turns it off');
 
         $user = $this->markInactive(self::OTHER_PLAIN_USER);
         $waiting = [];

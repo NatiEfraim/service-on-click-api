@@ -11,18 +11,28 @@ use Illuminate\Support\Facades\DB;
 class RetiredBookingConflictService
 {
     public const REASON = 'המבקש אינו פעיל במערכת: הבקשה נשארת מבוטלת, כמו כל הבקשות שלו';
+    public const MOVED_REASON = 'המבקש עבר ליחידה אחרת: הבקשה נשארת מבוטלת, כמו כל הבקשות שלו ביחידה הקודמת';
+    public const CLOSED_HERE_REASON = 'המזמין ביקש לבטל בקשה שכבר נסגרה כאן: היא נשארת סגורה, והסטטוס נשלח שוב לאפליקציה';
+    public const APPOINTMENT_CANCELED_REASON = 'התור כבר בוטל כאן ואינו נפתח שוב: הוא נשאר מבוטל, והסטטוס נשלח שוב לאפליקציה';
 
     public function __construct(private readonly AuditService $audit)
     {
     }
 
-    public function ownerLeft(Booking $booking): bool
+    public function canceledWithItsOwner(Booking $booking): ?string
     {
-        return (int) $booking->status_id === StatusBookingEnum::CANCELED_BY_USER->value
-            && $booking->user()->where('is_deleted', true)->exists();
+        if ((int) $booking->status_id !== StatusBookingEnum::CANCELED_BY_USER->value) {
+            return null;
+        }
+
+        return match (true) {
+            $booking->user()->where('is_deleted', true)->exists() => self::REASON,
+            $booking->comments()->where('user_id', $booking->user_id)->where('comment', OpenBookingCancellationService::MOVED_BOOKING_COMMENT)->exists() => self::MOVED_REASON,
+            default => null,
+        };
     }
 
-    public function keepCancel(Booking $booking, int $externalStatusId): void
+    public function keepDecision(Booking $booking, int $externalStatusId, string $reason): void
     {
         $before = ['internal_status_id' => (int) $booking->status_id, 'external_status_id' => $externalStatusId];
 
@@ -38,7 +48,7 @@ class RetiredBookingConflictService
             'state' => SyncConflict::STATE_RESOLVED,
             'resolution' => SyncConflict::KEEP_INTERNAL,
             'resolved_by' => 'sync:import',
-            'resolution_reason' => self::REASON,
+            'resolution_reason' => $reason,
             'resolved_at' => now(),
         ]);
 
@@ -54,7 +64,7 @@ class RetiredBookingConflictService
             'booking_type_id' => $booking->booking_type_id,
             'before' => $before,
             'after' => ['resolution' => SyncConflict::KEEP_INTERNAL, 'status_id' => (int) $booking->status_id],
-            'reason' => self::REASON,
+            'reason' => $reason,
         ]);
     }
 
@@ -64,9 +74,7 @@ class RetiredBookingConflictService
 
         $conflicts = SyncConflict::query()
             ->where('state', SyncConflict::STATE_OPEN)
-            ->whereHas('booking', fn (Builder $bookings) => $bookings
-                ->where('status_id', StatusBookingEnum::CANCELED_BY_USER->value)
-                ->whereHas('user', fn (Builder $owners) => $owners->where('is_deleted', true)))
+            ->whereHas('booking', fn (Builder $bookings) => $bookings->where('status_id', StatusBookingEnum::CANCELED_BY_USER->value))
             ->orderBy('id')
             ->get();
 
@@ -74,11 +82,13 @@ class RetiredBookingConflictService
             DB::transaction(function () use ($conflict, &$settled): void {
                 $booking = Booking::query()->lockForUpdate()->find($conflict->booking_id);
 
-                if ($booking === null || !$this->ownerLeft($booking)) {
+                $reason = $booking === null ? null : $this->canceledWithItsOwner($booking);
+
+                if ($reason === null) {
                     return;
                 }
 
-                $this->keepCancel($booking, (int) ($conflict->external_status_id ?? $booking->ext_status_id));
+                $this->keepDecision($booking, (int) ($conflict->external_status_id ?? $booking->ext_status_id), $reason);
                 $settled++;
             });
         }

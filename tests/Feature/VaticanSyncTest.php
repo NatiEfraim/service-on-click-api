@@ -12,6 +12,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\VaticanSyncRun;
 use App\Services\BookingStatusExportService;
+use App\Services\OpenBookingCancellationService;
 use App\Services\VaticanSyncService;
 use Illuminate\Support\Arr;
 use Illuminate\Console\Scheduling\Schedule;
@@ -222,7 +223,7 @@ class VaticanSyncTest extends ManagementTestCase
         // ... their open bookings canceled by user, with a comment that says why, and sent to the application; a closed one stays as it was ...
         foreach ([$received, $approved] as $open) {
             $this->assertDatabaseHas('bookings', ['id' => $open->id, 'status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'is_status_exported' => false]);
-            $this->assertDatabaseHas('comments', ['booking_id' => $open->id, 'user_id' => $goneId, 'comment' => VaticanSyncService::RETIRED_BOOKING_COMMENT]);
+            $this->assertDatabaseHas('comments', ['booking_id' => $open->id, 'user_id' => $goneId, 'comment' => OpenBookingCancellationService::RETIRED_BOOKING_COMMENT]);
             $this->assertDatabaseHas('application_logs', ['booking_id' => $open->id, 'status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'source' => 'system', 'user_id' => $goneId]);
         }
         // The booking status file carries the comment, so the managers read it in the application too.
@@ -302,8 +303,8 @@ class VaticanSyncTest extends ManagementTestCase
 
     public function test_a_role_holder_vatican_moved_ends_a_plain_user_in_the_new_unit_whichever_unit_is_synced_first(): void
     {
-        Unit::withVatican()->whereKey(1)->update(['vatican_id' => self::HATAL, 'vatican_name' => 'חט"ל 99', 'in_system' => true, 'is_active' => true, 'is_deleted' => false]);
-        Unit::withVatican()->whereKey(2)->update(['vatican_id' => '9002', 'vatican_name' => 'כנף צפון 12', 'in_system' => true, 'is_active' => true, 'is_deleted' => false]);
+        Unit::withVatican()->whereKey(1)->update(['vatican_id' => self::HATAL, 'vatican_name' => 'חט"ל 99', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
+        Unit::withVatican()->whereKey(2)->update(['vatican_id' => '9002', 'vatican_name' => 'כנף צפון 12', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
         $this->fakePeople();
         $sync = app(VaticanSyncService::class);
         $this->vaticanPeople[self::HATAL] = [$this->person(self::PLAIN_USER, 'דנה', 'כהן')];
@@ -315,8 +316,8 @@ class VaticanSyncTest extends ManagementTestCase
         $this->assertTrue($hatalFirst->fresh()->is_deleted);
         $sync->syncUsers(Unit::find(2));
 
-        // The new unit first: the approver is moved there; then חט"ל no longer counts him as its own.
-        $newUnitFirst = $this->createPerson('7700007', RoleEnum::APPROVER);
+        // The new unit first: the barber is moved there; then חט"ל no longer counts him as its own.
+        $newUnitFirst = $this->createPerson('7700007', RoleEnum::BARBER);
         $this->vaticanPeople['9002'][] = $this->person('7700007', 'רון', 'גל');
         $sync->syncUsers(Unit::find(2));
         $sync->syncUsers(Unit::find(1));
@@ -326,7 +327,7 @@ class VaticanSyncTest extends ManagementTestCase
             $this->assertFalse($person->is_deleted, "{$person->personal_number} is active");
             $this->assertSame(2, (int) $person->unit_id, "{$person->personal_number} is in the new unit");
             $this->assertSame([RoleEnum::USER->toSpatieRoleName()], $person->getRoleNames()->all(), "{$person->personal_number} is a plain user");
-            $this->assertFalse($person->getAllPermissions()->contains('name', 'approver_1'), "{$person->personal_number} approves nothing");
+            $this->assertSame([], $person->getAllPermissions()->pluck('name')->reject(fn (string $name): bool => str_starts_with($name, 'user_'))->values()->all(), "{$person->personal_number} manages nothing");
         }
     }
 
@@ -345,7 +346,7 @@ class VaticanSyncTest extends ManagementTestCase
         Queue::assertPushed(RunVaticanSyncJob::class, 1);
     }
 
-    public function test_the_people_go_300_at_a_time_and_so_do_the_people_who_left(): void
+    public function test_the_people_go_300_at_a_time_and_the_people_who_left_in_parts_too(): void
     {
         $sync = app(VaticanSyncService::class);
         $this->assertSame([300, 300, 50], array_map('count', $sync->slices('users', array_fill(0, 650, ['personal_number' => '7700001', 'personal_id' => null]))));

@@ -70,6 +70,7 @@ class BookingWorkflowService
             $webOnly = BookingTypeEnum::isWebOnlyId($bookingTypeId);
             $current = $booking->statusEnum();
             $before = ['status_id' => $current->value, 'version' => (int) $booking->version];
+            $cancellationAnswer = $this->cancellationAnswer($current, $target);
             $valueChanges = null;
 
             if ($route !== null && $transition !== null) {
@@ -100,14 +101,14 @@ class BookingWorkflowService
                     $valueChanges = ['before' => $cleared, 'after' => $written];
                 }
             } else {
-                $correlationId = $this->recorder->apply($booking, $target, $user);
+                $correlationId = $this->recorder->apply($booking, $target, $user, actionType: $cancellationAnswer);
             }
 
             if ($comment !== '') {
                 Comment::query()->create(['booking_id' => $booking->id, 'user_id' => $user->id, 'comment' => $comment]);
             }
 
-            if ($route === null) {
+            if ($route === null && $cancellationAnswer === null) {
                 $this->linkViceApprover($booking, $target, $user);
             }
 
@@ -175,13 +176,15 @@ class BookingWorkflowService
         $current = $booking->statusEnum();
         $bookingTypeId = (int) $booking->booking_type_id;
 
-        if (Workflow::isRequesterOnly($target)) {
+        if (Workflow::isRequesterOnly($target, $current)) {
             $audit && $this->audit->denied('booking.status_change', 'booking', $serial, 'requester_only', $user, $context);
 
             throw new DomainError('ביטול על ידי המזמין מתבצע באפליקציה בלבד', 403);
         }
 
-        if (!$scope->workflow()->canChangeTo($booking->positionStatus(), $target, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus())) {
+        $action = $scope->workflow()->actionTo($booking->positionStatus(), $target, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus(), $booking->statusBeforeCancellation());
+
+        if ($action === null) {
             $audit && $this->audit->denied('booking.status_change', 'booking', $serial, "transition {$current->value}->{$target->value} not allowed", $user, $context);
 
             throw new DomainError('הפעולה אינה זמינה עבורך בשלב הנוכחי של הקריאה', 403);
@@ -189,7 +192,7 @@ class BookingWorkflowService
 
         $transition = $scope->workflow()->transitionFor($bookingTypeId, $booking->positionStatus(), $target);
 
-        if ($error = Workflow::validateComment($target, $comment, $transition?->commentRequired)) {
+        if ($error = Workflow::validateComment($target, $comment, $transition?->commentRequired ?? $action['comment_required'] ?? null, $booking->commentMaxLength())) {
             throw new DomainError($error, 422);
         }
 
@@ -342,6 +345,17 @@ class BookingWorkflowService
             Transition::DIRECTION_REJECT => ActionTypeEnum::REJECT_BOOKING,
             default => ActionTypeEnum::ADVANCE_STAGE,
         };
+    }
+
+    private function cancellationAnswer(StatusBookingEnum $current, StatusBookingEnum $target): ?ActionTypeEnum
+    {
+        if ($current !== StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
+            return null;
+        }
+
+        return $target === StatusBookingEnum::CANCELED_BY_USER
+            ? ActionTypeEnum::APPROVE_BOOKING_CANCELLATION
+            : ActionTypeEnum::REJECT_BOOKING_CANCELLATION;
     }
 
     private function cleanValues(array $values): array

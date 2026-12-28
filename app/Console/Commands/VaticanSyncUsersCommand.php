@@ -17,7 +17,7 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
         {--dry-run : Ask Vatican and show what would change, without saving anything (runs here)}
         {--report= : Write the people it creates, updates and marks inactive, before and after, to this .xlsx file (runs here)}';
 
-    protected $description = 'Bring the people of חט"ל from Vatican, 300 at a time on the queue: update and create them, and mark inactive the people who left (roles taken, open bookings canceled).';
+    protected $description = 'Bring the people of חט"ל from Vatican, 300 at a time on the queue: update and create them. Then everybody here: who moved to another unit the application has is a plain user there, everybody else who left is marked inactive (roles taken, open bookings canceled).';
 
     private const FIELDS = [
         'personal_number' => 'מספר אישי',
@@ -80,7 +80,7 @@ class VaticanSyncUsersCommand extends VaticanSyncUnitsCommand
             return $this->report(['ok' => $run->status === VaticanSyncRun::COMPLETED, 'message' => (string) $run->message, 'counts' => $run->counts ?? []]);
         }
 
-        $this->info("Queued as run {$run->id}: the queue saves the people " . VaticanSyncService::USERS_SLICE_ROWS . ' at a time, then marks inactive the people who left.');
+        $this->info("Queued as run {$run->id}: the queue saves the people " . VaticanSyncService::USERS_SLICE_ROWS . ' at a time, then checks who moved and who left.');
 
         return self::SUCCESS;
     }

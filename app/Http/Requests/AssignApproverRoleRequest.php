@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\BookingTypeEnum;
 use App\Enums\RoleEnum;
 use App\Models\BookingTypeHasRole;
 use App\Support\PermissionRules;
@@ -88,10 +87,6 @@ class AssignApproverRoleRequest extends FormRequest
 
                 foreach ([...BookingTypeHasRole::approverManagementRoleEnums(), RoleEnum::USER] as $roleEnum) {
                     $flagKey = 'is_' . $roleEnum->toSpatieRoleName();
-
-                    if ($roleEnum === RoleEnum::VICE_APPROVER && (int) ($assignment['booking_type_id'] ?? 0) === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()) {
-                        continue;
-                    }
 
                     if (array_key_exists($flagKey, $assignment)
                         && filter_var($assignment[$flagKey], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === true

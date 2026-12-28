@@ -14,8 +14,10 @@ use Illuminate\Support\Facades\DB;
 
 class UserAdminService
 {
-    public function __construct(private readonly AuditService $audit)
-    {
+    public function __construct(
+        private readonly AuditService $audit,
+        private readonly OpenBookingCancellationService $openBookings,
+    ) {
     }
 
     public function setDepartment(AccessScope $scope, string $userUuid, ?int $departmentId): array
@@ -121,6 +123,7 @@ class UserAdminService
         return DB::transaction(function () use ($scope, $user, $unit, $department): array {
             $before = ['unit_id' => (int) $user->unit_id, 'department_id' => $user->department_id === null ? null : (int) $user->department_id];
             $after = ['unit_id' => (int) $unit->id, 'department_id' => $department?->id];
+            $moved = $user->unit_id !== null && $before['unit_id'] !== $after['unit_id'];
 
             $user->forceFill($after)->save();
 
@@ -128,13 +131,15 @@ class UserAdminService
                 $user->markRolesChanged();
             }
 
+            $canceled = $moved ? $this->openBookings->cancelOfWhoMoved($user, $unit) : [];
+
             $this->audit->record([
                 'action' => 'user.unit.change',
                 'entity_type' => 'user',
                 'entity_id' => $user->actorId(),
                 'unit_id' => $after['unit_id'],
                 'before' => $before,
-                'after' => $after,
+                'after' => $canceled === [] ? $after : $after + ['canceled_bookings' => $canceled],
             ], $scope->user);
 
             return [
@@ -143,6 +148,7 @@ class UserAdminService
                 'unit_name' => $unit->displayName(),
                 'department_id' => $after['department_id'],
                 'department_name' => $department?->name,
+                'canceled_bookings' => count($canceled),
             ];
         });
     }

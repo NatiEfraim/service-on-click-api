@@ -465,6 +465,19 @@ enum BookingTypeEnum
         return self::controlOfficerBookingTypeIds();
     }
 
+    public static function cancellationApprovalCases(): array
+    {
+        return [
+            self::OUT_UNIT_FOOD_BOOKING,
+            self::IN_UNIT_FOOD_BOOKING,
+        ];
+    }
+
+    public static function cancellationApprovalBookingTypeIds(): array
+    {
+        return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::cancellationApprovalCases())));
+    }
+
     public static function campCommandCases(): array
     {
         return [

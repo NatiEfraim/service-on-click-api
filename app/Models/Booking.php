@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
 use App\Enums\StatusBookingEnum;
 use App\Support\AccessScope;
@@ -178,8 +179,65 @@ class Booking extends Model
         return $status->isPendingForSupplier() || $this->waitsForExternalPartyAtItsStage() ? $status : null;
     }
 
+    public function statusBeforeCancellation(): ?StatusBookingEnum
+    {
+        if ($this->statusEnum() !== StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
+            return null;
+        }
+
+        return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
+    }
+
+    public function keepFurtherStatusBeforeCancellation(): void
+    {
+        $known = $this->statusBeforeCancellation();
+
+        if ($known === null) {
+            return;
+        }
+
+        $last = $this->statusHistory()->reorder()
+            ->whereIn('status_id', StatusBookingEnum::cancelableByUserIds())
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->value('status_id');
+
+        $last = StatusBookingEnum::tryFrom((int) $last);
+
+        if ($last === null || $last->getPosition() <= $known->getPosition()) {
+            return;
+        }
+
+        static::withoutTimestamps(fn () => $this->forceFill(['parked_status_id' => $last->value, 'version' => (int) $this->version + 1])->save());
+    }
+
+    public function hasRefusedCancellation(): bool
+    {
+        return $this->applicationShowsACancellationRequest()
+            && !$this->statusEnum()->isTerminal()
+            && $this->statusEnum() !== StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL;
+    }
+
+    public function commentMaxLength(): int
+    {
+        return $this->applicationShowsACancellationRequest() ? Workflow::REFUSED_CANCELLATION_COMMENT_MAX_LENGTH : Workflow::COMMENT_MAX_LENGTH;
+    }
+
+    private function applicationShowsACancellationRequest(): bool
+    {
+        return (int) $this->ext_status_id === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
+    }
+
     public function parkedStatusFor(StatusBookingEnum $target): ?int
     {
+        if ($target === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
+            $before = $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
+                ? StatusBookingEnum::tryFrom((int) $this->parked_status_id)
+                : $this->positionStatus();
+
+            return $before?->canBeCanceledByUser() ? $before->value : null;
+        }
+
         if (!$target->isPendingForSupplier() && $target !== StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY) {
             return null;
         }

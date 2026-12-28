@@ -93,10 +93,10 @@ class ManagementInsightTest extends ManagementTestCase
     public function test_the_catalog_has_the_lists_of_the_dropdowns_and_each_role_sees_only_its_own_unit(): void
     {
         $super = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
-        // 19 statuses shared with the mobile app (the external wait included) + the 5 of the clearance grant route
+        // 20 statuses shared with the mobile app (the request to cancel included) + the 5 of the clearance grant route
         // + the ICT desk's two (151 and the ביטחון מידע gate 152); 10 stages of the approver chains (external_party
         // included) + the clearance route's 4 + the desk's 2 + the gate's one.
-        $this->assertCount(26, $super['statuses']);
+        $this->assertCount(27, $super['statuses']);
         $this->assertCount(17, $super['stages']);
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
@@ -202,7 +202,8 @@ class ManagementInsightTest extends ManagementTestCase
             ->map(fn (Booking $booking): array => app(BookingQueryService::class)->row($booking, $scope));
 
         return json_decode(json_encode([
-            'awaiting_me' => ['count' => $rows->filter(fn (array $row): bool => $row['actions'] !== [])->count()],
+            // A haircut waits for whoever may approve it (11): the button that cancels it is no turn.
+            'awaiting_me' => ['count' => $rows->filter(fn (array $row): bool => $row['booking_type_id'] === 5 ? in_array(11, array_column($row['actions'], 'status_id'), true) : $row['actions'] !== [])->count()],
             'by_type' => $rows->countBy('booking_type_id')->all(),
             'by_type_stage' => $rows->groupBy('booking_type_id')->map(fn ($group) => $group->countBy('stage'))->all(),
         ]), true);

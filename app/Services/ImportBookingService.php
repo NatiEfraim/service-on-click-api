@@ -657,17 +657,24 @@ class ImportBookingService
     private function updateStatus(Booking $booking, int $statusId, Carbon $updatedAt): bool
     {
         $storedAt = $booking->statusSince();
+        $asksToCancel = $statusId === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
 
         $decisionWaiting = $booking->status_source !== 'external'
             && $booking->ext_status_id !== null
-            && (int) $booking->ext_status_id !== (int) $booking->status_id;
+            && ($asksToCancel || (int) $booking->ext_status_id !== (int) $booking->status_id);
 
         $outcome = $decisionWaiting
-            ? StatusConflictResolver::resolve((int) $booking->ext_status_id, (int) $booking->status_id, $statusId, $updatedAt->getTimestamp(), $storedAt->getTimestamp(), (string) $booking->status_source)
+            ? StatusConflictResolver::resolve((int) $booking->ext_status_id, (int) $booking->status_id, $statusId, $updatedAt->getTimestamp(), $storedAt->getTimestamp(), (string) $booking->status_source, (int) $booking->booking_type_id === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId())
             : StatusConflictResolver::APPLY;
 
-        if ($outcome === StatusConflictResolver::CONFLICT && app(RetiredBookingConflictService::class)->ownerLeft($booking)) {
-            app(RetiredBookingConflictService::class)->keepCancel($booking, $statusId);
+        if ($outcome === StatusConflictResolver::KEEP) {
+            app(RetiredBookingConflictService::class)->keepDecision($booking, $statusId, $asksToCancel ? RetiredBookingConflictService::CLOSED_HERE_REASON : RetiredBookingConflictService::APPOINTMENT_CANCELED_REASON);
+
+            return false;
+        }
+
+        if ($outcome === StatusConflictResolver::CONFLICT && ($reason = app(RetiredBookingConflictService::class)->canceledWithItsOwner($booking)) !== null) {
+            app(RetiredBookingConflictService::class)->keepDecision($booking, $statusId, $reason);
 
             return false;
         }
@@ -719,7 +726,10 @@ class ImportBookingService
             'version' => (int) $booking->version + 1,
         ])->save();
 
-        if ($decisionWaiting) {
+        if ($statusId === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value) {
+            $booking->keepFurtherStatusBeforeCancellation();
+            $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'המזמין ביקש לבטל את ההזמנה, והבקשה ממתינה לאישור מפקד התחום', $statusId);
+        } elseif ($decisionWaiting) {
             $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'הסטטוס שהגיע מהאפליקציה גובר על ההחלטה שנעשתה כאן', $statusId, $internalStatusId);
         }
 

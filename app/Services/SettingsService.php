@@ -190,7 +190,7 @@ class SettingsService
 
     private function managers(int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
-        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER];
+        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER, PermissionEnum::BARBER];
 
         foreach (app(Workflow::class)->routeFor($bookingTypeId)?->roles() ?? [] as $role) {
             $prefixes[] = $role->toPermissionEnum();

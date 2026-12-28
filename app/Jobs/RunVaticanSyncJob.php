@@ -26,6 +26,8 @@ class RunVaticanSyncJob implements ShouldQueue
         public readonly int $runId,
         public readonly int $step = 0,
         public readonly ?int $after = null,
+        public readonly bool $everyone = false,
+        public readonly ?array $others = null,
     ) {
     }
 
@@ -62,13 +64,25 @@ class RunVaticanSyncJob implements ShouldQueue
             return;
         }
 
-        if ($run->kind === 'users') {
+        if ($run->kind === 'users' && $this->others === null) {
             $gone = $sync->goneIds($unit, $rows, $this->after ?? 0);
 
             if ($gone !== []) {
                 $sync->retireSlice($gone, $counts, $unit);
                 $run->update(['status' => VaticanSyncRun::FINALIZING, 'counts' => $counts]);
-                self::dispatch($this->runId, $this->step + 1, max($gone));
+                self::dispatch($this->runId, $this->step + 1, max($gone), $this->everyone);
+
+                return;
+            }
+        }
+
+        if ($run->kind === 'users' && $this->everyone) {
+            $part = $sync->othersToAsk($unit, $this->others ?? []);
+            $sync->retireSlice($part['ids'], $counts, $part['unit']);
+
+            if ($part['next'] !== null) {
+                $run->update(['status' => VaticanSyncRun::FINALIZING, 'counts' => $counts]);
+                self::dispatch($this->runId, $this->step + 1, null, true, $part['next']);
 
                 return;
             }
@@ -101,7 +115,7 @@ class RunVaticanSyncJob implements ShouldQueue
             'counts' => $counts,
         ]);
 
-        self::dispatch($this->runId, $this->step + 1);
+        self::dispatch($this->runId, $this->step + 1, null, $this->everyone);
     }
 
     public function failed(?\Throwable $e): void
@@ -139,7 +153,7 @@ class RunVaticanSyncJob implements ShouldQueue
             'counts' => $counts,
         ]);
 
-        self::dispatch($this->runId, 1);
+        self::dispatch($this->runId, 1, null, $unit === null);
     }
 
     private function end(VaticanSyncRun $run, string $status, string $message, array $extra = []): void

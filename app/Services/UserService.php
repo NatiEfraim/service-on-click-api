@@ -255,11 +255,7 @@ class UserService
 
     private function unitOfVatican(?string $vaticanId, ?string $name): ?array
     {
-        $units = Unit::withVatican()->whereNotNull('vatican_id')->get(['id', 'name', 'internal_name', 'name_en', 'application_name', 'vatican_id', 'vatican_name', 'in_system', 'is_deleted']);
-        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
-
-        $unit = ($vaticanId !== null ? $units->firstWhere('vatican_id', $vaticanId) : null)
-            ?? ($name !== null && $key($name) !== '' ? $units->first(fn (Unit $row): bool => $key($row->vatican_name) === $key($name)) : null);
+        $unit = Unit::ofVatican($vaticanId, $name);
 
         if ($unit === null) {
             return null;

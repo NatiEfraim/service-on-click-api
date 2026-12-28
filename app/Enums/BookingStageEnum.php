@@ -65,7 +65,8 @@ enum BookingStageEnum: string
         return match ($this) {
             self::CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
             self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
-            self::APPROVER, self::REALIZATION, self::BARBER, self::EXTERNAL_PARTY => RoleEnum::APPROVER,
+            self::APPROVER, self::REALIZATION, self::EXTERNAL_PARTY => RoleEnum::APPROVER,
+            self::BARBER => RoleEnum::BARBER,
             self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => RoleEnum::INTERVIEW_COORDINATOR,
             self::AWAITING_CLEARANCE, self::INFOSEC_APPROVAL => RoleEnum::INFOSEC_OFFICER,
             self::SERVICE_DESK_QUEUE, self::SERVICE_DESK_HANDLING => RoleEnum::VICE_APPROVER,

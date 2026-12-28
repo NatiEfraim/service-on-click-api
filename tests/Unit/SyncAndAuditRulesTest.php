@@ -89,6 +89,51 @@ class SyncAndAuditRulesTest extends TestCase
         $this->assertSame(R::CONFLICT, R::resolve(15, 4, 5, 300, 200, 'internal'), 'a rejection completed there is a real conflict');
     }
 
+    /** An appointment of the barber, canceled on either side, is canceled on both, whoever approved it and when. The application has the same rule. */
+    public function test_a_canceled_appointment_is_never_opened_again(): void
+    {
+        $resolve = fn (int $base, int $local, int $incoming, int $at): string => R::resolve($base, $local, $incoming, $at, 200, 'internal', isAppointment: true);
+
+        foreach ([100, 200, 300] as $at) {
+            foreach ([6, 7, 12, 13] as $closing) {
+                $this->assertSame(R::APPLY, $resolve(1, 11, $closing, $at), "approved here, {$closing} there");
+            }
+
+            foreach ([7, 12, 13] as $closed) {
+                $this->assertSame(R::KEEP, $resolve(1, $closed, 11, $at), "{$closed} here, approved there");
+            }
+
+            // Canceled on both sides, each in its own way: the application's status stays, so both end the same.
+            $this->assertSame(R::APPLY, $resolve(1, 7, 12, $at));
+            $this->assertSame(R::APPLY, $resolve(1, 12, 7, $at));
+            $this->assertSame(R::APPLY, $resolve(11, 7, 6, $at));
+        }
+
+        $this->assertSame(R::CONFIRM, $resolve(1, 11, 11, 300), 'approved on both sides');
+        $this->assertSame(R::NOOP, $resolve(1, 7, 1, 300), 'the application has not moved');
+        $this->assertSame(R::NOOP, $resolve(11, 7, 11, 300), 'the approval is what it showed before');
+        $this->assertSame(R::CONFLICT, R::resolve(1, 3, 7, 300, 200, 'internal'), 'any other booking still asks a person');
+        $this->assertSame(R::CONFLICT, R::resolve(1, 7, 3, 300, 200, 'internal'));
+    }
+
+    public function test_a_request_to_cancel_reaches_the_approver_whatever_was_decided_here_meanwhile(): void
+    {
+        foreach ([1, 14, 15, 16, 17, 18, 19, 3] as $open) {
+            $this->assertSame(R::APPLY, R::resolve(1, $open === 1 ? 2 : $open, 20, 300, 200, 'internal'), "asked after our move to {$open}");
+            $this->assertSame(R::APPLY, R::resolve(1, $open === 1 ? 2 : $open, 20, 100, 200, 'internal'), "asked before our move to {$open}");
+        }
+
+        foreach ([4, 5, 6, 7] as $closed) {
+            $this->assertSame(R::KEEP, R::resolve(1, $closed, 20, 300, 200, 'internal'), "closed here with {$closed}");
+            $this->assertSame(R::KEEP, R::resolve(1, $closed, 20, 100, 200, 'internal'));
+        }
+
+        $this->assertSame(R::NOOP, R::resolve(20, 15, 20, 100, 200, 'internal'), 'answered here, and the application has not heard it yet');
+        $this->assertSame(R::NOOP, R::resolve(20, 6, 20, 200, 200, 'internal'));
+        $this->assertSame(R::APPLY, R::resolve(20, 15, 20, 300, 200, 'internal'), 'asked again after the refusal');
+        $this->assertSame(R::KEEP, R::resolve(20, 6, 20, 300, 200, 'internal'), 'canceled here, touched there: it is sent again');
+    }
+
     public function test_the_requesters_own_cancellation_cannot_be_overridden(): void
     {
         $this->assertFalse(R::canKeepInternal(6));

@@ -16,7 +16,7 @@ class DomainActivityService
 
     private const VIEW_EVERY_MINUTES = 5;
 
-    private const ROLES = ['approver', 'vice_approver'];
+    private const ROLES = ['approver', 'vice_approver', 'barber'];
 
     public function __construct(private readonly AuditService $audit)
     {
@@ -60,7 +60,10 @@ class DomainActivityService
 
         foreach (self::ROLES as $role) {
             if (!Permission::query()->where('name', "{$role}_{$typeId}")->exists()) {
-                $result[$role] = ['last_view' => null, 'last_action' => null];
+                if ($role !== 'barber') {
+                    $result[$role] = ['last_view' => null, 'last_action' => null];
+                }
+
                 continue;
             }
 

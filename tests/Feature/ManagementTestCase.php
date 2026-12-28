@@ -71,7 +71,7 @@ abstract class ManagementTestCase extends TestCase
 
     /**
      * One person per role, as the seeded system has them: a role and, except for the super admin, "{role}_{booking type}" permissions - for the
-     * booking types that have the role (the barber type has no vice approver, so nobody gets vice_approver_5).
+     * booking types that have the role.
      */
     private function createPeople(): void
     {

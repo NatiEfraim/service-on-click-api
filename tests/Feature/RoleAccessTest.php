@@ -406,9 +406,7 @@ class RoleAccessTest extends ManagementTestCase
     public function test_me_tells_every_management_role_what_it_manages_and_whose_dashboard_it_has(): void
     {
         $plain = $this->plainTypeIds();
-        $barber = BookingTypeEnum::BARBER_BOOKING->getBookingTypeId();
         $transport = BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId();
-        $withoutBarber = array_values(array_diff($plain, [$barber]));
 
         $admin = $this->me(self::ADMIN);
         $this->assertSame($plain, $admin['managed_booking_types']);
@@ -420,10 +418,10 @@ class RoleAccessTest extends ManagementTestCase
         $this->assertSame($plain, $approver['dashboard_booking_types']);
         $this->assertFalse($approver['is_handler_only']);
 
-        // The vice approver handles one stage of every type that has the role (the barber has none) - the ICT types too, where
+        // The vice approver handles one stage of every type that has the role (of the barber type, its schedule) - the ICT types too, where
         // they are the desk's representative - a queue, no dashboard of their own commander.
         $vice = $this->me(self::VICE_APPROVER);
-        $this->assertSame(array_values(array_merge($withoutBarber, $this->ictTypeIds())), $vice['managed_booking_types']);
+        $this->assertSame(array_values(array_merge($plain, $this->ictTypeIds())), $vice['managed_booking_types']);
         $this->assertTrue($vice['is_handler_only']);
 
         // The control officer handles the transportation type only - and since 2026-11-25 (the frontend's main-screen

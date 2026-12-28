@@ -257,7 +257,7 @@ class BookingQueryService
             'stage_due_at' => $booking->stage_due_at?->toIso8601String(),
             'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->isSentToApplication() ? 'synced' : 'pending')),
             'has_conflict' => $hasConflict,
-            'actions' => $closed ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
+            'actions' => $status->isTerminal() ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
         ];
     }
 
@@ -266,7 +266,7 @@ class BookingQueryService
         $fieldIds = $scope->workflow()->hasRoute($bookingTypeId) ? $this->handlerFieldIds($bookingTypeId, (int) $booking->unit_id) : [];
         $rows = [];
 
-        foreach ($scope->workflow()->availableActions($position, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus()) as $action) {
+        foreach ($scope->workflow()->availableActions($position, $scope->actingPermissionsFor($booking), $bookingTypeId, $booking->holdStatus(), $booking->statusBeforeCancellation()) as $action) {
             $transition = $action['transition'] ?? null;
             $enabled = true;
             $disabledReason = null;
@@ -279,8 +279,9 @@ class BookingQueryService
             $rows[] = [
                 'status_id' => $action['status']->value,
                 'label' => $action['label'],
-                'comment_required' => Workflow::validateComment($action['status'], '', $transition?->commentRequired) !== null,
-                'direction' => $transition?->direction ?? $this->genericDirection($action['status']),
+                'comment_required' => Workflow::validateComment($action['status'], '', $transition?->commentRequired ?? $action['comment_required'] ?? null) !== null,
+                'comment_max_length' => $booking->commentMaxLength(),
+                'direction' => $transition?->direction ?? $action['direction'] ?? $this->genericDirection($action['status']),
                 'required_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->requiredFields))),
                 'clears_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->clearsFields))),
                 'enabled' => $enabled,

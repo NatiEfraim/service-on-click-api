@@ -130,8 +130,9 @@ class PermissionRulesTest extends ManagementTestCase
         $infosec = \App\Enums\BookingTypeEnum::REMOVABLE_MEDIA_BOOKING->getBookingTypeId();
         $cars = ['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => false];
 
-        // The infosec officer on the cars; the control officer on the cars; the vice approver on the barber type; the approver on an infosec type.
+        // The infosec officer, the control officer and the barber on the cars; the approver on an infosec type.
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_infosec_officer' => true]])->assertUnprocessable();
+        $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_barber' => true]])->assertUnprocessable();
         // ict_handler is a role no type has any more (ICT runs on the service desk route): its flag is unknown to the screen and ignored.
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_ict_handler' => true]])->assertOk();
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_transportation_control_officer' => true]])->assertUnprocessable();
@@ -139,12 +140,8 @@ class PermissionRulesTest extends ManagementTestCase
 
         $this->assertEmpty($person->fresh()->getDirectPermissions(), 'nothing was written');
 
-        // The one documented exception: a vice approver flag sent for the barber type is ignored (BarberBookingRouteTest), and writes nothing.
-        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => true]])->assertOk();
-        $this->assertEmpty($person->fresh()->getDirectPermissions(), 'the ignored flag wrote nothing');
-
-        // Taking a role away that the type does not have is harmless and stays ignored (the barber contract says so).
-        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => false]])->assertOk();
+        // Taking a role away that the type does not have is harmless and stays ignored.
+        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => false, 'is_transportation_control_officer' => false]])->assertOk();
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_infosec_officer' => false]])->assertOk();
 
         // What the type does have is still granted.

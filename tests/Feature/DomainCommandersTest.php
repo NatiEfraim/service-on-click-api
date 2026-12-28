@@ -385,8 +385,8 @@ class DomainCommandersTest extends ManagementTestCase
 
     /**
      * 2026-12-07: the dashboard's "last activity" card looked up the holders of approver_X and vice_approver_X, which
-     * do not exist on a type without those roles - every תקשוב and ביטחון מידע type, and the barber - so the page was a
-     * 500 for the commander of each of them.
+     * do not exist on a type without those roles - every תקשוב and ביטחון מידע type - so the page was a 500 for the
+     * commander of each of them. Only the barber type has a line for the barber.
      */
     public function test_every_commander_opens_the_one_type_dashboard_of_each_of_their_types(): void
     {
@@ -400,7 +400,7 @@ class DomainCommandersTest extends ManagementTestCase
                     ->assertOk()
                     ->json('data.last_activity');
 
-                $this->assertSame(['approver', 'vice_approver'], array_keys($activity), "{$commander} on type {$bookingTypeId}");
+                $this->assertSame($bookingTypeId === 5 ? ['approver', 'vice_approver', 'barber'] : ['approver', 'vice_approver'], array_keys($activity), "{$commander} on type {$bookingTypeId}");
             }
         }
 

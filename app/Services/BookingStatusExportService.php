@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Domain\Sync\ExportFileNames;
 use App\Domain\Sync\PayloadGuard;
 use App\Domain\Workflow\Workflow;
+use App\Enums\ActionTypeEnum;
 use App\Enums\BookingTypeEnum;
 use App\Enums\DigitalHatchFileEnum;
 use App\Exceptions\DomainError;
@@ -301,6 +302,10 @@ class BookingStatusExportService
         foreach ($bookings as $booking) {
             $comment = $this->exportableComment($comments[$booking->id] ?? null, $internalNames, $dropped);
 
+            if ($booking->hasRefusedCancellation()) {
+                $comment = $this->refusedCancellationComment($comment);
+            }
+
             $rows[(int) $booking->serial_number] = [
                 'serial_number' => (int) $booking->serial_number,
                 'status_id' => (int) $booking->status_id,
@@ -385,6 +390,13 @@ class BookingStatusExportService
         }
 
         return $comment;
+    }
+
+    private function refusedCancellationComment(?string $comment): string
+    {
+        $opening = ActionTypeEnum::REJECT_BOOKING_CANCELLATION->getDisplayType();
+
+        return $comment === null ? $opening : "{$opening}: {$comment}";
     }
 
     private function serialsOf(SyncFile $file): array

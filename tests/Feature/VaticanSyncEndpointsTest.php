@@ -56,11 +56,11 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
         return [['value' => self::HATAL, 'name' => 'חט״ל 99'], ['value' => self::OTHER, 'name' => 'כנף צפון 12']];
     }
 
-    /** Units 1 (חט"ל) and 2 as units of the system, each linked to its Vatican unit. */
+    /** Units 1 (חט"ל) and 2 as units of the system, each linked to its Vatican unit and sent to the application. */
     private function linkTwoUnits(): void
     {
-        Unit::withVatican()->whereKey(1)->update(['vatican_id' => self::HATAL, 'vatican_name' => 'חט"ל 99', 'in_system' => true, 'is_active' => true, 'is_deleted' => false]);
-        Unit::withVatican()->whereKey(2)->update(['vatican_id' => self::OTHER, 'vatican_name' => 'כנף צפון 12', 'in_system' => true, 'is_active' => true, 'is_deleted' => false]);
+        Unit::withVatican()->whereKey(1)->update(['vatican_id' => self::HATAL, 'vatican_name' => 'חט"ל 99', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
+        Unit::withVatican()->whereKey(2)->update(['vatican_id' => self::OTHER, 'vatican_name' => 'כנף צפון 12', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
     }
 
     private function plainUser(string $personalNumber, int $unitId): User
@@ -129,21 +129,26 @@ class VaticanSyncEndpointsTest extends ManagementTestCase
         $this->linkTwoUnits();
         $this->plainUser('7700010', 2);
         $leaving = $this->plainUser('7700011', 2);
-        $this->plainUser('7700013', 1);
+        $coming = $this->plainUser('7700013', 1);
         $this->createPerson('7700014', RoleEnum::SUPER_ADMIN, ['unit_id' => 2]);
-        Booking::create([
-            'serial_number' => 990011, 'unit_id' => 2, 'booking_type_id' => 11, 'user_id' => $leaving->id,
-            'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
-        ]);
+
+        // One request of the person who leaves, two of the person who comes: every open one is canceled, whatever unit it is saved under.
+        foreach ([[990011, 2, $leaving], [990012, 1, $coming], [990013, 2, $coming]] as [$serial, $unitId, $owner]) {
+            Booking::create([
+                'serial_number' => $serial, 'unit_id' => $unitId, 'booking_type_id' => 11, 'user_id' => $owner->id,
+                'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
+            ]);
+        }
+
         $this->fakeVatican($this->units(), [self::OTHER => [$this->person('7700010', 'גל', 'אור'), $this->person('7700012', 'דן', 'לוי'), $this->person('7700013', 'טל', 'רז')]]);
 
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)->postJson(self::BASE . '/sync-users/preview', ['unit_id' => 2])
-            ->assertOk()->assertJson(['data' => ['created' => 1, 'existing' => 2, 'moved' => 1, 'deleted' => 2, 'canceled_bookings' => 1]])
+            ->assertOk()->assertJson(['data' => ['created' => 1, 'existing' => 2, 'moved' => 1, 'deleted' => 2, 'canceled_bookings' => 3]])
             ->assertJsonMissingPath('data.kept_super_admin');
 
         $this->assertFalse($this->gone('7700011'));
         $this->assertSame(1, (int) User::where('personal_number', '7700013')->value('unit_id'), 'not moved by a preview');
-        $this->assertDatabaseHas('bookings', ['serial_number' => 990011, 'status_id' => 1]);
+        $this->assertSame(3, Booking::query()->whereIn('serial_number', [990011, 990012, 990013])->where('status_id', 1)->count());
         $this->assertTrue($this->gone('7700012'), 'not created by a preview');
     }
 

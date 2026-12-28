@@ -25,6 +25,7 @@ class BookingTypeHasStatusSeeder extends Seeder
     private array $barberStatusIds = [
         StatusBookingEnum::RECEIVED->value,
         StatusBookingEnum::CANCELED_BY_USER->value,
+        StatusBookingEnum::CANCELED_BY_APPROVER->value,
         StatusBookingEnum::APPROVED_BY_BARBER->value,
         StatusBookingEnum::CANCELED_BY_BARBER->value,
         StatusBookingEnum::CANCELED_BY_CHANGING_TIME->value,
@@ -89,6 +90,10 @@ class BookingTypeHasStatusSeeder extends Seeder
 
         if (in_array($bookingTypeId, BookingTypeEnum::waitingForExternalPartyBookingTypeIds(), true)) {
             $extra[] = StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value;
+        }
+
+        if (in_array($bookingTypeId, BookingTypeEnum::cancellationApprovalBookingTypeIds(), true)) {
+            $extra[] = StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
         }
 
         return $extra;

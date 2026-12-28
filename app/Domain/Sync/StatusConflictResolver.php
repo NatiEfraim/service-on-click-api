@@ -11,15 +11,23 @@ final class StatusConflictResolver
     public const APPLY = 'apply';
     public const STALE = 'stale';
     public const CONFLICT = 'conflict';
+    public const KEEP = 'keep';
 
-    public static function resolve(?int $base, int $local, int $incoming, ?int $incomingAt, ?int $localChangedAt, string $localSource): string
+    public static function resolve(?int $base, int $local, int $incoming, ?int $incomingAt, ?int $localChangedAt, string $localSource, bool $isAppointment = false): string
     {
-        if ($base !== null && $incoming === $base) {
+        $asksToCancel = $incoming === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
+        $asksAgain = $asksToCancel && $incomingAt !== null && $localChangedAt !== null && $incomingAt > $localChangedAt;
+
+        if ($base !== null && $incoming === $base && !$asksAgain) {
             return self::NOOP;
         }
 
         if ($incoming === $local) {
             return self::CONFIRM;
+        }
+
+        if ($asksToCancel) {
+            return StatusBookingEnum::from($local)->isTerminal() ? self::KEEP : self::APPLY;
         }
 
         if ($incoming === StatusBookingEnum::CANCELED_BY_USER->value) {
@@ -28,6 +36,10 @@ final class StatusConflictResolver
 
         if ($incoming === StatusBookingEnum::COMPLETED->value && in_array($local, [StatusBookingEnum::APPROVED->value, StatusBookingEnum::APPROVED_BY_BARBER->value], true)) {
             return self::APPLY;
+        }
+
+        if ($isAppointment && ($outcome = self::resolveAppointment($local, $incoming)) !== null) {
+            return $outcome;
         }
 
         $localMovedSinceBase = $localSource !== 'external' && $base !== $local;
@@ -41,6 +53,15 @@ final class StatusConflictResolver
         }
 
         return self::CONFLICT;
+    }
+
+    private static function resolveAppointment(int $local, int $incoming): ?string
+    {
+        if (StatusBookingEnum::from($incoming)->isTerminal()) {
+            return self::APPLY;
+        }
+
+        return StatusBookingEnum::from($local)->isTerminal() ? self::KEEP : null;
     }
 
     private static function isDecision(StatusBookingEnum $status): bool
