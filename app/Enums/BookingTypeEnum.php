@@ -460,6 +460,11 @@ enum BookingTypeEnum
         return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::waitingForExternalPartyCases())));
     }
 
+    public static function externalPartyWaitKeepsStageBookingTypeIds(): array
+    {
+        return self::controlOfficerBookingTypeIds();
+    }
+
     public static function campCommandCases(): array
     {
         return [

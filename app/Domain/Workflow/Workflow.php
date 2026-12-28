@@ -219,7 +219,7 @@ final class Workflow
         $belowTheApprover = in_array($stage, [BookingStageEnum::CONTROL_OFFICER, BookingStageEnum::VICE_APPROVER], true);
 
         if ((!empty($flags['isApprover']) || !empty($flags['isAdmin'])) && $belowTheApprover) {
-            $moves = [...$moves, ...$this->finalDecisionMoves(), ...$this->externalPartyMoves($bookingTypeId)];
+            $moves = [...$moves, ...$this->finalDecisionMoves(), ...$this->externalPartyMoves($hold ?? $current, $bookingTypeId)];
         }
 
         return $moves;
@@ -231,7 +231,7 @@ final class Workflow
             ['status' => Status::CONTROL_OFFICER_APPROVED, 'label' => 'אישור והעברה לגורם המטפל'],
             ['status' => Status::CONTROL_OFFICER_REJECTED, 'label' => 'דחייה'],
             ...$this->holdMoves($except, $bookingTypeId),
-            ...$this->externalPartyMoves($bookingTypeId),
+            ...$this->externalPartyMoves($except, $bookingTypeId),
         ];
     }
 
@@ -241,13 +241,13 @@ final class Workflow
             ['status' => Status::VICE_APPROVER_APPROVED, 'label' => 'אישור והעברה למפקד התחום'],
             ['status' => Status::VICE_APPROVER_REJECTED, 'label' => 'דחייה'],
             ...$this->holdMoves($except, $bookingTypeId),
-            ...$this->externalPartyMoves($bookingTypeId),
+            ...$this->externalPartyMoves($except, $bookingTypeId),
         ];
     }
 
     private function approverMoves(Status $except, int $bookingTypeId): array
     {
-        return [...$this->finalDecisionMoves(), ...$this->holdMoves($except, $bookingTypeId), ...$this->externalPartyMoves($bookingTypeId)];
+        return [...$this->finalDecisionMoves(), ...$this->holdMoves($except, $bookingTypeId), ...$this->externalPartyMoves($except, $bookingTypeId)];
     }
 
     private function finalDecisionMoves(): array
@@ -280,9 +280,9 @@ final class Workflow
         return $moves;
     }
 
-    private function externalPartyMoves(int $bookingTypeId): array
+    private function externalPartyMoves(Status $except, int $bookingTypeId): array
     {
-        if (!$this->hasWaitingForExternalParty($bookingTypeId)) {
+        if ($except === Status::WAITING_FOR_EXTERNAL_PARTY || !$this->hasWaitingForExternalParty($bookingTypeId)) {
             return [];
         }
 

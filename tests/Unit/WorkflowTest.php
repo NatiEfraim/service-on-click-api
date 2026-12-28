@@ -71,6 +71,29 @@ class WorkflowTest extends TestCase
         $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1', 'infosec_officer_15'], 1));
     }
 
+    public function test_a_booking_that_waits_for_an_external_party_keeps_the_moves_of_its_stage(): void
+    {
+        $workflow = new Workflow(controlOfficerBookingTypeIds: [8, 10], transportationBookingTypeId: 8, barberBookingTypeId: 5, waitingForExternalPartyBookingTypeIds: [8, 10, 11]);
+        $wait = S::WAITING_FOR_EXTERNAL_PARTY;
+        $food = ['out_unit_food_control_officer_10', 'vice_approver_10', 'approver_10'];
+
+        // $from is where the booking is parked, 19 the hold it is on: the moves of that stage without 19 itself.
+        foreach ([[S::RECEIVED, [[17, 18], [15, 16], [3, 4]]], [S::CONTROL_OFFICER_APPROVED, [[], [15, 16], [3, 4]]], [S::VICE_APPROVER_APPROVED, [[], [], [3, 4]]]] as [$parked, $expected]) {
+            foreach ($food as $index => $permission) {
+                $this->assertSame($expected[$index], $this->targets($parked, [$permission], 10, $workflow, $wait), "{$permission} at {$parked->name}");
+            }
+        }
+
+        // Transportation keeps its supplier holds too; without the wait 19 is offered as before.
+        $this->assertSame([17, 18, 8, 9, 10], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow, $wait));
+        $this->assertSame([17, 18, 8, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow));
+        $this->assertSame([17, 18, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow, S::PENDING_FILE));
+
+        // A type that stands at 19 itself (no control officer) is the approver's alone.
+        $this->assertSame([], $this->targets($wait, ['vice_approver_11'], 11, $workflow));
+        $this->assertSame([3, 4], $this->targets($wait, ['approver_11'], 11, $workflow));
+    }
+
     public function test_the_approver_decides_once_the_vice_approver_has_answered(): void
     {
         $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_1'], 1));

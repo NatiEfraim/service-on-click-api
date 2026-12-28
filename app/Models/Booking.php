@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BookingTypeEnum;
 use App\Enums\StatusBookingEnum;
 use App\Support\AccessScope;
 use App\Support\JsonTimestamp;
@@ -149,9 +150,19 @@ class Booking extends Model
         return StatusBookingEnum::from((int) $this->status_id);
     }
 
+    public function waitsForExternalPartyAtItsStage(): bool
+    {
+        return $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
+            && in_array((int) $this->booking_type_id, BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds(), true);
+    }
+
     public function positionStatus(): StatusBookingEnum
     {
         $status = $this->statusEnum();
+
+        if ($this->waitsForExternalPartyAtItsStage()) {
+            return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
+        }
 
         if (!$status->isPendingForSupplier() || $this->parked_status_id === null) {
             return $status;
@@ -164,7 +175,7 @@ class Booking extends Model
     {
         $status = $this->statusEnum();
 
-        return $status->isPendingForSupplier() ? $status : null;
+        return $status->isPendingForSupplier() || $this->waitsForExternalPartyAtItsStage() ? $status : null;
     }
 
     public function parkedStatusFor(StatusBookingEnum $target): ?int
@@ -173,20 +184,21 @@ class Booking extends Model
             return null;
         }
 
-        $status = $this->statusEnum();
+        $position = $this->positionStatus();
 
-        if ($status->isPendingForSupplier()) {
-            return $this->parked_status_id === null ? null : (int) $this->parked_status_id;
-        }
-
-        return $status->canBeParked() ? $status->value : null;
+        return $position->canBeParked() ? $position->value : null;
     }
 
     public static function positionSql(): string
     {
         $holds = implode(', ', StatusBookingEnum::holdIds());
+        $received = StatusBookingEnum::RECEIVED->value;
+        $externalPartyWait = StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value;
+        $keepStageTypeIds = implode(', ', BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds() ?: [0]);
 
-        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id ELSE bookings.status_id END";
+        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id"
+            . " WHEN bookings.status_id = {$externalPartyWait} AND bookings.booking_type_id IN ({$keepStageTypeIds}) THEN COALESCE(bookings.parked_status_id, {$received})"
+            . ' ELSE bookings.status_id END';
     }
 
     public function scopeAtPosition(Builder $query, array $statusIds): Builder

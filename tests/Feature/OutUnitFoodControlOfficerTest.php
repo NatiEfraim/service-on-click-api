@@ -18,7 +18,8 @@ use Illuminate\Testing\TestResponse;
  * moved it from in-unit, which is back on the standard route): רמ"ד תו"ב (role 7, out_unit_food_control_officer_10)
  * answers first (17/18), the vice approver passes it on (15/16), the approver decides - without the supplier holds,
  * which stay transportation-only. And status 19 (ממתין לגורם חיצוני, types 3/4/8/10/11/13): every managing role may
- * park a booking there, only the approver or the admin closes it (3/4), nothing moves back.
+ * park a booking there. On the two types with a רמ"ד תו"ב (8 and 10) it only waits: the booking stays at the stage that
+ * sent it and no stage is skipped (2026-12-27). On the other four only the approver or the admin closes it (3/4).
  */
 class OutUnitFoodControlOfficerTest extends HatchTestCase
 {
@@ -126,58 +127,132 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
 
     //----------------------------- Status 19: ממתין לגורם חיצוני ------------------------//
 
-    public function test_parked_for_an_external_party_only_the_approver_or_the_admin_closes(): void
+    public function test_the_external_wait_keeps_the_booking_at_the_stage_that_sent_it(): void
     {
         $booking = $this->booking();
         $officer = $this->controlOfficer();
 
-        // The control officer parks the booking for an outside party's answer.
+        // The control officer sends it to wait for an outside party: it is still their turn, with every button but 19 itself.
         $this->move($officer, 19, 1)->assertOk()->assertJsonPath('data.status_id', 19);
 
         $booking = $booking->fresh();
-        $this->assertSame(19, (int) $booking->status_id);
-        // The park RECORDS where it was sent from (the screens draw the timeline split from it); the turn still moves on -
-        // 19 is not a hold, so positionStatus() ignores the park and the approver is next.
-        $this->assertSame(1, (int) $booking->parked_status_id, 'entered the external wait from the officer stage');
+        $this->assertSame([19, 1], [(int) $booking->status_id, (int) $booking->parked_status_id]);
         $this->assertFalse($booking->is_status_exported, 'the next round of the r2b status file carries it');
         $this->assertSame(14, (int) ApplicationLog::where('booking_id', $booking->id)->latest('id')->value('action_type_id'), 'move_to_waiting_external_party');
 
-        // Only the approver and the admin act now: the final approval or the final rejection, nothing back, no re-park.
-        $this->assertSame('external_party', $this->row(self::APPROVER)['stage']);
-        $this->assertSame(1, $this->row(self::APPROVER)['parked_status_id'], 'the list rows carry where it was parked from');
+        $row = $this->row($officer);
+        $this->assertSame([19, 1, 'control_officer'], [$row['status_id'], $row['parked_status_id'], $row['stage']]);
+        $this->assertSame([17, 18], $this->buttons($officer));
+        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER), 'may take it over, as before the wait');
+        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
+        $this->assertSame([17, 18, 3, 4], $this->buttons(self::ADMIN));
+        $this->assertTrue($this->mayEditValues($officer, self::SERIAL));
+        $this->assertFalse($this->mayEditValues(self::APPROVER, self::SERIAL), 'not the approver\'s turn yet');
+        $this->move($officer, 19, 2)->assertForbidden();
+
+        // The officer answers: on to the vice approver, who may send it to wait again - from their own stage this time.
+        $this->move($officer, 17, 2)->assertOk();
+        $this->assertNull($booking->fresh()->parked_status_id, 'leaving the wait clears the park');
+        $this->move(self::VICE_APPROVER, 19, 3)->assertOk();
+        $this->assertSame(17, (int) $booking->fresh()->parked_status_id);
+        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
+        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
+        $this->assertSame([15, 16, 3, 4], $this->buttons(self::ADMIN));
+        $this->assertNull($this->row($officer), 'the control officer has already answered');
+        $this->move($officer, 17, 4)->assertNotFound();
+
+        // And the approver, at the last stage.
+        $this->move(self::VICE_APPROVER, 15, 4)->assertOk();
+        $this->move(self::APPROVER, 19, 5)->assertOk();
+        $this->assertSame(15, (int) $booking->fresh()->parked_status_id);
+        $this->assertSame('approver', $this->row(self::APPROVER)['stage']);
         $this->assertSame([3, 4], $this->buttons(self::APPROVER));
         $this->assertSame([3, 4], $this->buttons(self::ADMIN));
+        $this->assertNull($this->row(self::VICE_APPROVER));
+        $this->move(self::VICE_APPROVER, 15, 6)->assertNotFound();
 
-        // The external wait is past the lower stages: the booking leaves the vice approver's and the officer's view entirely.
-        $this->move(self::VICE_APPROVER, 15, 2)->assertNotFound();
-        $this->move($officer, 17, 2)->assertNotFound();
-        $this->assertNull($this->row($officer));
-        $this->move(self::APPROVER, 1, 2)->assertForbidden();
-        $this->move(self::APPROVER, 19, 2)->assertForbidden();
-
-        $this->assertTrue($this->mayEditValues(self::APPROVER, self::SERIAL), 'the managing roles may still correct values at 19');
-        $this->assertFalse($this->mayEditValues(self::VICE_APPROVER, self::SERIAL));
-
-        $this->move(self::APPROVER, 3, 2)->assertOk();
-        $booking = $booking->fresh();
-        $this->assertSame(3, (int) $booking->status_id);
-        $this->assertNull($booking->parked_status_id, 'closing the external wait clears the park');
+        $this->move(self::APPROVER, 3, 6)->assertOk();
+        $this->assertSame([3, null], [(int) $booking->fresh()->status_id, $booking->fresh()->parked_status_id]);
+        $this->assertSame([19, 17, 19, 15, 19, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
     }
 
-    public function test_a_transportation_hold_moved_to_the_external_wait_keeps_the_park(): void
+    public function test_a_wait_with_no_known_origin_stands_at_the_first_stage(): void
+    {
+        // A booking whose first file from the mobile app already carries 19: nobody has answered it yet as far as the web knows.
+        $this->booking(19);
+        $officer = $this->controlOfficer();
+
+        $this->assertSame('control_officer', $this->row($officer)['stage']);
+        $this->assertSame([17, 18], $this->buttons($officer));
+        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
+    }
+
+    public function test_transportation_keeps_its_stage_between_the_supplier_holds_and_the_external_wait(): void
     {
         // A transportation booking on a supplier hold, parked at the vice approver's stage.
         $booking = $this->booking(9, 8, ['parked_status_id' => 17]);
 
-        // The admin may park it for the external party straight from the hold; the park travels with it (the station that
-        // held it is the timeline's split point) - but from 19 only 3/4 follow, exactly as before.
-        $this->assertContains(19, $this->buttons(self::ADMIN));
-        $this->move(self::ADMIN, 19, 1)->assertOk();
+        $this->move(self::VICE_APPROVER, 19, 1)->assertOk();
+        $this->assertSame([19, 17], [(int) $booking->fresh()->status_id, (int) $booking->fresh()->parked_status_id]);
+        $this->assertSame([15, 16, 8, 9, 10], $this->buttons(self::VICE_APPROVER), 'still their turn, the holds included');
+        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
+        $this->assertSame([15, 16, 8, 9, 10, 3, 4], $this->buttons(self::ADMIN));
 
-        $booking = $booking->fresh();
-        $this->assertSame(19, (int) $booking->status_id);
-        $this->assertSame(17, (int) $booking->parked_status_id, 'the hold was parked at 17 - the external wait keeps that origin');
-        $this->assertSame([3, 4], $this->buttons(self::APPROVER), 'no way back to the holds from the external wait');
+        $this->move(self::VICE_APPROVER, 8, 2)->assertOk();
+        $this->assertSame([8, 17], [(int) $booking->fresh()->status_id, (int) $booking->fresh()->parked_status_id], 'back to a hold: the same stage');
+        $this->assertSame([15, 16, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+
+        $this->move(self::VICE_APPROVER, 15, 3)->assertOk();
+        $this->assertNull($booking->fresh()->parked_status_id);
+    }
+
+    public function test_the_types_without_a_control_officer_still_go_to_the_approver_from_the_external_wait(): void
+    {
+        foreach ([3, 4, 11, 13] as $index => $bookingTypeId) {
+            $serial = self::SERIAL + 1 + $index;
+            $booking = $this->booking(1, $bookingTypeId, ['serial_number' => $serial]);
+
+            $this->move(self::ADMIN, 19, 1, null, $serial)->assertOk();
+            $this->assertSame(1, (int) $booking->fresh()->parked_status_id, "type {$bookingTypeId}");
+            $this->assertSame('external_party', $this->row(self::ADMIN, $serial)['stage'], "type {$bookingTypeId}");
+            $this->assertSame([3, 4], $this->buttons(self::ADMIN, $serial), "type {$bookingTypeId}");
+            $this->assertFalse($this->mayEditValues(self::VICE_APPROVER, $serial), "type {$bookingTypeId}");
+        }
+    }
+
+    public function test_the_lists_and_the_counts_find_the_waiting_booking_at_its_stage(): void
+    {
+        $this->booking(19, 10, ['parked_status_id' => 17]);
+        $this->booking(19, 11, ['parked_status_id' => 1, 'serial_number' => self::SERIAL + 1]);
+
+        $found = fn (string $query): array => $this->as(self::ADMIN)->getJson(self::LIST . '?ids=' . self::SERIAL . ',' . (self::SERIAL + 1) . '&' . $query)->assertOk()->json('data.*.serial_number');
+
+        $this->assertSame([self::SERIAL], $found('stage=vice_approver'));
+        $this->assertSame([self::SERIAL + 1], $found('stage=external_party'), 'only the type that leaves its stage');
+        $this->assertEqualsCanonicalizing([self::SERIAL, self::SERIAL + 1], $found('statuses=19'));
+        $this->assertContains(self::SERIAL, $this->as(self::VICE_APPROVER)->getJson(self::LIST . '?mine=1&per_page=100&types=10')->assertOk()->json('data.*.serial_number'), 'waits for the vice approver');
+    }
+
+    public function test_the_position_in_sql_is_the_position_of_the_model(): void
+    {
+        $serial = self::SERIAL + 100;
+
+        foreach ([1, 3, 8, 10, 11] as $bookingTypeId) {
+            foreach ([1, 17, 15, 8, 9, 10, 19, 3, 4] as $statusId) {
+                foreach ([null, 1, 14, 15] as $parkedStatusId) {
+                    $this->booking($statusId, $bookingTypeId, ['parked_status_id' => $parkedStatusId, 'serial_number' => $serial++]);
+                }
+            }
+        }
+
+        $bookings = Booking::query()->where('serial_number', '>=', self::SERIAL + 100)->select('*')->selectRaw(Booking::positionSql() . ' AS position_status_id')->get();
+        $this->assertCount(180, $bookings);
+
+        foreach ($bookings as $booking) {
+            $this->assertSame($booking->positionStatus()->value, (int) $booking->position_status_id, "type {$booking->booking_type_id}, status {$booking->status_id}, parked " . ($booking->parked_status_id ?? 'null'));
+        }
     }
 
     //----------------------------- The users file and the mirror fields ------------------------//
