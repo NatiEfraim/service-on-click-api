@@ -6,6 +6,8 @@ use App\Enums\RoleEnum;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\User;
+use Database\Seeders\ProdSeeders\RoleAndPermissionSeeder;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -199,5 +201,19 @@ class PermissionRulesTest extends ManagementTestCase
 
         // Idempotent.
         $this->artisan('permissions:prune-invalid --apply')->expectsOutputToContain('No invalid permission')->assertExitCode(0);
+    }
+
+    //----------------------------- The role seeder ------------------------------//
+
+    public function test_the_role_seeder_removes_an_outdated_permission_with_its_grants(): void
+    {
+        $user = $this->stray(self::INFOSEC_OFFICER, 'infosec_officer_1');
+        $outdatedId = Permission::where('name', 'infosec_officer_1')->value('id');
+
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertDatabaseMissing('permissions', ['id' => $outdatedId]);
+        $this->assertSame(0, DB::table('model_has_permissions')->where('permission_id', $outdatedId)->count(), 'nobody keeps it');
+        $this->assertContains('infosec_officer_15', $user->fresh()->getDirectPermissions()->pluck('name')->all(), 'the real grants stay');
     }
 }

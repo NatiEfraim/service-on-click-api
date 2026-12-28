@@ -113,7 +113,7 @@ class RoleAndPermissionSeeder extends Seeder
 
         foreach (Permission::query()->where('guard_name', self::GUARD_NAME)->get() as $permission) {
             if (PermissionEnum::parsePermissionName($permission->name) !== null && !isset($expected[$permission->name])) {
-                $permission->delete();
+                Permission::query()->whereKey($permission->id)->delete();
             }
         }
     }
