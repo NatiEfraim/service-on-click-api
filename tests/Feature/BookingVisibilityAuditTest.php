@@ -52,6 +52,9 @@ class BookingVisibilityAuditTest extends ManagementTestCase
 
     public function test_barber_orders_and_date_counts_exclude_other_units_and_unmanaged_types(): void
     {
+        // The seeded haircuts stand on the days after today, and one of them may be this day.
+        BarberBooking::query()->delete();
+
         $local = $this->booking();
         $foreign = $this->booking(['unit_id' => 2]);
         foreach ([$local, $foreign] as $booking) {

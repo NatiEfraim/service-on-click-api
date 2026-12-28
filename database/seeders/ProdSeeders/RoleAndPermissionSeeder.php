@@ -25,6 +25,7 @@ class RoleAndPermissionSeeder extends Seeder
         RoleEnum::USER,
         RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
         RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
+        RoleEnum::BARBER,
         RoleEnum::INFOSEC_OFFICER,
         RoleEnum::ICT_HANDLER,
         RoleEnum::DEPARTMENT_SECURITY_OFFICER,
@@ -113,7 +114,7 @@ class RoleAndPermissionSeeder extends Seeder
 
         foreach (Permission::query()->where('guard_name', self::GUARD_NAME)->get() as $permission) {
             if (PermissionEnum::parsePermissionName($permission->name) !== null && !isset($expected[$permission->name])) {
-                $permission->delete();
+                Permission::query()->whereKey($permission->id)->delete();
             }
         }
     }

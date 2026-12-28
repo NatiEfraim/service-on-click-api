@@ -151,7 +151,6 @@ class BookingSuperAdminManagementController extends Controller
     {
         $result = $this->bookingSuperAdminManagementService->getAdmins(
             identifier: $request->query('identifier'),
-            filters: \App\Support\PeopleFilter::from($request),
         );
 
         if ($result instanceof HttpStatusCodeEnum) {

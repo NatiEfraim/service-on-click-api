@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Domain\Org\VaticanPlacement;
 use App\Models\FormField;
 use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
@@ -54,8 +53,15 @@ class RequesterFormResource extends JsonResource
     {
         if ($source === 'units') {
             return self::wiredUnits($bookingTypeId)
-                ->map(fn (\App\Models\Unit $unit): array => self::liveOption($unit->displayName(), $unit->name))
-                ->values()->all();
+                ->map(fn (\App\Models\Unit $unit): array => [
+                    'id'           => $unit->displayName(),
+                    'name'         => $unit->displayName(),
+                    'code'         => $unit->name,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
         }
 
         if ($source === 'unit_departments') {
@@ -64,41 +70,20 @@ class RequesterFormResource extends JsonResource
 
             return self::wiredDepartmentsQuery($bookingTypeId, $unitNames->keys()->all())
                 ->orderBy('unit_id')->orderBy('name')->get()
-                ->map(fn (\App\Models\Department $department): array => self::departmentOption($department, $unitNames[(int) $department->unit_id] ?? null))
-                ->values()->all();
-        }
-
-        if ($source === VaticanPlacement::UNITS) {
-            return VaticanPlacement::units()
-                ->map(fn (\App\Models\Unit $unit): array => self::liveOption((string) $unit->vatican_name, $unit->vatican_id))
-                ->all();
-        }
-
-        if ($source === VaticanPlacement::DEPARTMENTS) {
-            return VaticanPlacement::departments()
-                ->map(fn (\App\Models\Department $department): array => self::departmentOption($department, $department->unit->vatican_name))
-                ->all();
+                ->map(fn (\App\Models\Department $department): array => [
+                    'id'           => $department->name,
+                    'name'         => $department->name,
+                    'code'         => $department->applicationName(),
+                    'unit_id'      => (int) $department->unit_id,
+                    'unit_name'    => $unitNames[(int) $department->unit_id] ?? null,
+                    'is_input'     => false,
+                    'has_category' => false,
+                    'field_type'   => null,
+                    'children'     => null,
+                ])->values()->all();
         }
 
         return null;
-    }
-
-    private static function liveOption(string $name, ?string $code): array
-    {
-        return [
-            'id'           => $name,
-            'name'         => $name,
-            'code'         => $code,
-            'is_input'     => false,
-            'has_category' => false,
-            'field_type'   => null,
-            'children'     => null,
-        ];
-    }
-
-    private static function departmentOption(\App\Models\Department $department, ?string $unitName): array
-    {
-        return [...self::liveOption($department->name, $department->applicationName()), 'unit_id' => (int) $department->unit_id, 'unit_name' => $unitName];
     }
 
     public static function wiredUnits(int $bookingTypeId)

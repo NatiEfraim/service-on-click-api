@@ -47,9 +47,10 @@ class DatabaseStructureTest extends ManagementTestCase
         $expected = [];
 
         foreach (self::LEGACY_TYPE_IDS as $id) {
-            $expected[$id] = $id === 5 ? ['admin_', 'approver_', 'user_'] : ['admin_', 'approver_', 'vice_approver_', 'user_'];
+            $expected[$id] = ['admin_', 'approver_', 'vice_approver_', 'user_'];
         }
 
+        $expected[5][] = 'barber_';
         $expected[8][] = 'transportation_control_officer_';
         $expected[10][] = 'out_unit_food_control_officer_';
         // The clearance grant has a route of its own: its requester, its owner, its coordinator and the commander of
@@ -75,7 +76,7 @@ class DatabaseStructureTest extends ManagementTestCase
     {
         $roles = DB::table('roles')->orderBy('id')->pluck('name', 'id')->all();
 
-        // Ids 1-7 are shared with the mobile app; each web system owns a role block: ביטחון מידע 101-149, תקשוב 151-199.
+        // Ids 1-8 are shared with the mobile app; each web system owns a role block: ביטחון מידע 101-149, תקשוב 151-199.
         $this->assertSame([
             RoleEnum::SUPER_ADMIN->value => 'super_admin',
             RoleEnum::ADMIN->value => 'admin',
@@ -84,6 +85,7 @@ class DatabaseStructureTest extends ManagementTestCase
             RoleEnum::USER->value => 'user',
             RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value => 'transportation_control_officer',
             RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value => 'out_unit_food_control_officer',
+            RoleEnum::BARBER->value => 'barber',
             RoleEnum::INFOSEC_OFFICER->value => 'infosec_officer',
             RoleEnum::ADMIN_INFOSEC->value => 'admin_infosec',
             RoleEnum::DEPARTMENT_SECURITY_OFFICER->value => 'department_security_officer',
@@ -93,6 +95,7 @@ class DatabaseStructureTest extends ManagementTestCase
         ], $roles);
 
         $this->assertSame(7, RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value, 'shared with the mobile app - never renumber');
+        $this->assertSame(8, RoleEnum::BARBER->value, 'shared with the mobile app - never renumber');
         $this->assertSame(101, RoleEnum::INFOSEC_OFFICER->value, 'the ביטחון מידע role block starts at 101');
         $this->assertSame(151, RoleEnum::ICT_HANDLER->value, 'the תקשוב role block starts at 151');
         $this->assertSame(152, RoleEnum::ADMIN_ICT->value, 'the ICT desk commander lives in the תקשוב block');
@@ -120,12 +123,12 @@ class DatabaseStructureTest extends ManagementTestCase
             }
         }
 
-        $this->assertNotContains('vice_approver_5', $permissions, 'no vice approver on the barber type');
+        $this->assertSame(['barber_5'], array_values(array_filter($permissions, fn (string $name): bool => str_starts_with($name, 'barber_'))), 'only the barber type has a barber');
         $this->assertNotContains('user_14', $permissions, 'the clearance grant is submitted by its own role, not the plain user');
         $this->assertNotContains('admin_14', $permissions, 'nothing of the approver chain on a route type');
         $this->assertNotContains('ict_handler_20', $permissions, 'the old single-handler role of the ICT types is gone');
         $this->assertNotContains('infosec_officer_20', $permissions, 'the officer gates only the two types that need them');
-        $this->assertSame(70, $count);
+        $this->assertSame(72, $count);
         $this->assertCount($count, $permissions);
     }
 
@@ -162,18 +165,18 @@ class DatabaseStructureTest extends ManagementTestCase
 
     public function test_seeding_the_roles_of_the_types_again_drops_the_ones_a_type_no_longer_has(): void
     {
-        // A database seeded before the barber route changed still links the vice approver to the barber type; one seeded before the
-        // clearance grant got its own route still links the plain user to it.
+        // A link no type has any more: a control officer of the barber type. A database seeded before the clearance grant got its
+        // own route still links the plain user to it.
         DB::table('booking_type_has_roles')->insert([
-            ['booking_type_id' => 5, 'role_id' => RoleEnum::VICE_APPROVER->value, 'created_at' => now(), 'updated_at' => now()],
+            ['booking_type_id' => 5, 'role_id' => RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value, 'created_at' => now(), 'updated_at' => now()],
             ['booking_type_id' => 14, 'role_id' => RoleEnum::USER->value, 'created_at' => now(), 'updated_at' => now()],
         ]);
-        $this->assertSame(4, DB::table('booking_type_has_roles')->where('booking_type_id', 5)->count());
+        $this->assertSame(6, DB::table('booking_type_has_roles')->where('booking_type_id', 5)->count());
 
         $this->seed(BookingTypeHasRoleSeeder::class);
 
         $this->assertSame(
-            [RoleEnum::ADMIN->value, RoleEnum::APPROVER->value, RoleEnum::USER->value],
+            [RoleEnum::ADMIN->value, RoleEnum::APPROVER->value, RoleEnum::VICE_APPROVER->value, RoleEnum::USER->value, RoleEnum::BARBER->value],
             DB::table('booking_type_has_roles')->where('booking_type_id', 5)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all()
         );
         $this->assertSame(
@@ -183,21 +186,21 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 8)->count(), 'the other types keep their roles');
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 10)->count(), 'out-unit food has the control officer since the flow switch');
         $this->assertSame(4, DB::table('booking_type_has_roles')->where('booking_type_id', 11)->count(), 'in-unit food is back on the standard roles');
-        $this->assertSame(70, DB::table('booking_type_has_roles')->count());
+        $this->assertSame(72, DB::table('booking_type_has_roles')->count());
     }
 
     public function test_each_booking_type_can_reach_its_own_statuses(): void
     {
-        // 19 shared with the mobile app (waiting_for_external_party included), 5 of the clearance grant route
+        // 20 shared with the mobile app (waiting_for_cancellation_approval included), 5 of the clearance grant route
         // (101-105, the ביטחון מידע status block) and 2 of the ICT service desk route (151 and the gate's 152).
-        $this->assertSame(26, DB::table('statuses')->count());
+        $this->assertSame(27, DB::table('statuses')->count());
         $this->assertSame([101, 102, 103, 104, 105, 151, 152], DB::table('statuses')->where('id', '>=', 100)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all());
-        $this->assertSame(18, DB::table('action_types')->count());
+        $this->assertSame(21, DB::table('action_types')->count());
 
-        // Status 19 reaches types 3, 4, 8, 10, 11, 13; the control officer's 17/18 reach 8 and 10 (the 2026-11-25
+        // Status 19 reaches types 3, 4, 8, 10, 11, 13, status 20 the two food types; the control officer's 17/18 reach 8 and 10 (the 2026-11-25
         // flow switch moved them from in-unit 11); an ICT type reaches the service desk route's five statuses
         // (1, 151, 5, 7, 6), and a gated one two more - the gate (152) and its refusal (4).
-        $expectedCounts = [1 => 8, 2 => 8, 3 => 9, 4 => 9, 5 => 5, 8 => 14, 10 => 11, 11 => 9, 13 => 9, 14 => 6, 15 => 8, 20 => 5, 24 => 7, 25 => 5, 26 => 7];
+        $expectedCounts = [1 => 8, 2 => 8, 3 => 9, 4 => 9, 5 => 6, 8 => 14, 10 => 12, 11 => 10, 13 => 9, 14 => 6, 15 => 8, 20 => 5, 24 => 7, 25 => 5, 26 => 7];
 
         foreach ($expectedCounts as $bookingTypeId => $count) {
             $this->assertSame(
@@ -214,12 +217,11 @@ class DatabaseStructureTest extends ManagementTestCase
         return DB::table('booking_type_has_statuses')->where('booking_type_id', $bookingTypeId)->orderBy('status_id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all();
     }
 
-    /** The barber route has one step - the barber's answer (11, 12) - plus the schedule change (13) and the requester's cancel (6): no statuses of the approver chain. */
+    /** The barber's answer (11, 12), the cancellation by the people above (7), by the requester (6) and by a change of the schedule (13): no statuses of the approver chain. */
     public function test_the_barber_booking_has_only_its_own_statuses(): void
     {
-        $this->assertSame([1, 6, 11, 12, 13], $this->statusIdsOf(5));
-        // This is what the barber's dashboard lists, so the vice approver's and the approver's statuses are not on it.
-        $this->assertSame([], array_values(array_intersect($this->statusIdsOf(5), [2, 3, 4, 5, 7, 15, 16, 17, 18])));
+        // This is what the barber's dashboard lists, so the vice approver's and the approver's answers are not on it.
+        $this->assertSame([1, 6, 7, 11, 12, 13], $this->statusIdsOf(5));
         $this->assertSame([1, 3, 4, 5, 6, 7, 15, 16], $this->statusIdsOf(1), 'the standard route is untouched');
     }
 
@@ -239,16 +241,16 @@ class DatabaseStructureTest extends ManagementTestCase
             ['booking_type_id' => 5, 'status_id' => 15, 'created_at' => now(), 'updated_at' => now()],
             ['booking_type_id' => 14, 'status_id' => 1, 'created_at' => now(), 'updated_at' => now()],
         ]);
-        $this->assertSame([1, 3, 6, 11, 12, 13, 15], $this->statusIdsOf(5));
+        $this->assertSame([1, 3, 6, 7, 11, 12, 13, 15], $this->statusIdsOf(5));
 
         $this->seed(BookingTypeHasStatusSeeder::class);
 
-        $this->assertSame([1, 6, 11, 12, 13], $this->statusIdsOf(5));
+        $this->assertSame([1, 6, 7, 11, 12, 13], $this->statusIdsOf(5));
         $this->assertSame([4, 101, 102, 103, 104, 105], $this->statusIdsOf(14));
         $this->assertSame(8, count($this->statusIdsOf(1)));
         $this->assertSame(14, count($this->statusIdsOf(8)));
-        $this->assertSame([1, 3, 4, 5, 6, 7, 15, 16, 17, 18, 19], $this->statusIdsOf(10), 'out-unit food: the control officer stage and the external wait (the flow switch)');
-        $this->assertSame([1, 3, 4, 5, 6, 7, 15, 16, 19], $this->statusIdsOf(11), 'in-unit food: back on the standard route, the external wait kept');
+        $this->assertSame([1, 3, 4, 5, 6, 7, 15, 16, 17, 18, 19, 20], $this->statusIdsOf(10), 'out-unit food: the control officer stage, the external wait and the request to cancel');
+        $this->assertSame([1, 3, 4, 5, 6, 7, 15, 16, 19, 20], $this->statusIdsOf(11), 'in-unit food: the standard route, the external wait and the request to cancel');
     }
 
     /** The management layer's columns are part of the create-table migrations (the development database is rebuilt with run:all), and its tables exist. */

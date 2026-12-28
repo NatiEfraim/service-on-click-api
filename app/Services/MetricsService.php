@@ -46,12 +46,27 @@ class MetricsService
             $byType[$bookingTypeId] = ($byType[$bookingTypeId] ?? 0) + $total;
             $byTypeStage[$bookingTypeId][$stage->value] = ($byTypeStage[$bookingTypeId][$stage->value] ?? 0) + $total;
 
-            if ($stage !== BookingStageEnum::CLOSED && $workflow->availableActions($position, $scope->actingPermissions, $bookingTypeId, $group->holdStatus()) !== []) {
+            if ($stage !== BookingStageEnum::CLOSED && $workflow->waitsFor($position, $scope->actingPermissions, $bookingTypeId, $group->holdStatus())) {
                 $awaitingMe += $total;
             }
         }
 
         return ['awaiting_me' => ['count' => $awaitingMe], 'by_type' => $byType, 'by_type_stage' => $byTypeStage];
+    }
+
+    private function holders(AccessScope $scope, RoleEnum $role, int $bookingTypeId, ?int $unit): int
+    {
+        $permissionName = $role->toPermissionEnum()->keyForId($bookingTypeId);
+
+        if (Permission::query()->where('name', $permissionName)->doesntExist()) {
+            return 0;
+        }
+
+        return User::query()->permission($permissionName)
+            ->where('is_deleted', false)
+            ->when(!$scope->isSuperAdmin(), fn ($query) => $query->where('unit_id', $scope->user->unit_id))
+            ->when($unit, fn ($query) => $query->where('unit_id', $unit))
+            ->count();
     }
 
     public function bottlenecks(AccessScope $scope, array $filters): array
@@ -138,15 +153,12 @@ class MetricsService
                 $role = $domainHandlers[$row['booking_type_id']]
                     ?? ($stage === BookingStageEnum::CONTROL_OFFICER ? RoleEnum::controlOfficerRoleForBookingType((int) $row['booking_type_id']) : null)
                     ?? $stage->actingRole();
-                $permissionName = $role->toPermissionEnum()->keyForId($row['booking_type_id']);
+                $holders = $this->holders($scope, $role, $row['booking_type_id'], $unit);
 
-                $holders = Permission::query()->where('name', $permissionName)->exists()
-                    ? User::query()->permission($permissionName)
-                        ->where('is_deleted', false)
-                        ->when(!$scope->isSuperAdmin(), fn ($query) => $query->where('unit_id', $scope->user->unit_id))
-                        ->when($unit, fn ($query) => $query->where('unit_id', $unit))
-                        ->count()
-                    : 0;
+                if ($holders === 0 && $stage === BookingStageEnum::BARBER) {
+                    $role = RoleEnum::APPROVER;
+                    $holders = $this->holders($scope, $role, $row['booking_type_id'], $unit);
+                }
 
                 return [...$row, 'role' => $role->getPermissionDisplayName(), 'holders' => $holders, 'per_holder' => $holders ? round($row['open'] / $holders, 1) : null];
             })

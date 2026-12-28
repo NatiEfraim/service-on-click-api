@@ -10,6 +10,8 @@ final class Workflow
 {
     public const COMMENT_MAX_LENGTH = 100;
 
+    public const REFUSED_CANCELLATION_COMMENT_MAX_LENGTH = 86;
+
     public const COMMENT_CHARACTERS = 'א-תA-Za-z0-9 !@#$\'"_.,:/()+-';
     public const COMMENT_REGEX = '~^[' . self::COMMENT_CHARACTERS . ']+$~u';
 
@@ -123,6 +125,7 @@ final class Workflow
             'isControlOfficer' => $has(PermissionEnum::TRANSPORTATION_CONTROL_OFFICER) || $has(PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER),
             'isViceApprover' => $has(PermissionEnum::VICE_APPROVER),
             'isApprover' => $has(PermissionEnum::APPROVER),
+            'isBarber' => $has(PermissionEnum::BARBER),
             'isOfficer' => $has(PermissionEnum::INFOSEC_OFFICER) || $has(PermissionEnum::ADMIN_INFOSEC),
             'isAdmin' => $has(PermissionEnum::ADMIN),
         ];
@@ -138,7 +141,7 @@ final class Workflow
         return in_array($bookingTypeId, $this->waitingForExternalPartyBookingTypeIds, true);
     }
 
-    private function isBarberBooking(int $bookingTypeId): bool
+    public function isBarberBooking(int $bookingTypeId): bool
     {
         return $this->barberBookingTypeId !== null && $bookingTypeId === $this->barberBookingTypeId;
     }
@@ -162,7 +165,7 @@ final class Workflow
             $status->isTerminal() => BookingStageEnum::CLOSED,
             $status === Status::RECEIVED => $this->hasControlOfficerStage($bookingTypeId) ? BookingStageEnum::CONTROL_OFFICER : BookingStageEnum::VICE_APPROVER,
             $status->isWaitingForViceApprover() => BookingStageEnum::VICE_APPROVER,
-            $status->isWaitingForApprover() => BookingStageEnum::APPROVER,
+            $status->isWaitingForApprover(), $status === Status::WAITING_FOR_CANCELLATION_APPROVAL => BookingStageEnum::APPROVER,
             $status === Status::PENDING_FILE => BookingStageEnum::SUPPLIER_FILES,
             $status === Status::PENDING_PROCESSING => BookingStageEnum::SUPPLIER_APPROVAL,
             $status === Status::PENDING_APPROVED => BookingStageEnum::SUPPLIER_NUMBER,
@@ -172,9 +175,14 @@ final class Workflow
         };
     }
 
-    public function allowedTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
+    public function allowedTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null, ?Status $beforeCancellation = null): array
     {
         $transitions = [];
+
+        if ($current === Status::WAITING_FOR_CANCELLATION_APPROVAL) {
+            return $this->cancellationAnswers($flags, $beforeCancellation ?? Status::RECEIVED);
+        }
+
         $moves = [...$this->turnTransitions($current, $flags, $bookingTypeId, $hold), ...$this->skipTransitions($current, $flags, $bookingTypeId, $hold)];
 
         foreach ($moves as $transition) {
@@ -182,6 +190,18 @@ final class Workflow
         }
 
         return array_values($transitions);
+    }
+
+    private function cancellationAnswers(array $flags, Status $beforeCancellation): array
+    {
+        if (empty($flags['isApprover']) && empty($flags['isAdmin'])) {
+            return [];
+        }
+
+        return [
+            ['status' => Status::CANCELED_BY_USER, 'label' => 'אישור הביטול'],
+            ['status' => $beforeCancellation, 'label' => 'דחיית הביטול', 'direction' => Transition::DIRECTION_REJECT, 'comment_required' => true],
+        ];
     }
 
     private function turnTransitions(Status $current, array $flags, int $bookingTypeId, ?Status $hold = null): array
@@ -201,9 +221,9 @@ final class Workflow
             BookingStageEnum::SUPPLIER_APPROVAL,
             BookingStageEnum::SUPPLIER_NUMBER => $isApprover ? $this->approverMoves($except, $bookingTypeId) : [],
             BookingStageEnum::EXTERNAL_PARTY => $isApprover ? $this->finalDecisionMoves() : [],
-            BookingStageEnum::BARBER => $isApprover ? $this->barberMoves() : [],
+            BookingStageEnum::BARBER => $this->barberMoves($flags),
             BookingStageEnum::REALIZATION => $isApprover || $isOfficer ? $this->closingMoves() : [],
-            BookingStageEnum::CLOSED => [],
+            BookingStageEnum::CLOSED => $current === Status::APPROVED_BY_BARBER && $this->isBarberBooking($bookingTypeId) ? $this->barberMoves($flags, approved: true) : [],
         };
     }
 
@@ -219,7 +239,7 @@ final class Workflow
         $belowTheApprover = in_array($stage, [BookingStageEnum::CONTROL_OFFICER, BookingStageEnum::VICE_APPROVER], true);
 
         if ((!empty($flags['isApprover']) || !empty($flags['isAdmin'])) && $belowTheApprover) {
-            $moves = [...$moves, ...$this->finalDecisionMoves(), ...$this->externalPartyMoves($bookingTypeId)];
+            $moves = [...$moves, ...$this->finalDecisionMoves(), ...$this->externalPartyMoves($hold ?? $current, $bookingTypeId)];
         }
 
         return $moves;
@@ -231,7 +251,7 @@ final class Workflow
             ['status' => Status::CONTROL_OFFICER_APPROVED, 'label' => 'אישור והעברה לגורם המטפל'],
             ['status' => Status::CONTROL_OFFICER_REJECTED, 'label' => 'דחייה'],
             ...$this->holdMoves($except, $bookingTypeId),
-            ...$this->externalPartyMoves($bookingTypeId),
+            ...$this->externalPartyMoves($except, $bookingTypeId),
         ];
     }
 
@@ -241,13 +261,13 @@ final class Workflow
             ['status' => Status::VICE_APPROVER_APPROVED, 'label' => 'אישור והעברה למפקד התחום'],
             ['status' => Status::VICE_APPROVER_REJECTED, 'label' => 'דחייה'],
             ...$this->holdMoves($except, $bookingTypeId),
-            ...$this->externalPartyMoves($bookingTypeId),
+            ...$this->externalPartyMoves($except, $bookingTypeId),
         ];
     }
 
     private function approverMoves(Status $except, int $bookingTypeId): array
     {
-        return [...$this->finalDecisionMoves(), ...$this->holdMoves($except, $bookingTypeId), ...$this->externalPartyMoves($bookingTypeId)];
+        return [...$this->finalDecisionMoves(), ...$this->holdMoves($except, $bookingTypeId), ...$this->externalPartyMoves($except, $bookingTypeId)];
     }
 
     private function finalDecisionMoves(): array
@@ -280,21 +300,32 @@ final class Workflow
         return $moves;
     }
 
-    private function externalPartyMoves(int $bookingTypeId): array
+    private function externalPartyMoves(Status $except, int $bookingTypeId): array
     {
-        if (!$this->hasWaitingForExternalParty($bookingTypeId)) {
+        if ($except === Status::WAITING_FOR_EXTERNAL_PARTY || !$this->hasWaitingForExternalParty($bookingTypeId)) {
             return [];
         }
 
         return [['status' => Status::WAITING_FOR_EXTERNAL_PARTY, 'label' => 'העבר לממתין לגורם חיצוני']];
     }
 
-    private function barberMoves(): array
+    private function barberMoves(array $flags, bool $approved = false): array
     {
-        return [
-            ['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור על ידי הספר'],
-            ['status' => Status::CANCELED_BY_BARBER, 'label' => 'דחייה על ידי הספר'],
+        $isBarber = !empty($flags['isBarber']);
+        $isApprover = !empty($flags['isApprover']) || !empty($flags['isAdmin']);
+
+        if (!$isBarber && !$isApprover && empty($flags['isViceApprover'])) {
+            return [];
+        }
+
+        $cancel = [
+            'status' => $isBarber ? Status::CANCELED_BY_BARBER : Status::CANCELED_BY_APPROVER,
+            'label' => $isBarber && !$approved ? 'דחיית התור' : 'ביטול התור',
         ];
+
+        return !$approved && ($isBarber || $isApprover)
+            ? [['status' => Status::APPROVED_BY_BARBER, 'label' => 'אישור התור'], $cancel]
+            : [$cancel];
     }
 
     private function officerMoves(): array
@@ -313,24 +344,38 @@ final class Workflow
         ];
     }
 
-    public function availableActions(Status $current, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): array
+    public function availableActions(Status $current, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null, ?Status $beforeCancellation = null): array
     {
         if (($route = $this->routeFor($bookingTypeId)) !== null) {
             return $this->routeActions($route, $current, $permissionNames, $bookingTypeId);
         }
 
-        return $this->allowedTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId, $hold);
+        return $this->allowedTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId, $hold, $beforeCancellation);
     }
 
-    public function canChangeTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): bool
+    public function waitsFor(Status $current, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null): bool
     {
-        foreach ($this->availableActions($current, $permissionNames, $bookingTypeId, $hold) as $action) {
+        $actions = $this->availableActions($current, $permissionNames, $bookingTypeId, $hold);
+
+        return $this->isBarberBooking($bookingTypeId)
+            ? in_array(Status::APPROVED_BY_BARBER, array_column($actions, 'status'), true)
+            : $actions !== [];
+    }
+
+    public function canChangeTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null, ?Status $beforeCancellation = null): bool
+    {
+        return $this->actionTo($current, $target, $permissionNames, $bookingTypeId, $hold, $beforeCancellation) !== null;
+    }
+
+    public function actionTo(Status $current, Status $target, iterable $permissionNames, int $bookingTypeId, ?Status $hold = null, ?Status $beforeCancellation = null): ?array
+    {
+        foreach ($this->availableActions($current, $permissionNames, $bookingTypeId, $hold, $beforeCancellation) as $action) {
             if ($action['status'] === $target) {
-                return true;
+                return $action;
             }
         }
 
-        return false;
+        return null;
     }
 
     public function canEditValues(Status $current, iterable $permissionNames, int $bookingTypeId): bool
@@ -341,11 +386,13 @@ final class Workflow
             return $roles !== null && $this->holdsRouteRole($permissionNames, $roles, $bookingTypeId);
         }
 
-        if ($current->isTerminal() || $current === Status::APPROVED || $current === Status::APPROVED_BY_BARBER) {
+        if ($current->isTerminal() || in_array($current, [Status::APPROVED, Status::APPROVED_BY_BARBER, Status::WAITING_FOR_CANCELLATION_APPROVAL], true)) {
             return false;
         }
 
-        return $this->turnTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId) !== [];
+        return $this->isBarberBooking($bookingTypeId)
+            ? $this->waitsFor($current, $permissionNames, $bookingTypeId)
+            : $this->turnTransitions($current, self::roleFlags($permissionNames, $bookingTypeId), $bookingTypeId) !== [];
     }
 
     public function routePosition(TypeRoute $route, Status $current): int
@@ -357,12 +404,13 @@ final class Workflow
         return $route->initialStatus();
     }
 
-    public static function isRequesterOnly(Status $target): bool
+    public static function isRequesterOnly(Status $target, ?Status $current = null): bool
     {
-        return $target === Status::CANCELED_BY_USER;
+        return $target === Status::WAITING_FOR_CANCELLATION_APPROVAL
+            || ($target === Status::CANCELED_BY_USER && $current !== Status::WAITING_FOR_CANCELLATION_APPROVAL);
     }
 
-    public static function validateComment(Status $target, ?string $comment, ?bool $required = null): ?string
+    public static function validateComment(Status $target, ?string $comment, ?bool $required = null, int $maxLength = self::COMMENT_MAX_LENGTH): ?string
     {
         $comment = self::normalizeComment($comment);
         $required ??= in_array($target, [Status::CONTROL_OFFICER_REJECTED, Status::VICE_APPROVER_REJECTED, Status::REJECTED, Status::CANCELED_BY_APPROVER, Status::CANCELED_BY_BARBER], true);
@@ -375,8 +423,8 @@ final class Workflow
             return null;
         }
 
-        if (mb_strlen($comment) > self::COMMENT_MAX_LENGTH) {
-            return 'ההערה ארוכה מ-' . self::COMMENT_MAX_LENGTH . ' תווים';
+        if (mb_strlen($comment) > $maxLength) {
+            return "ההערה ארוכה מ-{$maxLength} תווים";
         }
 
         if (!preg_match(self::COMMENT_REGEX, $comment)) {

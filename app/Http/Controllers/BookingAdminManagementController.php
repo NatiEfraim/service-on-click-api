@@ -21,7 +21,6 @@ class BookingAdminManagementController extends Controller
     {
         $result = $this->bookingAdminManagementService->getApprovers(
             identifier: $request->query('identifier'),
-            filters: \App\Support\PeopleFilter::from($request),
         );
 
         if ($result instanceof HttpStatusCodeEnum) {

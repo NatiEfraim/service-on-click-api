@@ -82,6 +82,7 @@ class BookingResource extends JsonResource
             $user->workflowPermissionNamesFor($this->resource),
             $bookingTypeId,
             $this->resource->holdStatus(),
+            $this->resource->statusBeforeCancellation(),
         );
 
         if ($actions === []) {

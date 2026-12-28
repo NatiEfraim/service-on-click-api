@@ -6,7 +6,6 @@ use App\Enums\HttpStatusCodeEnum;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\TestImportRequest;
 use App\Services\ImportBookingService;
-use App\Support\PeopleFilter;
 use App\Services\StorageService;
 use App\Services\UserService;
 use App\Traits\ImportsApplicationLogJson;
@@ -48,13 +47,14 @@ class UserController extends Controller
     {
         $result = $this->userService->index(
             identifier: $identifier,
-            filters: PeopleFilter::from($request),
+            inactive: $request->boolean('inactive'),
         );
 
         if ($result instanceof HttpStatusCodeEnum) {
             return match ($result) {
                 HttpStatusCodeEnum::INTERNAL_SERVER_ERROR => response()->json(['message' => HttpStatusCodeEnum::INTERNAL_SERVER_ERROR->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR),
                 HttpStatusCodeEnum::UNPROCESSABLE_ENTITY => response()->json(['message' => HttpStatusCodeEnum::UNPROCESSABLE_ENTITY->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY),
+                HttpStatusCodeEnum::FORBIDDEN => response()->json(['message' => HttpStatusCodeEnum::FORBIDDEN->getMessage()], Response::HTTP_FORBIDDEN),
                 default => response()->json(['message' => HttpStatusCodeEnum::NO_CONTENT->getMessage()], Response::HTTP_NO_CONTENT)
             };
         }

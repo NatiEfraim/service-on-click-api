@@ -26,6 +26,7 @@ enum StatusBookingEnum: int
     case CONTROL_OFFICER_APPROVED  = 17;
     case CONTROL_OFFICER_REJECTED  = 18;
     case WAITING_FOR_EXTERNAL_PARTY = 19;
+    case WAITING_FOR_CANCELLATION_APPROVAL = 20;
     case INTERVIEW_ASSIGNMENT = 101;
     case INTERVIEW_SCHEDULED = 102;
     case INTERVIEWED = 103;
@@ -56,6 +57,7 @@ enum StatusBookingEnum: int
             'control_officer_approved' => self::CONTROL_OFFICER_APPROVED,
             'control_officer_rejected' => self::CONTROL_OFFICER_REJECTED,
             'waiting_for_external_party' => self::WAITING_FOR_EXTERNAL_PARTY,
+            'waiting_for_cancellation_approval' => self::WAITING_FOR_CANCELLATION_APPROVAL,
             'interview_assignment' => self::INTERVIEW_ASSIGNMENT,
             'interview_scheduled' => self::INTERVIEW_SCHEDULED,
             'interviewed' => self::INTERVIEWED,
@@ -89,6 +91,7 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_APPROVED => 'control_officer_approved',
             self::CONTROL_OFFICER_REJECTED => 'control_officer_rejected',
             self::WAITING_FOR_EXTERNAL_PARTY => 'waiting_for_external_party',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'waiting_for_cancellation_approval',
             self::INTERVIEW_ASSIGNMENT => 'interview_assignment',
             self::INTERVIEW_SCHEDULED => 'interview_scheduled',
             self::INTERVIEWED => 'interviewed',
@@ -126,13 +129,14 @@ enum StatusBookingEnum: int
             self::APPROVED_BY_BARBER => 17,
             self::CANCELED_BY_BARBER => 18,
             self::CANCELED_BY_CHANGING_TIME => 19,
-            self::INTERVIEW_ASSIGNMENT => 20,
-            self::INTERVIEW_SCHEDULED => 21,
-            self::INTERVIEWED => 22,
-            self::AWAITING_CLEARANCE => 23,
-            self::CLEARANCE_GRANTED => 24,
-            self::IN_SERVICE_DESK => 25,
-            self::AWAITING_INFOSEC_APPROVAL => 26,
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 20,
+            self::INTERVIEW_ASSIGNMENT => 21,
+            self::INTERVIEW_SCHEDULED => 22,
+            self::INTERVIEWED => 23,
+            self::AWAITING_CLEARANCE => 24,
+            self::CLEARANCE_GRANTED => 25,
+            self::IN_SERVICE_DESK => 26,
+            self::AWAITING_INFOSEC_APPROVAL => 27,
         };
     }
 
@@ -173,6 +177,14 @@ enum StatusBookingEnum: int
             || $this->isWaitingForApprover();
     }
 
+    public static function cancelableByUserIds(): array
+    {
+        return array_values(array_map(
+            fn (self $status): int => $status->value,
+            array_filter(self::cases(), fn (self $status): bool => $status->canBeCanceledByUser())
+        ));
+    }
+
     public function isTerminal(): bool
     {
         return !$this->canBeCanceledByRestrictionDates();
@@ -200,6 +212,7 @@ enum StatusBookingEnum: int
             self::APPROVED_BY_BARBER => ActionTypeEnum::APPROVE_BOOKING_BY_BARBER,
             self::PENDING_FILE, self::PENDING_PROCESSING, self::PENDING_APPROVED => ActionTypeEnum::MOVE_TO_PENDING_BOOKING,
             self::WAITING_FOR_EXTERNAL_PARTY => ActionTypeEnum::MOVE_TO_WAITING_EXTERNAL_PARTY,
+            self::WAITING_FOR_CANCELLATION_APPROVAL => ActionTypeEnum::REQUEST_BOOKING_CANCELLATION,
             self::INTERVIEW_ASSIGNMENT => ActionTypeEnum::RETURN_STAGE,
             self::INTERVIEW_SCHEDULED, self::INTERVIEWED, self::AWAITING_CLEARANCE, self::CLEARANCE_GRANTED => ActionTypeEnum::ADVANCE_STAGE,
             self::IN_SERVICE_DESK, self::AWAITING_INFOSEC_APPROVAL => ActionTypeEnum::ADVANCE_STAGE,
@@ -286,6 +299,7 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_APPROVED => 'אושרו ע"י רמ"ד תו"ב',
             self::CONTROL_OFFICER_REJECTED => 'נדחו ע"י רמ"ד תו"ב',
             self::WAITING_FOR_EXTERNAL_PARTY => 'ממתין לגורם חיצוני',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'ממתין לאישור ביטול',
             self::INTERVIEW_ASSIGNMENT => 'הקצאה לתחקיר',
             self::INTERVIEW_SCHEDULED => 'נקבע מול המועמד',
             self::INTERVIEWED => 'תוחקר',
@@ -318,13 +332,14 @@ enum StatusBookingEnum: int
             self::PENDING_FILE => 'ממתינה להעלת קבצים נוספים במערכת',
             self::PENDING_PROCESSING => 'ממתינה לאישור מחברת ספק',
             self::PENDING_APPROVED => 'ממתינה למספר ספק',
-            self::APPROVED_BY_BARBER => 'נסגרה ע"י הספר',
+            self::APPROVED_BY_BARBER => 'אושרה ע"י הספר',
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'ההזמנה בטיפול רמ"ד תו"ב',
             self::WAITING_FOR_EXTERNAL_PARTY => 'ממתינה לגורם חיצוני',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'ממתינה לאישור מפקד תחום לביטול',
             default => null,
         };
     }
@@ -344,13 +359,14 @@ enum StatusBookingEnum: int
             self::PENDING_FILE => 'בקשה ממתינה לקבצים נוספים',
             self::PENDING_PROCESSING => 'בקשה ממתינה לאישור ספק',
             self::PENDING_APPROVED => 'בקשה ממתינה למספר ספק',
-            self::APPROVED_BY_BARBER => 'נסגרה ע"י הספר',
+            self::APPROVED_BY_BARBER => 'אושרה ע"י הספר',
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
             self::PROCESSING_BY_CONTROL_OFFICER,
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'בקשה בטיפול רמ"ד תו"ב',
             self::WAITING_FOR_EXTERNAL_PARTY => 'בקשה ממתינה לגורם חיצוני',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'בקשה ממתינה לאישור ביטול',
             default => null,
         };
     }
@@ -376,13 +392,14 @@ enum StatusBookingEnum: int
             self::PENDING_FILE => 'בקשה ממתינה לקבצים נוספים',
             self::PENDING_PROCESSING => 'בקשה ממתינה לאישור ספק',
             self::PENDING_APPROVED => 'בקשה ממתינה למספר ספק',
-            self::APPROVED_BY_BARBER => 'נסגרה ע"י הספר',
+            self::APPROVED_BY_BARBER => 'אושרה ע"י הספר',
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
             self::PROCESSING_BY_CONTROL_OFFICER => 'בקשה בטיפול רמ"ד תו"ב',
             self::CONTROL_OFFICER_APPROVED => 'הבקשה אושרה ע"י רמ"ד תו"ב וממתינה למפקד',
             self::CONTROL_OFFICER_REJECTED => 'הבקשה הועברה לביטול ע"י רמ"ד תו"ב וממתינה למפקד',
             self::WAITING_FOR_EXTERNAL_PARTY => 'הבקשה ממתינה לתשובת גורם חיצוני',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'בקשת הביטול ממתינה לאישור מפקד התחום',
             default => null,
         };
     }
@@ -420,6 +437,7 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_APPROVED,
             self::CONTROL_OFFICER_REJECTED => 'שלב 14',
             self::WAITING_FOR_EXTERNAL_PARTY => 'שלב 15',
+            self::WAITING_FOR_CANCELLATION_APPROVAL => 'שלב 16',
             self::INTERVIEW_ASSIGNMENT => 'שלב 1',
             self::INTERVIEW_SCHEDULED => 'שלב 2',
             self::INTERVIEWED => 'שלב 3',
@@ -460,6 +478,7 @@ enum StatusBookingEnum: int
             self::CONTROL_OFFICER_REJECTED,
 
             self::WAITING_FOR_EXTERNAL_PARTY,
+            self::WAITING_FOR_CANCELLATION_APPROVAL,
 
             self::APPROVED_BY_BARBER,
         ], true);

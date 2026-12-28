@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Domain\Workflow\Workflow;
+use App\Enums\BookingTypeEnum;
 use App\Enums\StatusBookingEnum;
 use App\Support\AccessScope;
 use App\Support\JsonTimestamp;
@@ -149,9 +151,19 @@ class Booking extends Model
         return StatusBookingEnum::from((int) $this->status_id);
     }
 
+    public function waitsForExternalPartyAtItsStage(): bool
+    {
+        return $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
+            && in_array((int) $this->booking_type_id, BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds(), true);
+    }
+
     public function positionStatus(): StatusBookingEnum
     {
         $status = $this->statusEnum();
+
+        if ($this->waitsForExternalPartyAtItsStage()) {
+            return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
+        }
 
         if (!$status->isPendingForSupplier() || $this->parked_status_id === null) {
             return $status;
@@ -164,29 +176,87 @@ class Booking extends Model
     {
         $status = $this->statusEnum();
 
-        return $status->isPendingForSupplier() ? $status : null;
+        return $status->isPendingForSupplier() || $this->waitsForExternalPartyAtItsStage() ? $status : null;
+    }
+
+    public function statusBeforeCancellation(): ?StatusBookingEnum
+    {
+        if ($this->statusEnum() !== StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
+            return null;
+        }
+
+        return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
+    }
+
+    public function keepFurtherStatusBeforeCancellation(): void
+    {
+        $known = $this->statusBeforeCancellation();
+
+        if ($known === null) {
+            return;
+        }
+
+        $last = $this->statusHistory()->reorder()
+            ->whereIn('status_id', StatusBookingEnum::cancelableByUserIds())
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->value('status_id');
+
+        $last = StatusBookingEnum::tryFrom((int) $last);
+
+        if ($last === null || $last->getPosition() <= $known->getPosition()) {
+            return;
+        }
+
+        static::withoutTimestamps(fn () => $this->forceFill(['parked_status_id' => $last->value, 'version' => (int) $this->version + 1])->save());
+    }
+
+    public function hasRefusedCancellation(): bool
+    {
+        return $this->applicationShowsACancellationRequest()
+            && !$this->statusEnum()->isTerminal()
+            && $this->statusEnum() !== StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL;
+    }
+
+    public function commentMaxLength(): int
+    {
+        return $this->applicationShowsACancellationRequest() ? Workflow::REFUSED_CANCELLATION_COMMENT_MAX_LENGTH : Workflow::COMMENT_MAX_LENGTH;
+    }
+
+    private function applicationShowsACancellationRequest(): bool
+    {
+        return (int) $this->ext_status_id === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
     }
 
     public function parkedStatusFor(StatusBookingEnum $target): ?int
     {
+        if ($target === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
+            $before = $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
+                ? StatusBookingEnum::tryFrom((int) $this->parked_status_id)
+                : $this->positionStatus();
+
+            return $before?->canBeCanceledByUser() ? $before->value : null;
+        }
+
         if (!$target->isPendingForSupplier() && $target !== StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY) {
             return null;
         }
 
-        $status = $this->statusEnum();
+        $position = $this->positionStatus();
 
-        if ($status->isPendingForSupplier()) {
-            return $this->parked_status_id === null ? null : (int) $this->parked_status_id;
-        }
-
-        return $status->canBeParked() ? $status->value : null;
+        return $position->canBeParked() ? $position->value : null;
     }
 
     public static function positionSql(): string
     {
         $holds = implode(', ', StatusBookingEnum::holdIds());
+        $received = StatusBookingEnum::RECEIVED->value;
+        $externalPartyWait = StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value;
+        $keepStageTypeIds = implode(', ', BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds() ?: [0]);
 
-        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id ELSE bookings.status_id END";
+        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id"
+            . " WHEN bookings.status_id = {$externalPartyWait} AND bookings.booking_type_id IN ({$keepStageTypeIds}) THEN COALESCE(bookings.parked_status_id, {$received})"
+            . ' ELSE bookings.status_id END';
     }
 
     public function scopeAtPosition(Builder $query, array $statusIds): Builder

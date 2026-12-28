@@ -128,7 +128,7 @@ class RequesterController extends Controller
 
     public function store(StoreBookingRequest $request, int $bookingTypeId): JsonResponse
     {
-        $booking = $this->requesterService->createBookingOnce($request, $bookingTypeId);
+        $booking = $this->requesterService->createBooking($request, $bookingTypeId);
 
         return response()->json(['data' => $booking], Response::HTTP_CREATED);
     }

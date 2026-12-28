@@ -3,13 +3,24 @@
 namespace Tests\Feature;
 
 use App\Enums\RoleEnum;
+use App\Enums\StatusBookingEnum;
+use App\Jobs\RunVaticanSyncJob;
+use App\Models\AuditLog;
+use App\Models\Booking;
+use App\Models\Department;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\VaticanSyncRun;
+use App\Services\BookingStatusExportService;
+use App\Services\OpenBookingCancellationService;
+use App\Services\VaticanSyncService;
+use Illuminate\Support\Arr;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 
 /**
  * The two nightly Vatican commands: vatican:sync-units (00:00) and vatican:sync-users (00:15).
@@ -143,7 +154,16 @@ class VaticanSyncTest extends ManagementTestCase
         $this->assertTrue(Unit::withVatican()->where('vatican_id', '9002')->value('is_active'));
     }
 
-    public function test_the_people_of_hatal_are_updated_created_and_the_gone_plain_users_are_deleted(): void
+    private function booking(int $serial, int $userId, int $statusId, ?int $handlerId = null): Booking
+    {
+        return Booking::create([
+            'serial_number' => $serial, 'unit_id' => 1, 'booking_type_id' => 11, 'user_id' => $userId, 'handler_user_id' => $handlerId,
+            'status_id' => $statusId, 'ext_status_id' => $statusId, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
+            'is_status_exported' => true,
+        ]);
+    }
+
+    public function test_the_people_of_hatal_are_updated_created_and_everyone_who_left_is_marked_inactive_but_the_super_admins(): void
     {
         $this->fakeVatican($this->units(), [
             [
@@ -153,24 +173,22 @@ class VaticanSyncTest extends ManagementTestCase
                 $this->person('7700001', 'יוסי', 'לוי', '000000018', '0521111111'),
             ],
             [
-                // A deleted person who came back.
+                // An inactive person who came back: no role left from the day they left.
                 $this->person('7700002', 'רון', 'בר'),
                 // Not a personal number: skipped.
                 $this->person('12', 'א', 'ב'),
             ],
         ]);
-        User::factory()->create(['personal_number' => '7700002', 'unit_id' => 1, 'is_deleted' => true])->assignRole(RoleEnum::USER->value);
-        // A plain user Vatican no longer lists, with a booking and a comment: all of it goes.
+        User::factory()->create(['personal_number' => '7700002', 'unit_id' => 1, 'is_deleted' => true]);
+        // Everybody was sent to the application before, but the person without a role: the application never had them.
+        User::query()->where('personal_number', '!=', self::NO_ROLE)->update(['in_app' => true]);
         $goneId = (int) User::where('personal_number', self::OTHER_PLAIN_USER)->value('id');
-        $booking = \App\Models\Booking::create([
-            'serial_number' => 990001, 'unit_id' => 1, 'booking_type_id' => 11, 'user_id' => $goneId,
-            'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
-        ]);
-        // A booking of somebody who stays, handled by the gone person: it stays, its handler emptied.
-        $handled = \App\Models\Booking::create([
-            'serial_number' => 990002, 'unit_id' => 1, 'booking_type_id' => 11, 'user_id' => (int) User::where('personal_number', self::APPROVER)->value('id'),
-            'handler_user_id' => $goneId, 'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1,
-        ]);
+        $this->tokenFor(self::OTHER_PLAIN_USER);
+        $received = $this->booking(990001, $goneId, StatusBookingEnum::RECEIVED->value);
+        $approved = $this->booking(990003, $goneId, StatusBookingEnum::APPROVED->value);
+        $completed = $this->booking(990004, $goneId, StatusBookingEnum::COMPLETED->value);
+        // A booking of somebody who stays, handled by the person who left: it stays open, its handler emptied.
+        $handled = $this->booking(990002, (int) User::where('personal_number', self::PLAIN_USER)->value('id'), StatusBookingEnum::RECEIVED->value, $goneId);
 
         $this->artisan('vatican:sync-units')->assertSuccessful();
         $this->artisan('vatican:sync-users')->assertSuccessful();
@@ -185,33 +203,163 @@ class VaticanSyncTest extends ManagementTestCase
         $this->assertSame('000000018', $new->personal_id);
         $this->assertTrue($new->hasRole(RoleEnum::USER->toSpatieRoleName()), 'a plain user');
 
-        $this->assertFalse(User::where('personal_number', '7700002')->first()->is_deleted, 'back from Vatican');
+        $back = User::where('personal_number', '7700002')->first();
+        $this->assertFalse($back->is_deleted, 'back from Vatican');
+        $this->assertTrue($back->hasRole(RoleEnum::USER->toSpatieRoleName()), 'back as a plain user');
+        $this->assertFalse($back->is_exported_role, 'the application hears they are back');
         $this->assertNull(User::where('personal_number', '12')->first());
 
-        // Not in Vatican: the plain users of unit 1 are deleted for good, with their bookings ...
-        $this->assertNull(User::where('personal_number', self::OTHER_PLAIN_USER)->first());
-        $this->assertNull(User::where('personal_number', self::NO_ROLE)->first());
-        $this->assertDatabaseMissing('bookings', ['id' => $booking->id]);
-        $this->assertDatabaseMissing('model_has_roles', ['model_id' => $goneId, 'model_type' => User::class]);
-        $this->assertDatabaseHas('bookings', ['id' => $handled->id, 'handler_user_id' => null]);
-
-        // ... and nobody with a managing role is.
-        foreach ([self::SUPER_ADMIN, self::ADMIN, self::APPROVER, self::VICE_APPROVER] as $manager) {
-            $this->assertNotNull(User::where('personal_number', $manager)->first(), "manager {$manager} kept");
+        // Not in Vatican: everybody of unit 1, the super admin too, is marked inactive - kept in the database - with every role and permission taken ...
+        foreach ([self::OTHER_PLAIN_USER, self::NO_ROLE, self::SUPER_ADMIN, self::ADMIN, self::APPROVER, self::VICE_APPROVER] as $left) {
+            $user = User::where('personal_number', $left)->first();
+            $this->assertNotNull($user, "{$left} stays in the database");
+            $this->assertTrue($user->is_deleted, "{$left} is inactive");
+            $this->assertSame($left === self::NO_ROLE, $user->is_exported_role, $left === self::NO_ROLE ? 'the application never had them: nothing to send' : "{$left} waits for the users file");
+            $this->assertSame([], $user->getRoleNames()->all(), "{$left} has no role");
+            $this->assertSame([], $user->getAllPermissions()->pluck('name')->all(), "{$left} has no permission");
         }
+        $this->assertDatabaseMissing('oauth_access_tokens', ['user_id' => $goneId]);
+
+        // ... their open bookings canceled by user, with a comment that says why, and sent to the application; a closed one stays as it was ...
+        foreach ([$received, $approved] as $open) {
+            $this->assertDatabaseHas('bookings', ['id' => $open->id, 'status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'is_status_exported' => false]);
+            $this->assertDatabaseHas('comments', ['booking_id' => $open->id, 'user_id' => $goneId, 'comment' => OpenBookingCancellationService::RETIRED_BOOKING_COMMENT]);
+            $this->assertDatabaseHas('application_logs', ['booking_id' => $open->id, 'status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'source' => 'system', 'user_id' => $goneId]);
+        }
+        // The booking status file carries the comment, so the managers read it in the application too.
+        [$statusRows] = app(BookingStatusExportService::class)->waitingRows();
+        foreach ([$received, $approved] as $open) {
+            $this->assertSame(['status_id' => StatusBookingEnum::CANCELED_BY_USER->value, 'comment' => 'בקשה בוטלה באופן אוטומטי עקב משתמש שאינו פעיל במערכת'], Arr::only($statusRows[$open->serial_number], ['status_id', 'comment']));
+        }
+        $this->assertDatabaseHas('bookings', ['id' => $completed->id, 'status_id' => StatusBookingEnum::COMPLETED->value, 'is_status_exported' => true]);
+        $this->assertSame(0, Booking::query()->whereIn('user_id', User::where('is_deleted', true)->pluck('id'))->whereNotIn('status_id', StatusBookingEnum::terminalIds())->count(), 'no open booking of an inactive person');
+
+        // ... and a booking they handle goes back to nobody.
+        $this->assertDatabaseHas('bookings', ['id' => $handled->id, 'handler_user_id' => null, 'status_id' => StatusBookingEnum::RECEIVED->value]);
+
+        $counts = VaticanSyncRun::query()->where('kind', 'users')->latest('id')->first()->counts;
+        $this->assertSame(6, $counts['deleted']);
+        $this->assertArrayNotHasKey('kept_super_admin', $counts);
+        $this->assertGreaterThanOrEqual(2, $counts['canceled_bookings']);
     }
 
-    public function test_someone_of_another_unit_stays_in_it(): void
+    public function test_someone_vatican_lists_in_hatal_moves_into_it_as_a_plain_user_without_their_old_department(): void
     {
-        $other = User::factory()->create(['personal_number' => '7700003', 'unit_id' => 2]);
+        $department = Department::query()->create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
+        $other = User::factory()->create(['personal_number' => '7700003', 'unit_id' => 2, 'department_id' => $department->id]);
         $other->assignRole(RoleEnum::USER->value);
-        $this->fakeVatican($this->units(), [[$this->person(self::PLAIN_USER, 'דנה', 'כהן'), $this->person('7700003', 'גל', 'אור')]]);
+        $approver = $this->createPerson('7700004', RoleEnum::APPROVER, ['unit_id' => 2, 'department_id' => $department->id]);
+        $super = $this->createPerson('7700005', RoleEnum::SUPER_ADMIN, ['unit_id' => 2]);
+        User::query()->whereIn('id', [$other->id, $approver->id, $super->id])->update(['is_exported_role' => true]);
+        $this->fakeVatican($this->units(), [[
+            $this->person(self::PLAIN_USER, 'דנה', 'כהן'), $this->person('7700003', 'גל', 'אור'), $this->person('7700004', 'רז', 'טל'), $this->person('7700005', 'נועה', 'בר'),
+        ]]);
 
         $this->artisan('vatican:sync-units')->assertSuccessful();
         $this->artisan('vatican:sync-users')->assertSuccessful();
 
-        $this->assertSame(2, (int) $other->fresh()->unit_id);
-        $this->assertSame('גל אור', $other->fresh()->full_name);
+        $other->refresh();
+        $this->assertSame(1, (int) $other->unit_id);
+        $this->assertNull($other->department_id, 'the department belonged to the old unit');
+        $this->assertSame('גל אור', $other->full_name);
+        $this->assertFalse($other->is_exported_role, 'the application hears of the move');
+
+        // A role holder moved by Vatican keeps no role of the old unit: a plain user, requesting the types of the new one.
+        $approver->refresh();
+        $this->assertSame(1, (int) $approver->unit_id);
+        $this->assertNull($approver->department_id);
+        $this->assertFalse($approver->is_deleted);
+        $this->assertSame([RoleEnum::USER->toSpatieRoleName()], $approver->getRoleNames()->all());
+        $permissions = $approver->getAllPermissions()->pluck('name');
+        $this->assertNotEmpty($permissions);
+        $this->assertTrue($permissions->every(fn (string $name): bool => str_starts_with($name, 'user_')), 'requester permissions only: ' . $permissions->implode(', '));
+        $this->assertFalse($approver->is_exported_role);
+        $this->assertSame(1, AuditLog::query()->where('action', 'user.move')->where('entity_id', $approver->actorId())->count());
+
+        // A super admin covers every unit: moved, still a super admin.
+        $super->refresh();
+        $this->assertSame(1, (int) $super->unit_id);
+        $this->assertTrue($super->isSuperAdmin());
+
+        $this->assertSame(3, VaticanSyncRun::query()->where('kind', 'users')->latest('id')->first()->counts['moved']);
+    }
+
+    /** Vatican's people per Vatican unit id, read on every call so a test can change them between two syncs. */
+    private array $vaticanPeople = [];
+
+    private function fakePeople(): void
+    {
+        Http::fake(function (Request $request) {
+            $path = parse_url($request->url(), PHP_URL_PATH);
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            return match (true) {
+                $path === '/api/systems/login' => Http::response(['access_token' => 'vatican-token']),
+                $path === '/api/users' => Http::response((int) ($query['page'] ?? 1) === 1 ? ($this->vaticanPeople[$query['unitId'] ?? ''] ?? []) : []),
+                default => Http::response(['message' => 'not found'], 404),
+            };
+        });
+    }
+
+    public function test_a_role_holder_vatican_moved_ends_a_plain_user_in_the_new_unit_whichever_unit_is_synced_first(): void
+    {
+        Unit::withVatican()->whereKey(1)->update(['vatican_id' => self::HATAL, 'vatican_name' => 'חט"ל 99', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
+        Unit::withVatican()->whereKey(2)->update(['vatican_id' => '9002', 'vatican_name' => 'כנף צפון 12', 'in_system' => true, 'is_active' => true, 'is_deleted' => false, 'is_exported' => true]);
+        $this->fakePeople();
+        $sync = app(VaticanSyncService::class);
+        $this->vaticanPeople[self::HATAL] = [$this->person(self::PLAIN_USER, 'דנה', 'כהן')];
+
+        // חט"ל first: Vatican moved the approver, so he is not in its list and becomes inactive; then his new unit brings him back there.
+        $hatalFirst = $this->createPerson('7700006', RoleEnum::APPROVER);
+        $this->vaticanPeople['9002'] = [$this->person('7700006', 'אבי', 'כץ')];
+        $sync->syncUsers(Unit::find(1));
+        $this->assertTrue($hatalFirst->fresh()->is_deleted);
+        $sync->syncUsers(Unit::find(2));
+
+        // The new unit first: the barber is moved there; then חט"ל no longer counts him as its own.
+        $newUnitFirst = $this->createPerson('7700007', RoleEnum::BARBER);
+        $this->vaticanPeople['9002'][] = $this->person('7700007', 'רון', 'גל');
+        $sync->syncUsers(Unit::find(2));
+        $sync->syncUsers(Unit::find(1));
+
+        foreach ([$hatalFirst, $newUnitFirst] as $person) {
+            $person->refresh();
+            $this->assertFalse($person->is_deleted, "{$person->personal_number} is active");
+            $this->assertSame(2, (int) $person->unit_id, "{$person->personal_number} is in the new unit");
+            $this->assertSame([RoleEnum::USER->toSpatieRoleName()], $person->getRoleNames()->all(), "{$person->personal_number} is a plain user");
+            $this->assertSame([], $person->getAllPermissions()->pluck('name')->reject(fn (string $name): bool => str_starts_with($name, 'user_'))->values()->all(), "{$person->personal_number} manages nothing");
+        }
+    }
+
+    public function test_the_nightly_run_goes_through_the_queue_and_is_not_started_twice(): void
+    {
+        $this->fakeVatican($this->units(), [[$this->person(self::PLAIN_USER, 'דנה', 'כהן')]]);
+        $this->artisan('vatican:sync-units')->assertSuccessful();
+        Queue::fake();
+
+        $this->artisan('vatican:sync-users')->expectsOutputToContain('Queued as run')->assertSuccessful();
+
+        Queue::assertPushed(RunVaticanSyncJob::class, fn (RunVaticanSyncJob $job): bool => $job->step === 0);
+        $this->assertSame(VaticanSyncRun::QUEUED, VaticanSyncRun::query()->where('kind', 'users')->value('status'));
+
+        $this->artisan('vatican:sync-users')->expectsOutputToContain('already running')->assertFailed();
+        Queue::assertPushed(RunVaticanSyncJob::class, 1);
+    }
+
+    public function test_the_people_go_300_at_a_time_and_the_people_who_left_in_parts_too(): void
+    {
+        $sync = app(VaticanSyncService::class);
+        $this->assertSame([300, 300, 50], array_map('count', $sync->slices('users', array_fill(0, 650, ['personal_number' => '7700001', 'personal_id' => null]))));
+
+        $listed = [['personal_number' => self::PLAIN_USER, 'personal_id' => null]];
+        $gone = User::query()->where('unit_id', 1)->where('is_deleted', false)->where('personal_number', '!=', self::PLAIN_USER)
+            ->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $this->assertContains((int) User::where('personal_number', self::SUPER_ADMIN)->value('id'), $gone, 'a super admin goes like anybody else');
+        $this->assertGreaterThan(2, count($gone));
+
+        $first = $sync->goneIds(Unit::find(1), $listed, 0, 2);
+        $this->assertSame(array_slice($gone, 0, 2), $first);
+        $this->assertSame(array_slice($gone, 2), $sync->goneIds(Unit::find(1), $listed, max($first)));
     }
 
     public function test_a_failed_page_or_an_empty_unit_deletes_nobody(): void

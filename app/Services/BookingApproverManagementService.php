@@ -163,12 +163,12 @@ class BookingApproverManagementService
     public function getViceApprovers(int $bookingTypeId): HttpStatusCodeEnum|array
     {
         try {
-            $handlerPermission = $bookingTypeId === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()
-                ? PermissionEnum::APPROVER
-                : PermissionEnum::VICE_APPROVER;
+            $handlerPermissions = $bookingTypeId === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId()
+                ? [PermissionEnum::BARBER, PermissionEnum::APPROVER]
+                : [PermissionEnum::VICE_APPROVER];
 
             return User::where('unit_id', $this->authUser->unit_id)
-                ->permission($handlerPermission->keyForId($bookingTypeId))
+                ->permission(array_map(fn (PermissionEnum $permission): ?string => $permission->keyForId($bookingTypeId), $handlerPermissions))
                 ->get()
                 ->map(function ($userModel): array {
                     return [

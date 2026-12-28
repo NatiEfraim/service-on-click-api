@@ -2,14 +2,12 @@
 
 namespace App\Http\Requests;
 
-use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
 use App\Http\Resources\RequesterFormResource;
 use App\Models\FormField;
 use App\Models\OptionField;
-use App\Services\PersonLookupService;
 use App\Services\RequesterService;
 use App\Support\AttachmentGuidance;
 use App\Support\FieldValueValidator;
@@ -200,25 +198,6 @@ class StoreBookingRequest extends FormRequest
 
     private function optionsSourceError(FormField $field, string $value, $rootFields, array $submitted): ?string
     {
-        if ($field->options_source === VaticanPlacement::UNITS) {
-            $units = VaticanPlacement::units()->pluck('vatican_name')->all();
-
-            return $units === [] || in_array(trim($value), $units, true) || $this->isGivenByVatican($field, $value, $rootFields, $submitted)
-                ? FieldValueValidator::errorsFor($field, $value)[0] ?? null
-                : 'יש לבחור יחידה מהרשימה';
-        }
-
-        if ($field->options_source === VaticanPlacement::DEPARTMENTS) {
-            $unitField = $rootFields->firstWhere('options_source', VaticanPlacement::UNITS);
-            $departments = VaticanPlacement::departmentsOf(trim((string) ($submitted[(string) $unitField?->id] ?? '')));
-
-            if ($departments === []) {
-                return FieldValueValidator::errorsFor($field, $value)[0] ?? null;
-            }
-
-            return in_array(trim($value), $departments, true) ? null : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
-        }
-
         $bookingTypeId = (int) $this->route('bookingTypeId');
         $units = RequesterFormResource::wiredUnits($bookingTypeId);
 
@@ -233,85 +212,19 @@ class StoreBookingRequest extends FormRequest
             $unitField = $unitFieldName !== null
                 ? $rootFields->firstWhere('field_name', $unitFieldName)
                 : $rootFields->first(fn (FormField $other): bool => $other->options_source === 'units');
-            $unitIds = $units->pluck('id');
-            $personUnitId = null;
+            $unitValue = trim((string) ($submitted[(string) ($unitField?->id)] ?? ''));
+            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
 
-            if ($unitField !== null) {
-                $unitValue = trim((string) ($submitted[(string) $unitField->id] ?? ''));
-                $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $unitValue);
-
-                if ($unit === null) {
-                    return 'יש לבחור יחידה לפני בחירת המחלקה';
-                }
-
-                $unitIds = collect([$unit->id]);
+            if ($unit === null) {
+                return 'יש לבחור יחידה לפני בחירת המחלקה';
             }
 
-            if ($unitField === null) {
-                $personUnitId = $this->personUnitId($rootFields, $submitted, $units);
-
-                if ($personUnitId !== null) {
-                    $inUnit = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [$personUnitId]);
-
-                    if ($inUnit->exists()) {
-                        $unitIds = collect([$personUnitId]);
-                    }
-                }
-            }
-
-            $departments = RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, $unitIds->map(fn ($id): int => (int) $id)->all());
-
-            if ($unitField === null && !(clone $departments)->exists()) {
-                return null;
-            }
-
-            return $departments->where('name', trim($value))->exists()
+            return RequesterFormResource::wiredDepartmentsQuery($bookingTypeId, [(int) $unit->id])
+                ->where('name', trim($value))->exists()
                     ? null
                     : 'יש לבחור מחלקה מהרשימה של היחידה שנבחרה';
         }
 
         return null;
-    }
-
-    private function isGivenByVatican(FormField $field, string $value, $rootFields, array $submitted): bool
-    {
-        $lookupField = $rootFields->firstWhere('lookup_source', 'person');
-        $personalNumber = trim((string) ($submitted[(string) $lookupField?->id] ?? ''));
-
-        return $personalNumber !== ''
-            && (app(PersonLookupService::class)->byPersonalNumber($personalNumber)['person'][$field->autofill_key] ?? null) === trim($value);
-    }
-
-    private function personUnitId($rootFields, array $submitted, $units): ?int
-    {
-        $own = Auth::user()->unit_id === null ? null : (int) Auth::user()->unit_id;
-        $lookupField = $rootFields->first(fn (FormField $other): bool => $other->lookup_source === 'person');
-        $number = $lookupField === null ? '' : trim((string) ($submitted[(string) $lookupField->id] ?? ''));
-
-        if ($number === '') {
-            return $own;
-        }
-
-        $local = \App\Models\User::query()->where('personal_number', $number)->where('is_deleted', false)->orderBy('id')->first();
-
-        if ($local !== null && $local->unit_id !== null) {
-            return (int) $local->unit_id;
-        }
-
-        try {
-            $name = trim((string) (app(\App\Services\PersonLookupService::class)->byPersonalNumber($number)['person']['unit'] ?? ''));
-        } catch (\Throwable) {
-            $name = '';
-        }
-
-        if ($name !== '') {
-            $unit = $units->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $name || $row->name === $name);
-
-            if ($unit !== null) {
-                return (int) $unit->id;
-            }
-        }
-
-        return $own;
     }
 }

@@ -26,8 +26,8 @@ Schedule::command(AdvanceWorkflowCommand::class)
     ->onOneServer()
     ->withoutOverlapping(10);
 
-// Vatican, nightly: the unit list at midnight, the rank list at 00:05, then the people of חט"ל a quarter of an hour
-// after midnight (they need the unit list).
+// Vatican, nightly: the unit list at midnight, the rank list at 00:05, then the people a quarter of an hour after midnight
+// (they need the unit list): those of חט"ל are brought, and everybody here is checked for having moved or left.
 Schedule::command(VaticanSyncUnitsCommand::class)
     ->dailyAt('00:00')
     ->timezone(config('app.timezone'))

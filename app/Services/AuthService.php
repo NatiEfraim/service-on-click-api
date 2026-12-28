@@ -40,7 +40,7 @@ class AuthService
 
     public function loginResponse(User $user): JsonResponse
     {
-        $this->userService->ensureUserRole($user, $this->userService->hatalOnlyBookingTypes($user));
+        $this->userService->ensureUserRole($user);
 
         Token::where('user_id', $user->id)->update(['revoked' => true]);
 

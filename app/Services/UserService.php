@@ -13,7 +13,6 @@ use App\Models\BookingTypeHasRole;
 use App\Models\Unit;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
-use App\Support\PeopleFilter;
 use App\Support\PeopleSearch;
 use App\Traits\GrantsIctRequesterPermissions;
 use Spatie\Permission\Models\Permission;
@@ -48,19 +47,25 @@ class UserService
         }
     }
 
-    public function index(?string $identifier = null, array $filters = []): mixed
+    public function index(?string $identifier = null, bool $inactive = false): mixed
     {
         try {
-            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank'])->where('is_deleted', false);
+            $query = User::with(['roles', 'permissions', 'unit', 'department', 'rank']);
 
             $actor = Auth::user();
             $query->listedFor($actor);
 
-            if (!$actor->isSuperAdmin()) {
-                $query->where('unit_id', $actor->unit_id);
+            if ($inactive && !$actor->isSuperAdmin()) {
+                return HttpStatusCodeEnum::FORBIDDEN;
             }
 
-            PeopleFilter::apply($query, $filters);
+            if ($inactive) {
+                $query->where('is_deleted', true)->orderBy('is_exported_role')->orderByDesc('updated_at');
+            } elseif ($actor->isSuperAdmin()) {
+                $query->where(fn ($listed) => $listed->where('is_deleted', false)->orWhere('is_exported_role', false))->orderBy('is_deleted');
+            } else {
+                $query->where('is_deleted', false)->where('unit_id', $actor->unit_id);
+            }
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
@@ -70,6 +75,8 @@ class UserService
                 }
 
                 PeopleSearch::apply($query, $identifier);
+            } elseif ($actor->isSuperAdmin()) {
+                $query->orderBy('id');
             }
 
             return UserResource::collection($query->paginate(PaginationEnum::PER_PAGE->value));
@@ -248,11 +255,7 @@ class UserService
 
     private function unitOfVatican(?string $vaticanId, ?string $name): ?array
     {
-        $units = Unit::withVatican()->whereNotNull('vatican_id')->get(['id', 'name', 'internal_name', 'name_en', 'application_name', 'vatican_id', 'vatican_name', 'in_system', 'is_deleted']);
-        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
-
-        $unit = ($vaticanId !== null ? $units->firstWhere('vatican_id', $vaticanId) : null)
-            ?? ($name !== null && $key($name) !== '' ? $units->first(fn (Unit $row): bool => $key($row->vatican_name) === $key($name)) : null);
+        $unit = Unit::ofVatican($vaticanId, $name);
 
         if ($unit === null) {
             return null;

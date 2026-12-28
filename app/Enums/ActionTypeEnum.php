@@ -18,6 +18,9 @@ enum ActionTypeEnum: int
     case DELETE_BOOKING = 12;
     case MOVE_TO_PENDING_BOOKING = 13;
     case MOVE_TO_WAITING_EXTERNAL_PARTY = 14;
+    case REQUEST_BOOKING_CANCELLATION = 15;
+    case APPROVE_BOOKING_CANCELLATION = 16;
+    case REJECT_BOOKING_CANCELLATION = 17;
 
     case ASSIGN_HANDLER = 101;
     case ADVANCE_STAGE = 102;
@@ -41,6 +44,9 @@ enum ActionTypeEnum: int
             self::DELETE_BOOKING => 'delete_booking',
             self::MOVE_TO_PENDING_BOOKING => 'move_to_pending_booking',
             self::MOVE_TO_WAITING_EXTERNAL_PARTY => 'move_to_waiting_external_party',
+            self::REQUEST_BOOKING_CANCELLATION => 'request_booking_cancellation',
+            self::APPROVE_BOOKING_CANCELLATION => 'approve_booking_cancellation',
+            self::REJECT_BOOKING_CANCELLATION => 'reject_booking_cancellation',
             self::ASSIGN_HANDLER => 'assign_handler',
             self::ADVANCE_STAGE => 'advance_stage',
             self::RETURN_STAGE => 'return_stage',
@@ -65,6 +71,9 @@ enum ActionTypeEnum: int
             self::DELETE_BOOKING => 'מחיקת הזמנה',
             self::MOVE_TO_PENDING_BOOKING => 'העברה להמתנה',
             self::MOVE_TO_WAITING_EXTERNAL_PARTY => 'העברה להמתנה לגורם חיצוני',
+            self::REQUEST_BOOKING_CANCELLATION => 'בקשת ביטול',
+            self::APPROVE_BOOKING_CANCELLATION => 'אישור הביטול',
+            self::REJECT_BOOKING_CANCELLATION => 'דחיית הביטול',
             self::ASSIGN_HANDLER => 'הוקצה מטפל',
             self::ADVANCE_STAGE => 'קידום שלב',
             self::RETURN_STAGE => 'החזרה לשלב קודם',
@@ -89,6 +98,9 @@ enum ActionTypeEnum: int
             self::DELETE_BOOKING => 'ההזמנה נמחקה',
             self::MOVE_TO_PENDING_BOOKING => 'ההזמנה הועברה להמתנה - לקבצים מהלקוח, לאישור ספק או למספר ספק',
             self::MOVE_TO_WAITING_EXTERNAL_PARTY => 'ההזמנה הועברה להמתנה לתשובת גורם חיצוני',
+            self::REQUEST_BOOKING_CANCELLATION => 'המזמין ביקש לבטל את ההזמנה, והבקשה ממתינה לאישור מפקד התחום',
+            self::APPROVE_BOOKING_CANCELLATION => 'מפקד תחום אישר את בקשת הביטול של המזמין',
+            self::REJECT_BOOKING_CANCELLATION => 'מפקד תחום דחה את בקשת הביטול, וההזמנה ממשיכה בטיפול',
             self::ASSIGN_HANDLER => 'לבקשה הוקצה מטפל',
             self::ADVANCE_STAGE => 'הבקשה קודמה לשלב הבא במסלול הטיפול',
             self::RETURN_STAGE => 'הבקשה הוחזרה לשלב קודם במסלול הטיפול',

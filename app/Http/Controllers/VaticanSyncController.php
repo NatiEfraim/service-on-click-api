@@ -8,7 +8,6 @@ use App\Models\Unit;
 use App\Models\VaticanSyncRun;
 use App\Services\VaticanSyncService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 class VaticanSyncController extends Controller
@@ -71,28 +70,10 @@ class VaticanSyncController extends Controller
 
     private function start(string $kind, ?int $unitId = null): JsonResponse
     {
-        $lock = Cache::lock("vatican-sync:{$kind}", 10);
-        $refused = fn (): JsonResponse => response()->json(['ok' => false, 'message' => 'סנכרון זה כבר רץ כעת. נסו שוב בעוד מספר דקות.'], Response::HTTP_CONFLICT);
+        $run = VaticanSyncRun::open($kind, $unitId);
 
-        if (!$lock->get()) {
-            return $refused();
-        }
-
-        try {
-            VaticanSyncRun::expireStale();
-
-            if (VaticanSyncRun::query()->where('kind', $kind)->whereIn('status', VaticanSyncRun::BUSY)->exists()) {
-                return $refused();
-            }
-
-            $run = VaticanSyncRun::query()->create([
-                'kind' => $kind,
-                'status' => VaticanSyncRun::QUEUED,
-                'unit_id' => $unitId,
-                'started_at' => now(),
-            ]);
-        } finally {
-            $lock->release();
+        if ($run === null) {
+            return response()->json(['ok' => false, 'message' => 'סנכרון זה כבר רץ כעת. נסו שוב בעוד מספר דקות.'], Response::HTTP_CONFLICT);
         }
 
         RunVaticanSyncJob::dispatch($run->id);

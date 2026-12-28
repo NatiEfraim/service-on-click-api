@@ -68,7 +68,7 @@ class ResponseTrimTest extends ManagementTestCase
         // The buttons keep what the dialogs read: the move, its label, whether a comment is needed, enabled and why not.
         $this->assertNotEmpty($detail['actions']);
         $this->assertArrayNotHasKey('requires_handler', $detail['actions'][0]);
-        $this->assertEqualsCanonicalizing(['status_id', 'label', 'comment_required', 'direction', 'required_fields', 'clears_fields', 'enabled', 'disabled_reason'], array_keys($detail['actions'][0]));
+        $this->assertEqualsCanonicalizing(['status_id', 'label', 'comment_required', 'comment_max_length', 'direction', 'required_fields', 'clears_fields', 'enabled', 'disabled_reason'], array_keys($detail['actions'][0]));
 
         // The list rows too.
         $row = $this->as(self::APPROVER)->getJson(self::BASE . '/bookings?ids=' . $booking->serial_number)->assertOk()->json('data.0');

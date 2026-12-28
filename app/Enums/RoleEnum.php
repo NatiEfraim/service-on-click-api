@@ -13,6 +13,8 @@ enum RoleEnum: int
     case TRANSPORTATION_CONTROL_OFFICER = 6;
     case OUT_UNIT_FOOD_CONTROL_OFFICER = 7;
 
+    case BARBER = 8;
+
     case INFOSEC_OFFICER = 101;
     case ADMIN_INFOSEC = 102;
     case DEPARTMENT_SECURITY_OFFICER = 103;
@@ -31,6 +33,7 @@ enum RoleEnum: int
             self::USER => 'משתמש ',
             self::TRANSPORTATION_CONTROL_OFFICER => 'רמ"ד תו"ב',
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => 'רמ"ד תו"ב',
+            self::BARBER => 'ספר',
             self::INFOSEC_OFFICER => 'קצין ביטחון מידע',
             self::ICT_HANDLER => 'מנהל תקשוב',
             self::DEPARTMENT_SECURITY_OFFICER => 'קב"ט מחלקתי',
@@ -68,6 +71,7 @@ enum RoleEnum: int
                 self::VICE_APPROVER,
                 self::TRANSPORTATION_CONTROL_OFFICER,
                 self::OUT_UNIT_FOOD_CONTROL_OFFICER,
+                self::BARBER,
             ],
             self::ADMIN_ICT => [self::ICT_HANDLER, self::VICE_APPROVER],
             self::ADMIN_INFOSEC => [
@@ -89,6 +93,7 @@ enum RoleEnum: int
             'user' => self::USER,
             'transportation_control_officer' => self::TRANSPORTATION_CONTROL_OFFICER,
             'out_unit_food_control_officer' => self::OUT_UNIT_FOOD_CONTROL_OFFICER,
+            'barber' => self::BARBER,
             'infosec_officer' => self::INFOSEC_OFFICER,
             'ict_handler' => self::ICT_HANDLER,
             'department_security_officer' => self::DEPARTMENT_SECURITY_OFFICER,
@@ -109,6 +114,7 @@ enum RoleEnum: int
             self::USER => PermissionEnum::USER,
             self::TRANSPORTATION_CONTROL_OFFICER => PermissionEnum::TRANSPORTATION_CONTROL_OFFICER,
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
+            self::BARBER => PermissionEnum::BARBER,
             self::INFOSEC_OFFICER => PermissionEnum::INFOSEC_OFFICER,
             self::ICT_HANDLER => PermissionEnum::ICT_HANDLER,
             self::DEPARTMENT_SECURITY_OFFICER => PermissionEnum::DEPARTMENT_SECURITY_OFFICER,
@@ -169,6 +175,7 @@ enum RoleEnum: int
             self::USER => 'user',
             self::TRANSPORTATION_CONTROL_OFFICER => 'transportation_control_officer',
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => 'out_unit_food_control_officer',
+            self::BARBER => 'barber',
             self::INFOSEC_OFFICER => 'infosec_officer',
             self::ICT_HANDLER => 'ict_handler',
             self::DEPARTMENT_SECURITY_OFFICER => 'department_security_officer',

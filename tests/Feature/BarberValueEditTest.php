@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\RoleEnum;
 use App\Enums\SystemReferenceEnum;
 use App\Models\BarberBooking;
 use App\Models\Booking;
@@ -66,10 +67,10 @@ class BarberValueEditTest extends ImportJsonTestCase
         app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
-    /** The barber - the approver of the barber type - corrects the booking while it waits for the answer. */
-    private function correct(int $serial, array $values, int $version = 1)
+    /** The approver of the barber type, or another person, corrects the booking while it waits for the answer. */
+    private function correct(int $serial, array $values, int $version = 1, string $person = self::APPROVER)
     {
-        return $this->as(self::APPROVER)->putJson("/api/bookings-approver-management/bookings/{$serial}/values", ['values' => $values, 'version' => $version]);
+        return $this->as($person)->putJson("/api/bookings-approver-management/bookings/{$serial}/values", ['values' => $values, 'version' => $version]);
     }
 
     private function slotOf(int $serial): BarberBooking
@@ -104,6 +105,20 @@ class BarberValueEditTest extends ImportJsonTestCase
 
         $this->correct(6001, [self::DATE_FIELD => $otherDay])->assertOk();
 
+        $this->assertSame($otherDay, Carbon::parse($this->slotOf(6001)->date)->toDateString());
+    }
+
+    public function test_the_barber_corrects_an_appointment_and_the_vice_approver_does_not(): void
+    {
+        $this->createPerson('1000030', RoleEnum::BARBER);
+        $day = $this->serviceDay(3);
+        $otherDay = $this->serviceDay(7);
+        $this->importBarberBookings([[6001, $day, $this->schedule()['start']]]);
+
+        $this->correct(6001, [self::DATE_FIELD => $otherDay], person: self::VICE_APPROVER)->assertForbidden();
+        $this->assertSame($day, Carbon::parse($this->slotOf(6001)->date)->toDateString());
+
+        $this->correct(6001, [self::DATE_FIELD => $otherDay], person: '1000030')->assertOk();
         $this->assertSame($otherDay, Carbon::parse($this->slotOf(6001)->date)->toDateString());
     }
 

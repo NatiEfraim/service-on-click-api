@@ -30,6 +30,7 @@ class StatusSeeder extends Seeder
             'control_officer_approved' => 'אושרה ע"י רמ"ד תו"ב',
             'control_officer_rejected' => 'נדחתה ע"י רמ"ד תו"ב',
             'waiting_for_external_party' => 'ממתין לגורם חיצוני',
+            'waiting_for_cancellation_approval' => 'ממתין לאישור ביטול',
             'interview_assignment' => 'הקצאה לתחקיר',
             'interview_scheduled' => 'נקבע מול המועמד',
             'interviewed' => 'תוחקר',

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Domain\Metrics\BottleneckAnalyzer;
+use App\Enums\BookingStageEnum;
 use App\Enums\StatusBookingEnum;
 use App\Exceptions\DomainError;
 use App\Models\Booking;
@@ -190,6 +191,7 @@ class DashboardService
             ->all();
 
         $rows = $open->map(fn (Booking $booking): array => $this->bookings->row($booking, $scope, $conflicts));
+        $waiting = $rows->reject(fn (array $row): bool => $row['stage'] === BookingStageEnum::CLOSED->value);
 
         $stages = (new BottleneckAnalyzer($scope->workflow(), array_intersect_key($targets, array_flip($typeIds))))
             ->analyze($this->timeline->intervals($all, $from->getTimestamp()), time());
@@ -221,7 +223,7 @@ class DashboardService
                 'total' => $totalAll,
                 'overdue' => $rows->where('overdue', true)->count(),
                 'needs_decision' => $rows->where('has_conflict', true)->count(),
-                'stale' => $rows->filter(fn (array $row): bool => $row['stage_age_hours'] > 24 * 7)->count(),
+                'stale' => $waiting->filter(fn (array $row): bool => $row['stage_age_hours'] > 24 * 7)->count(),
             ],
             'handling' => [
                 'median_hours' => BottleneckAnalyzer::percentile($handlingHours, 50),
@@ -237,7 +239,7 @@ class DashboardService
                 'canceled_by_user_pct' => $rate([StatusBookingEnum::CANCELED_BY_USER->value]),
                 'canceled_by_approver_pct' => $rate([StatusBookingEnum::CANCELED_BY_APPROVER->value, StatusBookingEnum::CANCELED_BY_BARBER->value, StatusBookingEnum::CANCELED_BY_CHANGING_TIME->value]),
             ],
-            'oldest' => $rows->sortByDesc('total_age_hours')->take(6)->values()->all(),
+            'oldest' => $waiting->sortByDesc('total_age_hours')->take(6)->values()->all(),
             'trend' => $trend,
             'definitions' => 'יעד טיפול = זמן כולל מפתיחת הקריאה ועד סגירתה, אחד לכל תחום. קריאה חורגת כשגילה עובר את היעד. בניתוח השלבים נספרות הקריאות החורגות לפי השלב שבו הן נמצאות עכשיו; זמני שלב מחושבים מיומן הפעולות.',
         ];

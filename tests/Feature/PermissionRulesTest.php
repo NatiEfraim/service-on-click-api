@@ -6,6 +6,8 @@ use App\Enums\RoleEnum;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\User;
+use Database\Seeders\ProdSeeders\RoleAndPermissionSeeder;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -128,8 +130,9 @@ class PermissionRulesTest extends ManagementTestCase
         $infosec = \App\Enums\BookingTypeEnum::REMOVABLE_MEDIA_BOOKING->getBookingTypeId();
         $cars = ['booking_type_id' => 1, 'is_approver' => false, 'is_vice_approver' => false];
 
-        // The infosec officer on the cars; the control officer on the cars; the vice approver on the barber type; the approver on an infosec type.
+        // The infosec officer, the control officer and the barber on the cars; the approver on an infosec type.
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_infosec_officer' => true]])->assertUnprocessable();
+        $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_barber' => true]])->assertUnprocessable();
         // ict_handler is a role no type has any more (ICT runs on the service desk route): its flag is unknown to the screen and ignored.
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_ict_handler' => true]])->assertOk();
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_transportation_control_officer' => true]])->assertUnprocessable();
@@ -137,12 +140,8 @@ class PermissionRulesTest extends ManagementTestCase
 
         $this->assertEmpty($person->fresh()->getDirectPermissions(), 'nothing was written');
 
-        // The one documented exception: a vice approver flag sent for the barber type is ignored (BarberBookingRouteTest), and writes nothing.
-        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => true]])->assertOk();
-        $this->assertEmpty($person->fresh()->getDirectPermissions(), 'the ignored flag wrote nothing');
-
-        // Taking a role away that the type does not have is harmless and stays ignored (the barber contract says so).
-        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => false]])->assertOk();
+        // Taking a role away that the type does not have is harmless and stays ignored.
+        $this->assign(self::SUPER_ADMIN, $person, [['booking_type_id' => $barber, 'is_approver' => false, 'is_vice_approver' => false, 'is_transportation_control_officer' => false]])->assertOk();
         $this->assign(self::SUPER_ADMIN, $person, [[...$cars, 'is_infosec_officer' => false]])->assertOk();
 
         // What the type does have is still granted.
@@ -199,5 +198,19 @@ class PermissionRulesTest extends ManagementTestCase
 
         // Idempotent.
         $this->artisan('permissions:prune-invalid --apply')->expectsOutputToContain('No invalid permission')->assertExitCode(0);
+    }
+
+    //----------------------------- The role seeder ------------------------------//
+
+    public function test_the_role_seeder_removes_an_outdated_permission_with_its_grants(): void
+    {
+        $user = $this->stray(self::INFOSEC_OFFICER, 'infosec_officer_1');
+        $outdatedId = Permission::where('name', 'infosec_officer_1')->value('id');
+
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertDatabaseMissing('permissions', ['id' => $outdatedId]);
+        $this->assertSame(0, DB::table('model_has_permissions')->where('permission_id', $outdatedId)->count(), 'nobody keeps it');
+        $this->assertContains('infosec_officer_15', $user->fresh()->getDirectPermissions()->pluck('name')->all(), 'the real grants stay');
     }
 }

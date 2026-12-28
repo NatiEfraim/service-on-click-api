@@ -21,7 +21,9 @@ class BookingTypeHasRoleSeeder extends Seeder
     private array $barberRoleIds = [
         RoleEnum::ADMIN->value,
         RoleEnum::APPROVER->value,
+        RoleEnum::VICE_APPROVER->value,
         RoleEnum::USER->value,
+        RoleEnum::BARBER->value,
     ];
 
     public function run(): void

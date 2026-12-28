@@ -71,6 +71,29 @@ class WorkflowTest extends TestCase
         $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1', 'infosec_officer_15'], 1));
     }
 
+    public function test_a_booking_that_waits_for_an_external_party_keeps_the_moves_of_its_stage(): void
+    {
+        $workflow = new Workflow(controlOfficerBookingTypeIds: [8, 10], transportationBookingTypeId: 8, barberBookingTypeId: 5, waitingForExternalPartyBookingTypeIds: [8, 10, 11]);
+        $wait = S::WAITING_FOR_EXTERNAL_PARTY;
+        $food = ['out_unit_food_control_officer_10', 'vice_approver_10', 'approver_10'];
+
+        // $from is where the booking is parked, 19 the hold it is on: the moves of that stage without 19 itself.
+        foreach ([[S::RECEIVED, [[17, 18], [15, 16], [3, 4]]], [S::CONTROL_OFFICER_APPROVED, [[], [15, 16], [3, 4]]], [S::VICE_APPROVER_APPROVED, [[], [], [3, 4]]]] as [$parked, $expected]) {
+            foreach ($food as $index => $permission) {
+                $this->assertSame($expected[$index], $this->targets($parked, [$permission], 10, $workflow, $wait), "{$permission} at {$parked->name}");
+            }
+        }
+
+        // Transportation keeps its supplier holds too; without the wait 19 is offered as before.
+        $this->assertSame([17, 18, 8, 9, 10], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow, $wait));
+        $this->assertSame([17, 18, 8, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow));
+        $this->assertSame([17, 18, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow, S::PENDING_FILE));
+
+        // A type that stands at 19 itself (no control officer) is the approver's alone.
+        $this->assertSame([], $this->targets($wait, ['vice_approver_11'], 11, $workflow));
+        $this->assertSame([3, 4], $this->targets($wait, ['approver_11'], 11, $workflow));
+    }
+
     public function test_the_approver_decides_once_the_vice_approver_has_answered(): void
     {
         $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_1'], 1));
@@ -172,9 +195,9 @@ class WorkflowTest extends TestCase
         $this->assertSame([15, 16, 8, 9, 10, 3, 4], $this->targets(S::CONTROL_OFFICER_APPROVED, ['admin_8'], 8));
         $this->assertSame([3, 4, 8, 10], $this->targets(S::PENDING_PROCESSING, ['admin_8'], 8));
 
-        // The barber route has one step, the barber's answer, and the admin holds that turn too.
-        $this->assertSame([11, 12], $this->targets(S::RECEIVED, ['admin_5'], 5));
-        $this->assertSame([], $this->targets(S::APPROVED_BY_BARBER, ['admin_5'], 5));
+        // An appointment of the barber: the admin approves or cancels it, and may cancel it after the approval too.
+        $this->assertSame([11, 7], $this->targets(S::RECEIVED, ['admin_5'], 5));
+        $this->assertSame([7], $this->targets(S::APPROVED_BY_BARBER, ['admin_5'], 5));
     }
 
     public function test_the_admin_is_strongest_in_the_roles_but_cannot_act_for_the_requester_or_on_a_closed_booking(): void
@@ -340,55 +363,102 @@ class WorkflowTest extends TestCase
         }
     }
 
-    public function test_the_barber_route_has_one_step_the_barber_answers(): void
+    /** @return array<int, array{0: int, 1: string}> the status and the label of every button at an appointment of the barber */
+    private function appointmentButtons(S $current, array $permissions): array
     {
-        // The barber is the APPROVER of the type (approver_5): it approves or rejects a received booking - and nothing else: no 15 / 16, no 3 / 4, no 5 / 7.
-        $this->assertSame([11, 12], $this->targets(S::RECEIVED, ['approver_5'], 5));
+        return array_map(fn (array $action): array => [$action['status']->value, $action['label']], $this->workflow->availableActions($current, $permissions, 5));
+    }
+
+    public function test_the_barber_answers_an_appointment_and_the_people_above_approve_or_cancel_it(): void
+    {
+        $approve = [11, 'אישור התור'];
+        $cancel = [7, 'ביטול התור'];
+
         $this->assertSame(BookingStageEnum::BARBER, $this->workflow->stageOf(S::RECEIVED, 5));
-        $this->assertSame(RoleEnum::APPROVER, BookingStageEnum::BARBER->actingRole());
+        $this->assertSame(RoleEnum::BARBER, BookingStageEnum::BARBER->actingRole());
 
-        // The admin of the type holds the turn too; nobody else - not a vice approver (the type has none: even a leftover vice_approver_5 gets nothing),
-        // not the roles of another type, not the requester.
-        $this->assertSame([11, 12], $this->targets(S::RECEIVED, ['admin_5'], 5));
-        $this->assertSame([], $this->targets(S::RECEIVED, ['vice_approver_5'], 5));
-        $this->assertSame([], $this->targets(S::RECEIVED, ['vice_approver_1', 'approver_1', 'admin_1', 'user_5'], 5));
-        $this->assertSame([11, 12], array_map(fn (array $action): int => $action['status']->value, $this->workflow->availableActions(S::RECEIVED, ['approver_5', 'admin_5'], 5)), 'listed once');
-
-        // Once answered there is nothing left: 11 is an approved appointment (the requester may still cancel it in the app), 12, 13 and 6 are closed.
-        foreach ([S::APPROVED_BY_BARBER, S::CANCELED_BY_BARBER, S::CANCELED_BY_CHANGING_TIME, S::CANCELED_BY_USER] as $done) {
-            $this->assertSame(BookingStageEnum::CLOSED, $this->workflow->stageOf($done, 5), $done->name);
-            $this->assertSame([], $this->targets($done, ['vice_approver_5', 'approver_5', 'admin_5'], 5), $done->name);
-        }
-
-        // 13 is never a button - the system sets it when the barber's schedule changes - nor is 6 (the requester's) or any status of the standard route.
-        $notButtons = [S::CANCELED_BY_CHANGING_TIME, S::CANCELED_BY_USER, S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::APPROVED, S::REJECTED, S::COMPLETED, S::CANCELED_BY_APPROVER];
-
-        foreach ($notButtons as $never) {
-            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $never, ['admin_5'], 5), $never->name);
-        }
-
-        // The other types do not get the barber's statuses.
-        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED_BY_BARBER, ['admin_1'], 1));
-        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_BARBER, ['vice_approver_1'], 1));
+        $this->assertSame([$approve, [12, 'דחיית התור']], $this->appointmentButtons(S::RECEIVED, ['barber_5']));
+        $this->assertSame([$approve, $cancel], $this->appointmentButtons(S::RECEIVED, ['approver_5']));
+        $this->assertSame([$approve, $cancel], $this->appointmentButtons(S::RECEIVED, ['admin_5']));
+        $this->assertSame([$cancel], $this->appointmentButtons(S::RECEIVED, ['vice_approver_5']), 'the vice approver cancels and does not approve');
+        $this->assertSame([], $this->appointmentButtons(S::RECEIVED, ['barber_1', 'vice_approver_1', 'approver_1', 'admin_1', 'user_5']), 'not the roles of another type, not the requester');
 
         // A booking left in a status of the old route waits for the barber too, so it is not stranded.
         foreach ([S::PROCESSING, S::APPROVED, S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED] as $old) {
-            $this->assertSame([11, 12], $this->targets($old, ['approver_5'], 5), $old->name);
+            $this->assertSame([$approve, [12, 'דחיית התור']], $this->appointmentButtons($old, ['barber_5']), $old->name);
         }
 
-        // Rejecting needs a comment; approving does not.
+        // Rejecting and canceling need a comment; approving does not.
         $this->assertNotNull(Workflow::validateComment(S::CANCELED_BY_BARBER, ''));
+        $this->assertNotNull(Workflow::validateComment(S::CANCELED_BY_APPROVER, ''));
         $this->assertNull(Workflow::validateComment(S::APPROVED_BY_BARBER, ''));
     }
 
-    public function test_the_barber_corrects_a_date_or_a_time_while_answering(): void
+    public function test_an_approved_appointment_can_still_be_canceled_and_a_canceled_one_is_closed_to_everybody(): void
     {
-        // The turn is the approver's (and the admin's): whoever may answer may correct, until the answer.
-        $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ['approver_5'], 5));
-        $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ['admin_5'], 5));
-        $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['vice_approver_5'], 5), 'the barber type has no vice approver');
+        $this->assertSame([[12, 'ביטול התור']], $this->appointmentButtons(S::APPROVED_BY_BARBER, ['barber_5']));
+
+        foreach (['vice_approver_5', 'approver_5', 'admin_5'] as $above) {
+            $this->assertSame([[7, 'ביטול התור']], $this->appointmentButtons(S::APPROVED_BY_BARBER, [$above]), $above);
+        }
+
+        $everyRole = ['barber_5', 'vice_approver_5', 'approver_5', 'admin_5'];
+
+        foreach ([S::CANCELED_BY_APPROVER, S::CANCELED_BY_BARBER, S::CANCELED_BY_CHANGING_TIME, S::CANCELED_BY_USER] as $closed) {
+            $this->assertSame(BookingStageEnum::CLOSED, $this->workflow->stageOf($closed, 5), $closed->name);
+            $this->assertSame([], $this->appointmentButtons($closed, $everyRole), $closed->name);
+            array_map(fn (string $role) => $this->assertSame([], $this->appointmentButtons($closed, [$role]), "{$closed->name} {$role}"), $everyRole);
+        }
+
+        // An approved appointment stays at the closed stage: it waits for nobody.
+        $this->assertSame(BookingStageEnum::CLOSED, $this->workflow->stageOf(S::APPROVED_BY_BARBER, 5));
+    }
+
+    public function test_whoever_is_the_barber_too_acts_as_the_barber(): void
+    {
+        foreach (['vice_approver_5', 'approver_5', 'admin_5'] as $above) {
+            $this->assertSame([[11, 'אישור התור'], [12, 'דחיית התור']], $this->appointmentButtons(S::RECEIVED, ['barber_5', $above]), $above);
+            $this->assertSame([[12, 'ביטול התור']], $this->appointmentButtons(S::APPROVED_BY_BARBER, [$above, 'barber_5']), $above);
+        }
+
+        // The barber of another type is nobody here.
+        $this->assertSame([[11, 'אישור התור'], [7, 'ביטול התור']], $this->appointmentButtons(S::RECEIVED, ['barber_1', 'approver_5']));
+    }
+
+    public function test_the_barber_type_and_the_others_do_not_mix_their_statuses(): void
+    {
+        // 13 is never a button - the system sets it when the barber's schedule changes - nor is 6 (the requester's) or any status of the standard route.
+        $notButtons = [S::CANCELED_BY_CHANGING_TIME, S::CANCELED_BY_USER, S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::APPROVED, S::REJECTED, S::COMPLETED];
+
+        foreach ($notButtons as $never) {
+            foreach (['barber_5', 'vice_approver_5', 'approver_5', 'admin_5'] as $role) {
+                $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $never, [$role], 5), "{$never->name} {$role}");
+                $this->assertFalse($this->workflow->canChangeTo(S::APPROVED_BY_BARBER, $never, [$role], 5), "{$never->name} {$role}");
+            }
+        }
+
+        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED_BY_BARBER, ['admin_1'], 1));
+        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_BARBER, ['vice_approver_1'], 1));
+        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_APPROVER, ['vice_approver_1'], 1), 'the vice approver of another type does not cancel');
+        $this->assertSame([], $this->workflow->availableActions(S::APPROVED_BY_BARBER, ['admin_1', 'approver_1', 'vice_approver_1'], 1));
+    }
+
+    public function test_an_appointment_waits_for_whoever_may_approve_it(): void
+    {
+        foreach (['barber_5' => true, 'approver_5' => true, 'admin_5' => true, 'vice_approver_5' => false, 'user_5' => false] as $role => $waits) {
+            $this->assertSame($waits, $this->workflow->waitsFor(S::RECEIVED, [$role], 5), $role);
+            $this->assertSame($waits, $this->workflow->canEditValues(S::RECEIVED, [$role], 5), "{$role}: whoever may approve may correct the day or the hour");
+            $this->assertFalse($this->workflow->waitsFor(S::APPROVED_BY_BARBER, [$role], 5), "{$role}: an approved appointment waits for nobody");
+            $this->assertFalse($this->workflow->canEditValues(S::APPROVED_BY_BARBER, [$role], 5), "{$role}: not after the approval");
+        }
+
         $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['approver_1'], 5), 'the approver of another type');
-        $this->assertFalse($this->workflow->canEditValues(S::APPROVED_BY_BARBER, ['admin_5'], 5), 'not after the approval');
+
+        // The other types: a booking waits for whoever has a button on it, as before.
+        $this->assertTrue($this->workflow->waitsFor(S::RECEIVED, ['vice_approver_1'], 1));
+        $this->assertTrue($this->workflow->waitsFor(S::APPROVED, ['approver_1'], 1));
+        $this->assertTrue($this->workflow->waitsFor(S::WAITING_FOR_CANCELLATION_APPROVAL, ['approver_11'], 11));
+        $this->assertFalse($this->workflow->waitsFor(S::WAITING_FOR_CANCELLATION_APPROVAL, ['vice_approver_11'], 11));
     }
 
     public function test_a_barber_slot_is_held_until_the_booking_is_canceled(): void
@@ -405,6 +475,42 @@ class WorkflowTest extends TestCase
     {
         $this->assertTrue(Workflow::isRequesterOnly(S::CANCELED_BY_USER));
         $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_USER, ['admin_1', 'approver_1', 'vice_approver_1'], 1));
+
+        // A request to cancel is the requester's too; only the answer to one is given here.
+        foreach (S::cases() as $from) {
+            $this->assertTrue(Workflow::isRequesterOnly(S::WAITING_FOR_CANCELLATION_APPROVAL, $from), $from->name);
+            $this->assertSame($from !== S::WAITING_FOR_CANCELLATION_APPROVAL, Workflow::isRequesterOnly(S::CANCELED_BY_USER, $from), $from->name);
+            $this->assertNotContains(20, $this->targets($from, ['admin_11', 'approver_11', 'vice_approver_11'], 11), $from->name);
+        }
+    }
+
+    public function test_a_request_to_cancel_waits_for_the_approver_who_agrees_or_returns_the_booking_to_where_it_was(): void
+    {
+        $waits = S::WAITING_FOR_CANCELLATION_APPROVAL;
+
+        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf($waits, 11));
+        $this->assertFalse($waits->isTerminal());
+        $this->assertFalse($waits->isPendingForSupplier());
+        $this->assertFalse($waits->canBeParked());
+        $this->assertFalse($waits->canBeCanceledByUser(), 'they asked already');
+        $this->assertTrue($waits->isActiveForCapacityValidation(), 'the meals are still ordered');
+
+        foreach ([S::RECEIVED, S::CONTROL_OFFICER_APPROVED, S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::APPROVED] as $before) {
+            foreach (['approver_11', 'admin_11'] as $permission) {
+                [$yes, $no] = $this->workflow->availableActions($waits, [$permission], 11, beforeCancellation: $before);
+
+                $this->assertSame([S::CANCELED_BY_USER, 'אישור הביטול'], [$yes['status'], $yes['label']]);
+                $this->assertSame([$before, 'דחיית הביטול', true, 'reject'], [$no['status'], $no['label'], $no['comment_required'], $no['direction']]);
+            }
+        }
+
+        $this->assertSame([6, 1], $this->targets($waits, ['approver_11'], 11), 'where it was is not known: from the start, so nobody is passed over');
+        $this->assertSame([], $this->targets($waits, ['vice_approver_11', 'user_11', 'approver_10', 'infosec_officer_11'], 11));
+        $this->assertFalse($this->workflow->canEditValues($waits, ['approver_11', 'admin_11'], 11));
+
+        $opening = \App\Enums\ActionTypeEnum::REJECT_BOOKING_CANCELLATION->getDisplayType() . ': ';
+        $this->assertSame(Workflow::COMMENT_MAX_LENGTH, mb_strlen($opening) + Workflow::REFUSED_CANCELLATION_COMMENT_MAX_LENGTH);
+        $this->assertNull(Workflow::validateComment(S::RECEIVED, $opening), 'the application accepts these characters');
     }
 
     public function test_without_a_control_officer_role_nothing_waits_for_one(): void

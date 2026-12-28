@@ -129,7 +129,7 @@ class BookingSuperAdminManagementService
         }
     }
 
-    public function getAdmins(?string $identifier = null, array $filters = []): HttpStatusCodeEnum|LengthAwarePaginator
+    public function getAdmins(?string $identifier = null): HttpStatusCodeEnum|LengthAwarePaginator
     {
         try {
             $query = User::role(array_map(fn (RoleEnum $role): int => $role->value, [RoleEnum::SUPER_ADMIN, ...RoleEnum::commanderRoles()]))
@@ -137,8 +137,6 @@ class BookingSuperAdminManagementService
                 ->where('is_deleted', false)
                 ->with(['roles', 'unit:id,internal_name,name', 'department:id,name'])
                 ->select('id', 'uuid', 'full_name', 'personal_number', 'unit_id', 'department_id', 'is_exported_role');
-
-            \App\Support\PeopleFilter::apply($query, $filters);
 
             if (!is_null($identifier)) {
                 $squashed = implode('', PeopleSearch::words($identifier));
@@ -162,7 +160,6 @@ class BookingSuperAdminManagementService
                     'is_exported_role' => (bool) $admin->is_exported_role,
                     'is_super_admin' => $admin->isSuperAdmin(),
                     'can_manage' => !$admin->isSuperAdmin(),
-                    'is_exported_role' => (bool) $admin->is_exported_role,
                 ];
             });
         } catch (\Exception $e) {

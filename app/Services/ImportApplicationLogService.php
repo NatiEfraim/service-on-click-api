@@ -66,7 +66,7 @@ class ImportApplicationLogService
         }
 
         $bookings = Booking::whereIn('serial_number', array_values(array_unique(array_column($valid, 'serial_number'))))
-            ->get(['id', 'serial_number', 'unit_id'])
+            ->get(['id', 'serial_number', 'unit_id', 'status_id'])
             ->keyBy('serial_number');
 
         $unitIdByPersonalId = [];
@@ -116,6 +116,10 @@ class ImportApplicationLogService
 
         if ($inserts !== []) {
             DB::transaction(fn () => ApplicationLog::insert($inserts));
+        }
+
+        foreach ($bookings->where('status_id', StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value) as $booking) {
+            DB::transaction(fn () => Booking::query()->lockForUpdate()->find($booking->id)?->keepFurtherStatusBeforeCancellation());
         }
 
         $stats['created'] = count($inserts);

@@ -50,6 +50,36 @@ class Unit extends Model
         return static::query()->withoutGlobalScope(self::IN_SYSTEM);
     }
 
+    public function isActivated(): bool
+    {
+        return $this->in_system && !$this->is_deleted && trim((string) $this->application_name) !== '';
+    }
+
+    public function scopeActivated(Builder $query): Builder
+    {
+        return $query->where('in_system', true)->where('is_deleted', false)->where('application_name', '!=', '');
+    }
+
+    public function isSent(): bool
+    {
+        return $this->in_system && $this->is_exported;
+    }
+
+    public static function ofVatican(?string $vaticanId, ?string $name): ?self
+    {
+        $listed = self::withVatican()->whereNotNull('vatican_id');
+        $unit = blank($vaticanId) ? null : (clone $listed)->where('vatican_id', $vaticanId)->first();
+
+        if ($unit !== null || blank($name)) {
+            return $unit;
+        }
+
+        $key = fn (?string $text): string => preg_replace('/["\'\x{05F3}\x{05F4}\s]+/u', '', (string) $text) ?? '';
+        $wanted = $key($name);
+
+        return $wanted === '' ? null : $listed->get()->first(fn (self $row): bool => $key($row->vatican_name) === $wanted);
+    }
+
     protected function isKnownToTheApplication(): bool
     {
         return $this->getAttribute('in_system') !== false;
@@ -101,22 +131,6 @@ class Unit extends Model
     protected static function exportedFields(): array
     {
         return ['name', 'application_id', 'application_name', 'is_deleted'];
-    }
-
-    public static function hatal(): ?self
-    {
-        $wanted = self::normalizeVaticanName((string) config('services.vatican.hatal_unit_name', 'חט"ל'), keepNumber: true);
-
-        return self::withVatican()->whereNotNull('vatican_id')->where('is_active', true)->get()
-            ->first(fn (self $unit): bool => self::normalizeVaticanName((string) $unit->vatican_name, keepNumber: true) === $wanted);
-    }
-
-    public static function normalizeVaticanName(string $name, bool $keepNumber = false): string
-    {
-        $name = str_replace(['"', "'", '״', '׳', '“', '”'], '', $name);
-        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
-
-        return $keepNumber ? $name : trim((string) preg_replace('/\s+\d+$/u', '', $name));
     }
 
     public function displayName(): string

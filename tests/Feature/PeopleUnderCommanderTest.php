@@ -256,17 +256,25 @@ class PeopleUnderCommanderTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->getJson('/api/users/' . rawurlencode('חייל בדיקה'))->assertOk()->assertJsonPath('meta.total', 45);
     }
 
-    public function test_a_deleted_person_is_neither_listed_nor_counted(): void
+    public function test_a_deleted_person_stays_only_on_the_super_admins_people_list_marked_inactive(): void
     {
         $lists = ['/api/users', self::ADMIN_BASE . '/get-approvers', self::SUPER . '/get-admins'];
         $before = array_map(fn (string $path): int => count($this->all(self::SUPER_ADMIN, $path)), $lists);
+        $this->assertContains(self::CAMP_APPROVER, $this->all(self::ADMIN, '/api/users'));
 
         User::where('personal_number', self::CAMP_APPROVER)->update(['is_deleted' => true]);
         User::where('personal_number', self::ICT_COMMANDER)->update(['is_deleted' => true]);
 
         $after = array_map(fn (string $path): int => count($this->all(self::SUPER_ADMIN, $path)), $lists);
 
-        $this->assertSame([$before[0] - 2, $before[1] - 1, $before[2] - 1], $after);
+        // The super admin's people list keeps them, marked inactive; the lists of role holders drop them.
+        $this->assertSame([$before[0], $before[1] - 1, $before[2] - 1], $after);
+        $row = collect($this->as(self::SUPER_ADMIN)->getJson('/api/users/' . self::CAMP_APPROVER)->assertOk()->json('data'))->firstWhere('personal_number', self::CAMP_APPROVER);
+        $this->assertTrue($row['is_deleted']);
+        $this->assertFalse($row['can_manage']);
+
+        // Anybody else never receives them.
+        $this->assertNotContains(self::CAMP_APPROVER, $this->all(self::ADMIN, '/api/users'));
     }
 
     public function test_every_row_names_the_unit_and_the_department_of_the_person(): void

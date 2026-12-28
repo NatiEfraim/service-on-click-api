@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\InfosecGate;
 use App\Domain\Workflow\Workflow;
 use App\Enums\ActionTypeEnum;
@@ -12,7 +11,6 @@ use App\Enums\FormSectionEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\StatusBookingEnum;
-use App\Exceptions\DomainError;
 use App\Http\Middleware\ApplyViewAs;
 use App\Http\Requests\StoreBookingRequest;
 use App\Http\Resources\RequesterFormResource;
@@ -30,7 +28,6 @@ use App\Models\Image;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Support\MultiChoice;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -114,31 +111,7 @@ class RequesterService
 
         $person = $result['person'] === null ? null : array_diff_key($result['person'], ['clearance_level' => true]);
 
-        if ($person !== null) {
-            $person['unit_id'] = $this->personUnitId($bookingTypeId, $personalNumber, $person['unit'] ?? null);
-        }
-
         return ['found' => $result['found'], 'available' => $result['available'], 'person' => $person];
-    }
-
-    private function personUnitId(int $bookingTypeId, string $personalNumber, ?string $vaticanUnit): ?int
-    {
-        $local = \App\Models\User::query()->where('personal_number', $personalNumber)->where('is_deleted', false)->orderBy('id')->first();
-
-        if ($local !== null && $local->unit_id !== null) {
-            return (int) $local->unit_id;
-        }
-
-        $name = trim((string) $vaticanUnit);
-
-        if ($name === '') {
-            return null;
-        }
-
-        $unit = \App\Http\Resources\RequesterFormResource::wiredUnits($bookingTypeId)
-            ->first(fn (\App\Models\Unit $row): bool => $row->displayName() === $name || $row->name === $name);
-
-        return $unit === null ? null : (int) $unit->id;
     }
 
     public function hasPersonLookup(int $bookingTypeId, ?int $unitId): bool
@@ -149,50 +122,6 @@ class RequesterService
             ->where('lookup_source', 'person')
             ->where('is_active', true)
             ->exists();
-    }
-
-    public function createBookingOnce(StoreBookingRequest $request, int $bookingTypeId): Booking
-    {
-        $key = (string) $request->header('Idempotency-Key');
-
-        if ($key === '') {
-            return $this->createBooking($request, $bookingTypeId);
-        }
-
-        if (strlen($key) > 80) {
-            throw new DomainError('מפתח הפעולה ארוך מדי.', 422);
-        }
-
-        $userId = (int) Auth::id();
-        $hash = hash('sha256', (string) json_encode([
-            'booking.create', $bookingTypeId, $request->input('values'), $request->input('option_values'), $request->input('comment'),
-            array_map(fn ($file): array => [$file->getClientOriginalName(), $file->getSize()], array_values($request->file('files', []))),
-        ]));
-
-        try {
-            return DB::transaction(function () use ($request, $bookingTypeId, $userId, $key, $hash): Booking {
-                $id = DB::table('idempotency_keys')->insertGetId([
-                    'user_id' => $userId, 'key' => $key, 'request_hash' => $hash, 'response' => '{}',
-                    'created_at' => now(), 'updated_at' => now(),
-                ]);
-                $booking = $this->createBooking($request, $bookingTypeId);
-                DB::table('idempotency_keys')->where('id', $id)->update(['response' => json_encode(['booking_id' => $booking->id])]);
-
-                return $booking;
-            });
-        } catch (UniqueConstraintViolationException $e) {
-            $row = DB::table('idempotency_keys')->where('user_id', $userId)->where('key', $key)->first();
-
-            if ($row === null) {
-                throw $e;
-            }
-
-            if ($row->request_hash !== $hash) {
-                throw new DomainError('מפתח הפעולה כבר שימש לבקשה אחרת', 422);
-            }
-
-            return Booking::with(['bookingType', 'status'])->findOrFail(json_decode($row->response, true)['booking_id']);
-        }
     }
 
     public function createBooking(StoreBookingRequest $request, int $bookingTypeId): Booking
@@ -457,14 +386,6 @@ class RequesterService
 
             if ($looked === null || $looked === '') {
                 continue;
-            }
-
-            if ($field->options_source === VaticanPlacement::DEPARTMENTS) {
-                $looked = VaticanPlacement::departmentFor($result['person']['unit'] ?? null, (string) $looked);
-
-                if ($looked === null) {
-                    continue;
-                }
             }
 
             if (in_array((int) $field->field_type_id, FieldTypeEnum::selectedFieldTypeIds(), true)) {

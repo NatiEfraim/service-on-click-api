@@ -65,7 +65,7 @@ class User extends Authenticatable
 
     protected static function exportedFields(): array
     {
-        return ['personal_id', 'phone', 'unit_id', 'department_id'];
+        return ['personal_id', 'phone', 'unit_id', 'department_id', 'is_deleted'];
     }
 
     public function booking()

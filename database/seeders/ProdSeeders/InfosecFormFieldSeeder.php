@@ -2,7 +2,6 @@
 
 namespace Database\Seeders\ProdSeeders;
 
-use App\Domain\Org\VaticanPlacement;
 use App\Domain\Workflow\Routes\ClearanceGrantFields;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FieldTypeEnum;
@@ -18,8 +17,6 @@ use Illuminate\Support\Facades\Log;
 
 class InfosecFormFieldSeeder extends Seeder
 {
-    private const UNIT = 'unit';
-
     public function run(): void
     {
         try {
@@ -28,7 +25,6 @@ class InfosecFormFieldSeeder extends Seeder
             $this->seedClearanceGrantFields();
             $this->seedRemovableMediaFields();
             $this->seedSecurityIncidentFields();
-            $this->seedClearanceGrantUnitField();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -61,8 +57,7 @@ class InfosecFormFieldSeeder extends Seeder
             'required' => 'יש לספק מספר טלפון',
             PhoneNumber::RULE => 'מספר טלפון לא תקין (נייד 05 או קו 02/03/04/08/09)',
         ], position: 50, autofillKey: 'phone', autofillLocked: false);
-        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department',
-            optionsSource: VaticanPlacement::DEPARTMENTS, dependsOn: ['field' => self::UNIT]);
+        $this->create($id, 'department', 'מחלקה', FieldTypeEnum::TEXT, true, $text('יש להזין מחלקה'), position: 60, autofillKey: 'department');
         $this->create($id, 'branch', 'ענף', FieldTypeEnum::TEXT, false, ['string' => 'פורמט אינו תקין', 'max:255' => 'ניתן להזין עד 255 תווים'], position: 70, autofillKey: 'branch', autofillLocked: false);
         $this->create($id, ClearanceGrantFields::RANK, 'דרגה', FieldTypeEnum::TEXT, true, $text('יש להזין דרגה'), position: 80, autofillKey: 'rank');
         $this->create($id, 'service_type', 'סוג שירות', FieldTypeEnum::SELECT, true, ['required' => 'יש לבחור סוג שירות'], position: 90, autofillKey: 'service_type');
@@ -104,35 +99,10 @@ class InfosecFormFieldSeeder extends Seeder
 
         $this->retireOtherFields($id, [
             ClearanceGrantFields::PERSONAL_ID, ClearanceGrantFields::PERSONAL_NUMBER, ClearanceGrantFields::FIRST_NAME, ClearanceGrantFields::LAST_NAME,
-            'phone', self::UNIT, 'department', 'branch', ClearanceGrantFields::RANK, 'service_type', 'commander_name', 'commander_phone',
+            'phone', 'department', 'branch', ClearanceGrantFields::RANK, 'service_type', 'commander_name', 'commander_phone',
             ClearanceGrantFields::REQUESTED_LEVEL, 'preferred_interview_location', 'candidate_role', 'role_characteristics', 'notes',
             ClearanceGrantFields::INTERVIEW_LOCATION, ClearanceGrantFields::INTERVIEW_DATE, ClearanceGrantFields::INTERVIEW_TIME,
         ]);
-    }
-
-    private function seedClearanceGrantUnitField(): void
-    {
-        $id = BookingTypeEnum::CLEARANCE_GRANT_BOOKING->getBookingTypeId();
-        if (!$id) {
-            return;
-        }
-
-        $this->create($id, self::UNIT, 'יחידה', FieldTypeEnum::TEXT, true, [
-            'required' => 'יש לבחור יחידה',
-            'string' => 'פורמט אינו תקין',
-            'max:255' => 'ניתן להזין עד 255 תווים',
-        ], position: 55, autofillKey: 'unit', optionsSource: VaticanPlacement::UNITS);
-
-        $unitFields = FormField::query()->where('booking_type_id', $id)->where('field_name', self::UNIT)->get()->keyBy('unit_id');
-
-        foreach (FormField::query()->where('booking_type_id', $id)->where('field_name', 'department')->whereNotIn('unit_id', $unitFields->keys())->get() as $department) {
-            $copy = $unitFields[UnitEnum::H->getUnitId()]->replicate(['uuid']);
-            $copy->unit_id = $department->unit_id;
-            $copy->id = FormField::nextSeededIdFor(SystemDomainEnum::INFOSEC);
-            $copy->save();
-
-            $department->fill(['options_source' => VaticanPlacement::DEPARTMENTS, 'depends_on' => ['field' => self::UNIT]])->save();
-        }
     }
 
     private function seedRemovableMediaFields(): void
@@ -192,8 +162,6 @@ class InfosecFormFieldSeeder extends Seeder
         ?string $autofillKey = null,
         bool $autofillLocked = true,
         ?string $hint = null,
-        ?string $optionsSource = null,
-        ?array $dependsOn = null,
     ): void {
         $formField = FormField::query()
             ->where('booking_type_id', $bookingTypeId)
@@ -234,8 +202,6 @@ class InfosecFormFieldSeeder extends Seeder
             'autofill_key' => $autofillKey,
             'autofill_locked' => $autofillLocked,
             'hint' => $hint,
-            'options_source' => $optionsSource,
-            'depends_on' => $dependsOn,
         ])->save();
     }
 

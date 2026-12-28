@@ -59,6 +59,11 @@ return [
         // seconds. The r2b schema takes both since 2026-12-14; off writes the files exactly as before.
         'date_time' => filter_var(env('EXPORT_JSON_DATE_TIME', false), FILTER_VALIDATE_BOOL),
 
+        // A person the Vatican sync marked inactive goes out in the users file as unit_id 9999 + role_id 9999 (the
+        // "remove this person" sign). On since 2026-12-28. Off: they wait (is_exported_role false) - for a server whose
+        // mobile side does not know the sign yet: it would skip the row, and the person would keep every role there.
+        'users_deleted_sign' => filter_var(env('EXPORT_USERS_DELETED_SIGN', true), FILTER_VALIDATE_BOOL),
+
         'config_channel_enabled' => filter_var(env('SYNC_CONFIG_CHANNEL_ENABLED', true), FILTER_VALIDATE_BOOL),
 
         // Failed writes retry with growing waits.
