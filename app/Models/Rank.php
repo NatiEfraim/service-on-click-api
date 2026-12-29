@@ -39,6 +39,15 @@ class Rank extends Model
         return $this->hasMany(User::class, 'rank_id');
     }
 
+    public static function ofVatican(?string $vaticanId, ?string $name): ?self
+    {
+        if (filled($vaticanId)) {
+            return static::query()->where('vatican_id', $vaticanId)->first();
+        }
+
+        return blank($name) ? null : static::query()->where('name', $name)->first();
+    }
+
     public function grantsCarBooking(): bool
     {
         return in_array(self::plainName((string) $this->name), self::CAR_BOOKING_NAMES, true);

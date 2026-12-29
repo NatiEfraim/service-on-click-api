@@ -16,6 +16,13 @@ class SuperAdminUserUnitTest extends ManagementTestCase
 {
     private const SUPER = '/api/bookings-super-admin-management';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->readyUnits(UnitEnum::H->value, UnitEnum::N->value);
+    }
+
     private function as(string $personalNumber): static
     {
         $this->app['auth']->forgetGuards();

@@ -122,12 +122,12 @@ class IctFormAdjustmentsTest extends ManagementTestCase
             ->assertCreated()->json('data.id');
 
         $this->as(self::SUPER_ADMIN)
-            ->postJson("/api/bookings-super-admin-management/org/units/{$unitId}/departments", ['name' => 'מחלקת ניסוי'])
+            ->postJson("/api/bookings-super-admin-management/org/units/{$unitId}/departments", ['name' => 'מחלקת ניסוי', 'application_name' => 'מחלקת ניסוי'])
             ->assertCreated();
 
         // ...and a department under חט"ל too.
         $this->as(self::SUPER_ADMIN)
-            ->postJson('/api/bookings-super-admin-management/org/units/1/departments', ['name' => 'מחלקה חדשה'])
+            ->postJson('/api/bookings-super-admin-management/org/units/1/departments', ['name' => 'מחלקה חדשה', 'application_name' => 'מחלקה חדשה'])
             ->assertCreated();
 
         // FULL SYNC with the wiring: before the unit is wired to this booking type, the form does not offer it.

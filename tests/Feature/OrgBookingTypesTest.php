@@ -99,15 +99,23 @@ class OrgBookingTypesTest extends ManagementTestCase
         $this->assertDatabaseHas('units', ['id' => $id, 'application_id' => $id, 'name' => 'KWNF', 'application_name' => 'KWNF']);
     }
 
-    public function test_a_department_is_known_to_the_application_by_its_id_and_has_no_name_there_until_it_is_given_one(): void
+    /** 2026-12-28: the name in the application is required - for a new department, and for an old one that has none as soon as it is edited. */
+    public function test_a_department_is_known_to_the_application_by_its_id_and_by_the_name_it_must_have_there(): void
     {
+        foreach ([[], ['application_name' => ''], ['application_name' => '  '], ['application_name' => null]] as $noName) {
+            $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'רכש'] + $noName)
+                ->assertUnprocessable()->assertJsonPath('message', OrgRules::APPLICATION_NAME_REQUIRED);
+        }
+
+        $this->assertDatabaseMissing('departments', ['name' => 'רכש']);
+
         $plain = (int) $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'רכש'])
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'רכש', 'application_name' => 'רכש'])
             ->assertCreated()
-            ->assertJsonPath('data.application_name', null)
+            ->assertJsonPath('data.application_name', 'רכש')
             ->json('data.id');
 
-        $this->assertDatabaseHas('departments', ['id' => $plain, 'application_id' => $plain, 'application_name' => null]);
+        $this->assertDatabaseHas('departments', ['id' => $plain, 'application_id' => $plain, 'application_name' => 'רכש']);
 
         $id = (int) $this->as(self::SUPER_ADMIN)
             ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'name_en' => 'Logistics', 'application_name' => 'לוגיסטיקה LOG', 'application_id' => 801])
@@ -131,9 +139,9 @@ class OrgBookingTypesTest extends ManagementTestCase
             ->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => str_repeat('a', 41)])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_id' => 801])
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'חינוך', 'application_id' => 801])
             ->assertUnprocessable();
-        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_id' => $plain])
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'חינוך', 'application_id' => $plain])
             ->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'חינוך', 'application_name' => 'לוגיסטיקה log'])
             ->assertUnprocessable();
@@ -142,11 +150,22 @@ class OrgBookingTypesTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/3/departments', ['name' => 'לוגיסטיקה', 'application_name' => 'לוגיסטיקה LOG'])
             ->assertCreated();
 
-        // Sent empty, the name is cleared and the id goes back to the row id.
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['application_id' => '', 'application_name' => ''])
+        // Sent empty, the id goes back to the row id; the name is never cleared.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['application_id' => ''])
             ->assertOk()
             ->assertJsonPath('data.application_id', $id)
-            ->assertJsonPath('data.application_name', null);
+            ->assertJsonPath('data.application_name', 'לוגיסטיקה LOG');
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$id}", ['name' => 'לוגיסטיקה', 'application_name' => ''])
+            ->assertUnprocessable()->assertJsonPath('message', OrgRules::APPLICATION_NAME_REQUIRED);
+
+        // A department from before the rule, with no name there: switched off and on as always, but edited only together with a name.
+        $old = (int) Department::create(['unit_id' => 1, 'name' => 'מחלקה ותיקה', 'is_active' => true])->id;
+        $this->as(self::SUPER_ADMIN)->deleteJson(self::SUPER . "/org/departments/{$old}")->assertOk()->assertJsonPath('data.is_active', false);
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$old}", ['is_active' => true])->assertOk()->assertJsonPath('data.application_name', null);
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$old}", ['name' => 'מחלקה ותיקה מאוד'])
+            ->assertUnprocessable()->assertJsonPath('message', OrgRules::APPLICATION_NAME_REQUIRED);
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$old}", ['name' => 'מחלקה ותיקה מאוד', 'application_name' => 'ותיקה'])
+            ->assertOk()->assertJsonPath('data.application_name', 'ותיקה');
 
         // The shared six take these fields too, and a new name - only their state is locked.
         $shared = collect($this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->json('data'))->firstWhere('is_shared', true);
@@ -185,7 +204,7 @@ class OrgBookingTypesTest extends ManagementTestCase
     {
         // The super admin gave an existing department the number a LATER department is then born with (id 500).
         $existing = Department::query()->where('unit_id', 3)->firstOrFail();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$existing->id}", ['application_id' => 500])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/org/departments/{$existing->id}", ['application_id' => 500, 'application_name' => 'שם לאפליקציה'])->assertOk();
 
         $born = new Department(['unit_id' => 1, 'name' => 'מחלקה חדשה', 'is_active' => true]);
         $born->id = 500;
@@ -226,7 +245,7 @@ class OrgBookingTypesTest extends ManagementTestCase
         $this->assertTrue((bool) $inUnit->fresh()->is_exported_role);
 
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר', 'application_id' => 22])->assertOk();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $inDepartment->department_id, ['application_id' => 33])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . $inDepartment->department_id, ['application_id' => 33, 'application_name' => 'שם לאפליקציה'])->assertOk();
 
         $this->assertFalse((bool) $inUnit->fresh()->is_exported_role, 'their unit_id in the users file is a new number');
         $this->assertFalse((bool) $inDepartment->fresh()->is_exported_role, 'their department_id in the users file is a new number');
@@ -319,7 +338,7 @@ class OrgBookingTypesTest extends ManagementTestCase
         $this->assertTrue(collect($rows)->firstWhere('id', $openTypeId)['assigned'], 'the department dialog shows the inherited wiring');
 
         // A new department under the wired unit inherits it at birth.
-        $newId = (int) $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/3/departments', ['name' => 'מחלקה חדשה'])
+        $newId = (int) $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/3/departments', ['name' => 'מחלקה חדשה', 'application_name' => 'מחלקה חדשה'])
             ->assertCreated()->json('data.id');
         $this->assertSame(1, DepartmentHasBookingType::query()->where('department_id', $newId)->where('booking_type_id', $openTypeId)->count());
     }
@@ -332,7 +351,7 @@ class OrgBookingTypesTest extends ManagementTestCase
         $barberTypeId = (int) BookingTypeEnum::BARBER_BOOKING->getBookingTypeId();
 
         $departmentId = (int) $this->as(self::SUPER_ADMIN)
-            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])
+            ->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'application_name' => 'לוגיסטיקה'])
             ->assertCreated()->json('data.id');
 
         // Wire two of the unit's types to it.

@@ -91,7 +91,7 @@ class UserController extends Controller
             'phone',
             'unit_id',
             'department_id',
-        ]));
+        ]), $request->fromVatican());
 
         if ($result instanceof HttpStatusCodeEnum) {
             return match ($result) {

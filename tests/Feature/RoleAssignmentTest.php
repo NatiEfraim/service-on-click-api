@@ -109,6 +109,8 @@ class RoleAssignmentTest extends ManagementTestCase
     /** 2026-12-22: a new person, from Vatican's details, is the super admin's alone - in the unit the super admin picks. */
     public function test_only_the_super_admin_creates_a_user(): void
     {
+        $this->readyUnits(4);
+
         $this->actingAsPersonalNumber(self::SUPER_ADMIN)
             ->postJson('/api/users', [
                 'personal_number' => '3000001',

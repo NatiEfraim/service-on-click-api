@@ -18,6 +18,11 @@ class VaticanService
 
     private ?string $accessToken = null;
 
+    public function isConfigured(): bool
+    {
+        return filled(config('services.vatican.url')) && filled(config('services.vatican.token'));
+    }
+
     public function units(): HttpStatusCodeEnum|array
     {
         $result = $this->request('/api/units');
@@ -190,6 +195,7 @@ class VaticanService
             'first_name' => $firstName,
             'surname' => $surname,
             'rank' => $this->nameOf($row['rank'] ?? null),
+            'rank_vatican_id' => $this->rankOf($row['rank'] ?? null)['vatican_id'] ?? null,
             'phone' => PhoneNumber::normalize($row['phone_number'] ?? ($row['phoneNumber'] ?? null)),
             'population' => $this->nameOf($row['population'] ?? null),
             'unit' => $this->nameOf($row['unit'] ?? null),

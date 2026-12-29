@@ -7,6 +7,7 @@ use App\Enums\FieldTypeEnum;
 use App\Enums\FormFieldEnum;
 use App\Enums\GenderEnum;
 use App\Enums\PayloadSectionEnum;
+use App\Enums\SystemDomainEnum;
 use App\Models\OptionField;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
@@ -16,6 +17,10 @@ use Illuminate\Support\Facades\Log;
 
 class OptionFieldSeeder extends Seeder
 {
+    private const CONSTRUCTION_OTHER_NAME = 'אחר';
+
+    private const CONSTRUCTION_OTHER_FIRST_ID = 363;
+
     public function run(): void
     {
         try {
@@ -23,6 +28,10 @@ class OptionFieldSeeder extends Seeder
 
             foreach ($this->optionFieldsByBookingType() as $bookingTypeId => $formFields) {
                 foreach ($formFields as $formFieldId => $optionFields) {
+                    if (OptionField::query()->where('form_field_id', $formFieldId)->exists()) {
+                        continue;
+                    }
+
                     foreach ($optionFields as $optionField) {
                         if ($this->shouldCreateOptionFieldRecursive($bookingTypeId)) {
                             $this->createOptionFieldRecursive(formFieldId: $formFieldId, optionField: $optionField);
@@ -34,6 +43,8 @@ class OptionFieldSeeder extends Seeder
                     }
                 }
             }
+
+            $this->addConstructionOtherOptions();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -63,6 +74,31 @@ class OptionFieldSeeder extends Seeder
             BookingTypeEnum::TRANSPORTATION_BOOKING->getBookingTypeId() => $this->transportationBookingOptionFields(),
 
         ];
+    }
+
+    private function addConstructionOtherOptions(): void
+    {
+        $faultFields = [
+            FormFieldEnum::CONSTRUCTION_ELECTRICITY,
+            FormFieldEnum::CONSTRUCTION_STRUCTURE,
+            FormFieldEnum::CONSTRUCTION_AC,
+            FormFieldEnum::CONSTRUCTION_PLUMBING,
+        ];
+
+        foreach ($faultFields as $index => $faultField) {
+            $formFieldId = $faultField->getFormFieldId();
+
+            if (!$formFieldId || OptionField::query()->where('form_field_id', $formFieldId)->where('name', self::CONSTRUCTION_OTHER_NAME)->exists()) {
+                continue;
+            }
+
+            $id = self::CONSTRUCTION_OTHER_FIRST_ID + $index;
+
+            $this->createOptionField(formFieldId: $formFieldId, optionField: [
+                ...$this->textOption(name: self::CONSTRUCTION_OTHER_NAME, formFieldId: $formFieldId, payloadSectionId: PayloadSectionEnum::SELECTS->value),
+                'id' => OptionField::query()->whereKey($id)->exists() ? OptionField::nextSeededIdFor(SystemDomainEnum::CAMP_COMMAND) : $id,
+            ]);
+        }
     }
 
     private function shouldCreateOptionFieldRecursive(int $bookingTypeId): bool

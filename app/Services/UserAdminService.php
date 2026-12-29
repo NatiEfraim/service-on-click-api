@@ -107,6 +107,12 @@ class UserAdminService
         $unit = Unit::query()->where('id', $unitId)->where('is_deleted', false)->first()
             ?? throw new DomainError('היחידה אינה קיימת', 422);
 
+        if ((int) $user->unit_id !== (int) $unit->id && ($refusal = $unit->refusalForPeople()) !== null) {
+            $this->audit->denied('user.unit.change', 'user', $user->actorId(), 'unit_not_ready', $scope->user, ['unit_id' => $user->unit_id]);
+
+            throw new DomainError($refusal, 422);
+        }
+
         $department = null;
 
         if ($departmentId !== null) {
