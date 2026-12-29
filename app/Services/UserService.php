@@ -10,6 +10,7 @@ use App\Enums\RoleEnum;
 use App\Http\Resources\CurrentUserResource;
 use App\Http\Resources\UserResource;
 use App\Models\BookingTypeHasRole;
+use App\Models\Rank;
 use App\Models\Unit;
 use App\Models\UnitHasBookingType;
 use App\Models\User;
@@ -87,18 +88,46 @@ class UserService
         }
     }
 
-    public function store(array $data): mixed
+    public function newUserFromVatican(string $personalNumber): ?array
+    {
+        $person = $this->vatican->isConfigured() ? $this->vatican->person($personalNumber) : HttpStatusCodeEnum::NOT_FOUND;
+
+        if ($person instanceof HttpStatusCodeEnum) {
+            return $person === HttpStatusCodeEnum::NOT_FOUND ? [] : null;
+        }
+
+        $rank = Rank::ofVatican($person['rank_vatican_id'], $person['rank']);
+
+        if ($rank === null && filled($person['rank'])) {
+            Log::warning("New user: Vatican gave the rank {$person['rank']}, which is not in the ranks table: run vatican:sync-ranks.");
+        }
+
+        return array_filter([
+            'full_name' => filled($person['first_name']) && filled($person['surname']) ? $person['full_name'] : null,
+            'phone' => $person['phone'],
+            'personal_id' => $person['personal_id'],
+            'rank_id' => $rank?->id,
+        ], fn (mixed $value): bool => filled($value));
+    }
+
+    public function store(array $typed, array $fromVatican = []): mixed
     {
         try {
-            $user = DB::transaction(function () use ($data): User {
-                $user = User::create([
-                    'personal_number' => $data['personal_number'],
-                    'full_name' => $data['full_name'],
-                    'phone' => $data['phone'] ?? null,
-                    'unit_id' => $data['unit_id'] ?? null,
-                    'department_id' => $data['department_id'] ?? null,
+            $user = DB::transaction(function () use ($typed, $fromVatican): User {
+                $personalId = $fromVatican['personal_id'] ?? null;
+                $user = ($personalId === null ? null : User::query()->where('personal_id', $personalId)->whereNull('personal_number')->first()) ?? new User();
+
+                $user->fill([
+                    'personal_number' => $typed['personal_number'],
+                    'personal_id' => $personalId,
+                    'full_name' => $fromVatican['full_name'] ?? $typed['full_name'],
+                    'phone' => $fromVatican['phone'] ?? $typed['phone'] ?? $user->phone,
+                    'unit_id' => $typed['unit_id'] ?? null,
+                    'department_id' => $typed['department_id'] ?? null,
+                    'rank_id' => $fromVatican['rank_id'] ?? null,
+                    'is_rank_from_vatican' => isset($fromVatican['rank_id']),
                     'is_deleted' => false,
-                ]);
+                ])->save();
 
                 $user->assignRole(RoleEnum::USER->value);
                 $granted = $this->grantRequesterPermissions($user);
@@ -108,13 +137,13 @@ class UserService
                     'entity_type' => 'user',
                     'entity_id' => $user->actorId(),
                     'unit_id' => $user->unit_id,
-                    'after' => [...$user->only(['personal_number', 'full_name', 'unit_id', 'department_id']), 'role' => RoleEnum::USER->toSpatieRoleName(), 'permissions' => $granted],
+                    'after' => [...$user->only(['personal_number', 'full_name', 'unit_id', 'department_id', 'rank_id']), 'role' => RoleEnum::USER->toSpatieRoleName(), 'permissions' => $granted],
                 ], Auth::user());
 
                 return $user;
             });
 
-            $user->load(['roles', 'permissions', 'unit', 'department']);
+            $user->load(['roles', 'permissions', 'unit', 'department', 'rank']);
 
             return new UserResource($user);
         } catch (\Exception $e) {
@@ -266,6 +295,7 @@ class UserService
         return [
             'id' => (int) $unit->id,
             'name' => $inSystem ? $unit->displayName() : (string) $unit->vatican_name,
+            'vatican_id' => (string) $unit->vatican_id,
             'vatican_name' => (string) $unit->vatican_name,
             'in_system' => $inSystem,
         ];

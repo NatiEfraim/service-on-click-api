@@ -6,6 +6,8 @@ use App\Enums\RoleEnum;
 use App\Enums\UnitEnum;
 use App\Models\Booking;
 use App\Models\BookingTypeHasRole;
+use App\Models\Department;
+use App\Models\Unit;
 use App\Models\User;
 use App\Support\AccessScope;
 use Database\Seeders\ProdSeeder;
@@ -111,6 +113,18 @@ abstract class ManagementTestCase extends TestCase
         }
 
         return $user;
+    }
+
+    /** Units people can be put in (2026-12-28): the application has each of them, and it has an active department. */
+    protected function readyUnits(int ...$unitIds): void
+    {
+        foreach ($unitIds as $unitId) {
+            if (!Department::query()->where('unit_id', $unitId)->where('is_active', true)->exists()) {
+                Department::query()->create(['unit_id' => $unitId, 'name' => 'מחלקה ראשונה', 'application_name' => 'מחלקה ראשונה', 'is_active' => true]);
+            }
+
+            Unit::query()->whereKey($unitId)->toBase()->update(['is_exported' => true]);
+        }
     }
 
     /** The three people of the clearance grant route: the קב"ט who submits, the במ who owns the route and the coordinator who schedules. */

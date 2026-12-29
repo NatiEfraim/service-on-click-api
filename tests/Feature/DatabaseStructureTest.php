@@ -333,9 +333,9 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [101, 149])->whereNotIn('booking_type_id', [14, 15, 16, ...self::GATED_ICT_TYPE_IDS])->count());
         $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [151, 199])->whereNotIn('booking_type_id', self::ICT_TYPE_IDS)->count());
 
-        // The camp band itself is contiguous with the mobile seed (fields 1-107, options 1-362 today).
+        // The camp band itself is contiguous with the mobile seed (fields 1-107, options 1-366 today).
         $this->assertSame(107, DB::table('form_fields')->where('id', '<=', 1000)->count());
-        $this->assertSame(362, DB::table('option_fields')->where('id', '<=', 10000)->count());
+        $this->assertSame(366, DB::table('option_fields')->where('id', '<=', 10000)->count());
     }
 
     public function test_the_production_seeders_can_run_again_without_duplicating_anything(): void

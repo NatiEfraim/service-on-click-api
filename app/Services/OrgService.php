@@ -138,11 +138,14 @@ class OrgService
             if ($vaticanUnit->in_system) {
                 throw new DomainError('היחידה הזו מ-Vatican כבר קיימת במערכת', 422);
             }
-
-            $data['name'] = (string) $vaticanUnit->vatican_name;
         }
 
-        $fromVatican = $vaticanUnit !== null || ($id && filled(Unit::query()->whereKey($id)->value('vatican_id')));
+        $listed = $vaticanUnit ?? $linkTo ?? Unit::query()->find($id);
+        $fromVatican = filled($listed?->vatican_id);
+
+        if ($fromVatican && blank($data['name'] ?? null)) {
+            $data['name'] = (string) $listed->vatican_name;
+        }
 
         $others = $otherUnits
             ->map(fn (Unit $unit): array => ['code' => $unit->name, 'name' => $unit->displayName()])
@@ -362,6 +365,12 @@ class OrgService
 
         if ($error) {
             throw new DomainError($error, 422);
+        }
+
+        $onlyItsState = $id && array_diff(array_keys($data), ['is_active']) === [];
+
+        if (!$onlyItsState && OrgRules::exportableName(array_key_exists('application_name', $data) ? $data['application_name'] : $department->application_name) === null) {
+            throw new DomainError(OrgRules::APPLICATION_NAME_REQUIRED, 422);
         }
 
         if ($id && array_key_exists('is_active', $data) && !$data['is_active'] && $department->is_active

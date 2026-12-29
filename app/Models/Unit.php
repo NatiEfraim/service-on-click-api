@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Org\OrgRules;
 use App\Traits\HasApplicationId;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,6 +64,16 @@ class Unit extends Model
     public function isSent(): bool
     {
         return $this->in_system && $this->is_exported;
+    }
+
+    public function refusalForPeople(): ?string
+    {
+        return match (true) {
+            !$this->isActivated() => OrgRules::UNIT_NOT_CREATED,
+            $this->departments()->where('is_active', true)->doesntExist() => OrgRules::UNIT_WITHOUT_DEPARTMENTS,
+            !$this->isSent() => OrgRules::UNIT_NOT_SENT,
+            default => null,
+        };
     }
 
     public static function ofVatican(?string $vaticanId, ?string $name): ?self

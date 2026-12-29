@@ -14,13 +14,13 @@ class RunAllCommands extends Command
     public function handle()
     {
         $this->call('optimize:clear');
-        $this->call('migrate:fresh', ['--seed' => true]);
+        // $this->call('migrate:fresh', ['--seed' => true]);
 
-            $this->call('passport:client', [
+        $this->call('passport:client', [
                 '--personal' => true,
                 '--name' => config('auth.access_token_name'),
                 '--provider' => 'users',
-            ]);
+        ]);
 
         $this->call('optimize:clear');
     }

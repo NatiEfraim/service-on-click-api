@@ -47,12 +47,15 @@ class ImportBookingService
 
     private array $handlerOptionIds = [];
 
+    private array $appOptionIds = [];
+
     private ?array $knownDepartmentIds = null;
 
     public function __construct(
         private readonly StorageService $storageService,
         private readonly UserService $userService,
         private readonly AttachmentService $attachmentService,
+        private readonly AppOptionService $appOptionService,
     ) {
     }
 
@@ -407,6 +410,8 @@ class ImportBookingService
                         continue;
                     }
 
+                    $optionId = $this->appOptionIds[AppOptionService::key($this->optionOf($node, $option))] ?? $optionId;
+
                     if (!isset($optionFields[$optionId]) && $departmentId !== null && isset($this->handlerOptionIds["{$fieldId}|{$departmentId}"])) {
                         $optionId = $this->handlerOptionIds["{$fieldId}|{$departmentId}"];
                     }
@@ -464,12 +469,16 @@ class ImportBookingService
     {
         $formFieldIds = [];
         $optionFieldIds = [];
+        $appOptions = [];
         $customNames = [];
+        $sentAt = null;
 
         foreach ($bookingsChunk as $bookingData) {
             if (!is_array($bookingData)) {
                 continue;
             }
+
+            $sentAt = max($sentAt, JsonTimestamp::parse($bookingData['updated_at'] ?? null));
 
             foreach ($this->listOf($bookingData['booking_values'] ?? null) as $node) {
                 $formFieldIds[] = (int) ($node['field_id'] ?? 0);
@@ -480,6 +489,7 @@ class ImportBookingService
 
                 foreach ($this->listOf($node['option_fields'] ?? null) as $option) {
                     $optionFieldIds[] = (int) ($option['option_id'] ?? 0);
+                    $appOptions[] = $this->optionOf($node, $option);
                 }
             }
         }
@@ -487,7 +497,7 @@ class ImportBookingService
         $this->customFieldIds = [];
         $this->customOptionIds = [];
 
-        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'name', 'form_field_id', 'department_id'])->keyBy('id');
+        $optionFields = OptionField::whereIn('id', array_values(array_unique(array_filter($optionFieldIds))))->get(['id', 'name', 'form_field_id', 'department_id', 'updated_at'])->keyBy('id');
 
         $this->handlerOptionIds = [];
 
@@ -500,6 +510,8 @@ class ImportBookingService
         $formFields = FormField::whereIn('id', array_values(array_unique(array_filter($formFieldIds))))
             ->get(['id', 'unit_id', 'booking_type_id', 'field_type_id', 'form_field_id', 'field_name'])
             ->keyBy('id');
+
+        $this->appOptionIds = $this->appOptionService->savedIds($appOptions, $formFields, $optionFields, $sentAt);
 
         if ($customNames !== []) {
             $custom = FormField::whereIn('field_name', array_keys($customNames))->get(['id', 'unit_id', 'booking_type_id', 'field_type_id', 'form_field_id', 'field_name']);
@@ -516,6 +528,11 @@ class ImportBookingService
         }
 
         return [$formFields->all(), $optionFields->all()];
+    }
+
+    private function optionOf(array $node, array $option): array
+    {
+        return ['form_field_id' => (int) ($option['form_field_id'] ?? 0) ?: (int) ($node['field_id'] ?? 0)] + $option;
     }
 
     private function unitIdOfNewBooking(int $bookingTypeId, array $values, array $formFields): ?int

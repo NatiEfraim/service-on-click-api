@@ -248,7 +248,7 @@ class DepartmentRolesTest extends ManagementTestCase
 
         // The super admin gives the unit and the department other application ids on the organization screen...
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/1', ['code' => 'H', 'name' => 'חט"ל', 'application_id' => 100])->assertOk();
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50, 'application_name' => 'ליווי ודיווח'])->assertOk();
 
         // ...and the SAME keys carry the new numbers. Nothing of the person's own row moved.
         $row = $this->userFileRow();
@@ -275,7 +275,7 @@ class DepartmentRolesTest extends ManagementTestCase
         User::markRolesExported($waiting);
         $this->assertNull($this->userFileRow(), 'nobody is waiting');
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50])->assertOk();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['application_id' => 50, 'application_name' => 'ליווי ודיווח'])->assertOk();
 
         $this->assertFalse((bool) $officer->fresh()->is_exported_role);
         $this->assertSame(50, $this->userFileRow()['department_id']);
@@ -319,7 +319,7 @@ class DepartmentRolesTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/departments/' . DepartmentEnum::LID->value, ['name' => 'ליווי ודיווח', 'application_name' => 'ליווי ודיווח'])->assertOk();
 
         // Its old name is free now, and another department of the unit may take it.
-        $other = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => DepartmentEnum::LID->displayName()])->assertCreated()->json('data.id');
+        $other = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => DepartmentEnum::LID->displayName(), 'application_name' => DepartmentEnum::LID->displayName()])->assertCreated()->json('data.id');
 
         $this->seed(ProdSeeder::class);
 
@@ -344,7 +344,7 @@ class DepartmentRolesTest extends ManagementTestCase
     {
         // Creation is open again (2026-12-01): an added department is internal - it exports as null in the users file,
         // and a רמ"ד תו"ב still may belong only to the shared six (the tests above).
-        $id = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה'])
+        $id = $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units/1/departments', ['name' => 'לוגיסטיקה', 'application_name' => 'לוגיסטיקה'])
             ->assertCreated()->json('data.id');
 
         $departments = $this->as(self::SUPER_ADMIN)->getJson(self::SUPER . '/org/units/1/departments')->assertOk()->json('data');

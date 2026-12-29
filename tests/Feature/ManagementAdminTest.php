@@ -42,6 +42,33 @@ class ManagementAdminTest extends ManagementTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'org.unit.create']);
     }
 
+    /** 2026-12-28: three names - Vatican's, the letter the application shows, and the internal one, Vatican's unless the super admin gives another. */
+    public function test_the_internal_name_is_vaticans_until_the_super_admin_gives_another(): void
+    {
+        $unit = fn (string $code): Unit => Unit::query()->where('name', $code)->sole();
+
+        // Typed with the new unit, or left empty.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => $this->vaticanUnit('כנף צפון 12'), 'name' => ' הכנף שלנו '])
+            ->assertCreated()->assertJsonPath('data.name', 'הכנף שלנו')->assertJsonPath('data.vatican_name', 'כנף צפון 12')->assertJsonPath('data.application_name', 'K');
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'J', 'vatican_id' => $this->vaticanUnit('כנף דרום 13'), 'name' => ''])
+            ->assertCreated()->assertJsonPath('data.name', 'כנף דרום 13');
+
+        // Another unit's internal name is refused, typed or Vatican's own.
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'Q', 'vatican_id' => $this->vaticanUnit('כנף מזרח 14'), 'name' => 'הכנף שלנו'])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'Q', 'vatican_id' => $this->vaticanUnit('הכנף שלנו')])->assertUnprocessable();
+
+        // Emptied later, it is Vatican's again; a save that does not send it at all is refused, so no name is lost by accident.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/' . $unit('K')->id, ['code' => 'K', 'name' => ''])
+            ->assertOk()->assertJsonPath('data.name', 'כנף צפון 12');
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/' . $unit('K')->id, ['code' => 'K'])->assertUnprocessable();
+        $this->assertSame(['כנף צפון 12', 'כנף צפון 12'], [$unit('K')->internal_name, $unit('K')->vatican_name]);
+
+        // A unit Vatican does not know has no name to fall back to - until the save that links it.
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => ''])->assertUnprocessable();
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => '', 'vatican_id' => $this->vaticanUnit('נשר 15 (מרחב)')])
+            ->assertOk()->assertJsonPath('data.name', 'נשר 15 (מרחב)')->assertJsonPath('data.vatican_name', 'נשר 15 (מרחב)');
+    }
+
     public function test_the_super_admin_changes_a_units_letter_and_the_unit_is_still_found_by_its_id(): void
     {
         $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . '/org/units/2', ['code' => 'N', 'name' => 'נשר'])
@@ -85,7 +112,7 @@ class ManagementAdminTest extends ManagementTestCase
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'H', 'vatican_id' => $wing])->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K1', 'vatican_id' => $wing])->assertUnprocessable();
 
-        // No typed name any more: the unit is picked from Vatican's list, an active one that exists.
+        // A name alone makes no unit: it is picked from Vatican's list, an active one that exists.
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'name' => 'כנף'])->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => 'no-such-unit'])->assertUnprocessable();
         $this->as(self::SUPER_ADMIN)->postJson(self::SUPER . '/org/units', ['code' => 'K', 'vatican_id' => 'gone'])->assertUnprocessable();
@@ -177,6 +204,7 @@ class ManagementAdminTest extends ManagementTestCase
 
     public function test_a_user_is_created_in_a_department_and_the_list_shows_unit_and_department(): void
     {
+        $this->readyUnits(1);
         $department = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true]);
 
         // A new person is the super admin's to make (2026-12-22); the unit is the one picked in the dialog.
@@ -198,6 +226,7 @@ class ManagementAdminTest extends ManagementTestCase
     /** Vatican fills the new-user dialog with 054-3524993 as often as 0543524993: both are saved as plain digits. */
     public function test_a_new_user_takes_the_phone_in_the_spelling_vatican_returns_it(): void
     {
+        $this->readyUnits(1);
         $accepted = [
             '3000020' => ['054-3524993', '0543524993'],
             '3000021' => ['0543524993', '0543524993'],

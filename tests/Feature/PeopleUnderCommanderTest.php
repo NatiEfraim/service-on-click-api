@@ -211,6 +211,7 @@ class PeopleUnderCommanderTest extends ManagementTestCase
     {
         $peer = User::factory()->create(['personal_number' => '1000060', 'unit_id' => 2]);
         $peer->assignRole(RoleEnum::SUPER_ADMIN->value);
+        $this->readyUnits(1);
         $department = Department::query()->where('unit_id', 1)->where('is_active', true)->orderBy('id')->firstOrFail();
 
         $everybody = User::query()->where('is_deleted', false)->pluck('personal_number')->map(fn ($number): string => (string) $number)->all();

@@ -29,7 +29,7 @@ class PersonLookupService
         $local = User::query()->where('personal_number', $personalNumber)->where('is_deleted', false)->orderBy('id')->first();
         $vaticanDown = false;
 
-        if ($this->vaticanConfigured()) {
+        if ($this->vatican->isConfigured()) {
             try {
                 $person = $this->vatican->person($personalNumber);
             } catch (\Throwable $e) {
@@ -90,11 +90,6 @@ class PersonLookupService
     private function none(): array
     {
         return ['found' => false, 'available' => true, 'source' => null, 'person' => null];
-    }
-
-    private function vaticanConfigured(): bool
-    {
-        return filled(config('services.vatican.url')) && filled(config('services.vatican.token'));
     }
 
     private function splitName(?string $fullName): array

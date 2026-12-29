@@ -28,7 +28,7 @@ class ManagementOrgController extends Controller
 
     public function createUnit(SaveUnitRequest $request): JsonResponse
     {
-        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'vatican_id', 'name_en', 'application_id']));
+        $unit = $this->orgService->saveUnit($this->accessScope(), null, $request->only(['code', 'name', 'vatican_id', 'name_en', 'application_id']));
 
         return response()->json(['data' => $unit, 'message' => 'היחידה נוספה'], Response::HTTP_CREATED);
     }

@@ -10,6 +10,12 @@ final class OrgRules
 
     public const VATICAN_NAME_MAX = 100;
 
+    public const UNIT_NOT_CREATED = 'היחידה עדיין לא במערכת: יש להוסיף אותה תחילה במסך יחידות ומחלקות';
+
+    public const UNIT_WITHOUT_DEPARTMENTS = 'ליחידה אין עדיין מחלקה פעילה: יש להוסיף לה לפחות מחלקה אחת במסך יחידות ומחלקות';
+
+    public const UNIT_NOT_SENT = 'היחידה עוד לא נשלחה לאפליקציה. אפשר יהיה לשייך אליה משתמשים אחרי השליחה הבאה, בדרך כלל תוך 15 דקות';
+
     public static function validateUnit(array $data, array $others, bool $fromVatican = false): ?string
     {
         $code = strtoupper(trim((string) ($data['code'] ?? '')));
@@ -71,6 +77,8 @@ final class OrgRules
     private const APPLICATION_NAME_PATTERN = '/^[א-תA-Za-z0-9 _.\'"\/():!@#$%-]+$/uD';
 
     private const APPLICATION_NAME_CHARACTERS = 'אותיות בעברית ובאנגלית, ספרות, רווח והסימנים _ - . \' " / ( ) : ! @ # $ %';
+
+    public const APPLICATION_NAME_REQUIRED = 'יש להזין שם באפליקציה';
 
     public const APPLICATION_NAME_ERROR = 'השם באפליקציה יכול להכיל עד 40 תווים: ' . self::APPLICATION_NAME_CHARACTERS;
 
