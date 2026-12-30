@@ -17,6 +17,7 @@ class UserAdminService
     public function __construct(
         private readonly AuditService $audit,
         private readonly OpenBookingCancellationService $openBookings,
+        private readonly UserService $users,
     ) {
     }
 
@@ -96,9 +97,7 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות שיוך של משתמש זה', 403);
         }
 
-        $current = $user->unit()->first();
-
-        if ($current?->vatican_id !== null && (int) $current->id !== $unitId) {
+        if ($user->hasUnitFromVatican() && (int) $user->unit_id !== $unitId) {
             $this->audit->denied('user.unit.change', 'user', $user->actorId(), 'unit_from_vatican', $scope->user, ['unit_id' => $user->unit_id]);
 
             throw new DomainError('היחידה מגיעה מ־Vatican ואינה ניתנת לעריכה', 422);
@@ -127,9 +126,12 @@ class UserAdminService
         }
 
         return DB::transaction(function () use ($scope, $user, $unit, $department): array {
+            $fromUnitId = $user->unit_id === null ? null : (int) $user->unit_id;
             $before = ['unit_id' => (int) $user->unit_id, 'department_id' => $user->department_id === null ? null : (int) $user->department_id];
             $after = ['unit_id' => (int) $unit->id, 'department_id' => $department?->id];
-            $moved = $user->unit_id !== null && $before['unit_id'] !== $after['unit_id'];
+            $moved = $fromUnitId !== null && $fromUnitId !== $after['unit_id'];
+            $permissions = fn (): array => $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
+            $had = $permissions();
 
             $user->forceFill($after)->save();
 
@@ -139,13 +141,19 @@ class UserAdminService
 
             $canceled = $moved ? $this->openBookings->cancelOfWhoMoved($user, $unit) : [];
 
+            if ($fromUnitId !== $after['unit_id']) {
+                $this->users->moveRequesterPermissions($user, $fromUnitId);
+            }
+
+            $has = $permissions();
+
             $this->audit->record([
                 'action' => 'user.unit.change',
                 'entity_type' => 'user',
                 'entity_id' => $user->actorId(),
                 'unit_id' => $after['unit_id'],
-                'before' => $before,
-                'after' => $canceled === [] ? $after : $after + ['canceled_bookings' => $canceled],
+                'before' => $had === $has ? $before : $before + ['permissions' => $had],
+                'after' => $after + ($had === $has ? [] : ['permissions' => $has]) + ($canceled === [] ? [] : ['canceled_bookings' => $canceled]),
             ], $scope->user);
 
             return [

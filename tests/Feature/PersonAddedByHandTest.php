@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Enums\RoleEnum;
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\Department;
 use App\Models\Unit;
+use App\Models\UnitHasBookingType;
 use App\Models\User;
 use App\Services\UsersExportService;
 use App\Services\VaticanSyncService;
@@ -20,6 +22,7 @@ use Illuminate\Testing\TestResponse;
  * 2026-12-30: a person Vatican does not know is added by hand, ID number included, so that the application gets them too.
  * Vatican's nightly check leaves such a person alone until Vatican knows them, and somebody who became inactive can be added
  * again. An ID number is typed once: what is there already, from Vatican or by hand, is not changed here.
+ * Their unit was typed too, so the super admin can correct it, and the right to open requests follows the unit.
  */
 class PersonAddedByHandTest extends ManagementTestCase
 {
@@ -193,6 +196,109 @@ class PersonAddedByHandTest extends ManagementTestCase
 
         // The phone and the rank are saved as before, and say nothing about the ID number.
         $this->putJson("/api/bookings-admin-management/users/{$person->uuid}/details", ['rank_id' => null])->assertOk();
+    }
+
+    //----------------------------- The unit --------------------------------------------------------//
+
+    /** The domains of a unit: in these its people may open requests. */
+    private function domains(int $unitId, int ...$bookingTypeIds): void
+    {
+        UnitHasBookingType::query()->where('unit_id', $unitId)->delete();
+
+        foreach ($bookingTypeIds as $bookingTypeId) {
+            UnitHasBookingType::query()->create(['unit_id' => $unitId, 'booking_type_id' => $bookingTypeId]);
+        }
+    }
+
+    private function putIn(int $unitId, ?int $departmentId = null, string $actor = self::SUPER_ADMIN): TestResponse
+    {
+        return $this->as($actor)->putJson("/api/bookings-super-admin-management/users/{$this->person()->uuid}/unit", ['unit_id' => $unitId, 'department_id' => $departmentId]);
+    }
+
+    private function opensRequestsIn(): array
+    {
+        return $this->person()->getAllPermissions()->pluck('name')->filter(fn (string $name): bool => str_starts_with($name, 'user_'))
+            ->map(fn (string $name): int => (int) substr($name, 5))->sort()->values()->all();
+    }
+
+    public function test_a_wrong_unit_of_a_person_added_by_hand_is_corrected(): void
+    {
+        $this->domains(1, 1, 2, 10);
+        $this->domains(2, 2, 11);
+        $department = (int) Department::query()->where('unit_id', 2)->where('is_active', true)->value('id');
+        $this->add()->assertCreated()->assertJsonPath('data.is_unit_from_vatican', false);
+        $request = Booking::query()->create(['serial_number' => 8800013, 'unit_id' => 1, 'booking_type_id' => 2, 'user_id' => $this->person()->id, 'status_id' => 1, 'ext_status_id' => 1, 'status_source' => 'external', 'status_changed_at' => now(), 'version' => 1]);
+
+        $this->putIn(2, $department, self::ADMIN)->assertForbidden();
+        $this->assertSame([1, [1, 2, 10]], [(int) $this->person()->unit_id, $this->opensRequestsIn()]);
+
+        $this->putIn(2, $department)->assertOk()->assertJsonPath('data.unit_id', 2)->assertJsonPath('data.department_id', $department)->assertJsonPath('data.canceled_bookings', 1);
+        $this->assertSame([2, $department, [2, 11], 6], [(int) $this->person()->unit_id, (int) $this->person()->department_id, $this->opensRequestsIn(), (int) $request->fresh()->status_id]);
+
+        $row = $this->inUsersFile(self::ID_NUMBER);
+        $this->assertSame([Unit::query()->find(2)->applicationId(), [['role_id' => RoleEnum::USER->value, 'booking_type_ids' => [2, 11]]]], [$row['unit_id'], $row['booking_type_roles']]);
+
+        $change = AuditLog::query()->where(['action' => 'user.unit.change', 'result' => 'success'])->sole();
+        $this->assertSame([1, ['user_1', 'user_10', 'user_2']], [$change->before['unit_id'], $change->before['permissions']]);
+        $this->assertSame([2, ['user_11', 'user_2'], [8800013]], [$change->after['unit_id'], $change->after['permissions'], $change->after['canceled_bookings']]);
+
+        $this->night();
+        $this->assertSame([2, true, false], [(int) $this->person()->unit_id, $this->person()->is_added_by_hand, $this->person()->is_deleted]);
+    }
+
+    public function test_from_a_unit_without_domains_the_right_unit_brings_the_person_to_the_application(): void
+    {
+        $this->domains(1, 1, 2, 10);
+        $this->domains(2);
+        $this->add(['unit_id' => 2])->assertCreated();
+        $this->assertSame([[], null], [$this->opensRequestsIn(), $this->inUsersFile(self::ID_NUMBER)]);
+
+        $this->putIn(1)->assertOk();
+        $this->assertSame([1, 2, 10], $this->opensRequestsIn());
+        $this->assertSame([1, 2, 10], $this->inUsersFile(self::ID_NUMBER)['booking_type_roles'][0]['booking_type_ids']);
+
+        // And back: nothing is left of the first unit, and the application hears of it.
+        User::query()->whereKey($this->person()->id)->toBase()->update(['in_app' => true, 'is_exported_role' => true]);
+        $this->putIn(2)->assertOk();
+        $this->assertSame([[], [9999]], [$this->opensRequestsIn(), $this->inUsersFile(self::ID_NUMBER)['booking_type_roles'][0]['booking_type_ids']]);
+    }
+
+    public function test_roles_stay_and_so_does_what_the_unit_does_not_decide(): void
+    {
+        $this->domains(1, 1, 2, 10, 20);
+        $this->domains(2, 2, 11);
+        $this->add()->assertCreated();
+        $this->person()->assignRole(RoleEnum::APPROVER->value)->givePermissionTo('approver_10', 'user_21');
+        $this->person()->revokePermissionTo('user_2');
+
+        $this->putIn(2)->assertOk();
+
+        // 2 is in both units and was taken away in the permissions window; 20 and 21 are of the ICT desk, which everybody gets at the login.
+        $this->assertSame([11, 20, 21], $this->opensRequestsIn());
+        $this->assertTrue($this->person()->hasDirectPermission('approver_10'));
+        $this->assertSame(['approver', 'user'], $this->person()->getRoleNames()->sort()->values()->all());
+    }
+
+    public function test_another_department_in_the_same_unit_changes_no_permission(): void
+    {
+        $this->add()->assertCreated();
+        $before = $this->opensRequestsIn();
+
+        $this->putIn(1, (int) Department::query()->where('unit_id', 1)->where('is_active', true)->value('id'))->assertOk()->assertJsonPath('data.canceled_bookings', 0);
+
+        $this->assertSame($before, $this->opensRequestsIn());
+        $this->assertArrayNotHasKey('permissions', AuditLog::query()->where(['action' => 'user.unit.change', 'result' => 'success'])->sole()->after);
+    }
+
+    public function test_the_unit_is_locked_once_vatican_knows_the_person(): void
+    {
+        $this->add()->assertCreated();
+        $this->unitPeople[self::HATAL][] = $this->row(self::NUMBER, 'נועה', 'לוי');
+        $this->night();
+
+        $this->as(self::SUPER_ADMIN)->getJson('/api/users/' . self::NUMBER)->assertOk()->assertJsonPath('data.0.is_unit_from_vatican', true);
+        $this->putIn(2)->assertUnprocessable()->assertJsonPath('message', 'היחידה מגיעה מ־Vatican ואינה ניתנת לעריכה');
+        $this->assertSame(1, (int) $this->person()->unit_id);
     }
 
     //----------------------------- The nightly check ----------------------------------------------//

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Http;
  * another unit only a person whose unit Vatican does not know, and only into a unit of the system. The new-user lookup
  * names the unit Vatican gives, found here by its Vatican id or its name.
  * 2026-12-28: and only into a unit that is ready for people - see NewUserFromVaticanTest.
+ * 2026-12-30: the unit of somebody Vatican does not know was typed here, so it can be changed - see PersonAddedByHandTest.
  */
 class UserUnitFromVaticanTest extends ManagementTestCase
 {

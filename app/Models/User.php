@@ -201,6 +201,11 @@ class User extends Authenticatable
         $this->markChanged();
     }
 
+    public function hasUnitFromVatican(): bool
+    {
+        return !$this->is_added_by_hand && $this->unit?->vatican_id !== null;
+    }
+
     public function markKnownToVatican(): void
     {
         $this->writeStraight(['is_added_by_hand' => false]);

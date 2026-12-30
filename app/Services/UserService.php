@@ -253,8 +253,7 @@ class UserService
 
     public function grantRequesterPermissions(User $user, array $except = []): array
     {
-        $exceptIds = array_map(fn (BookingTypeEnum $type): int => (int) $type->getBookingTypeId(), $except);
-        $typeIds = array_values(array_diff($this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id), $exceptIds));
+        $typeIds = array_values(array_diff($this->requesterBookingTypeIdsOfUnit($user->unit_id === null ? null : (int) $user->unit_id), $this->typeIds($except)));
 
         if ($typeIds === []) {
             return [];
@@ -277,6 +276,24 @@ class UserService
         }
 
         return $permissions->pluck('name')->sort()->values()->all();
+    }
+
+    public function moveRequesterPermissions(User $user, ?int $fromUnitId): void
+    {
+        $staying = [...$this->requesterBookingTypeIdsOfUnit((int) $user->unit_id), ...$this->typeIds(BookingTypeEnum::ictCases())];
+
+        $user->revokePermissionTo($user->getDirectPermissions()->filter(function (Permission $permission) use ($staying): bool {
+            $parsed = PermissionEnum::parsePermissionName($permission->name);
+
+            return $parsed !== null && $parsed['permission'] === PermissionEnum::USER && !in_array($parsed['booking_type_id'], $staying, true);
+        }));
+
+        $this->grantRequesterPermissions($user, $this->requesterBookingTypeIdsOfUnit($fromUnitId));
+    }
+
+    private function typeIds(array $types): array
+    {
+        return array_map(fn (BookingTypeEnum|int $type): int => is_int($type) ? $type : (int) $type->getBookingTypeId(), $types);
     }
 
     public function lookupFromVatican(string $personalNumber): HttpStatusCodeEnum|array
