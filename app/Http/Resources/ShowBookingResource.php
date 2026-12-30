@@ -52,6 +52,7 @@ class ShowBookingResource extends JsonResource
             'vice_approver' => $this->getViceApproverData(),
             'handler' => $this->getHandlerData(),
             'progress' => app(ProgressService::class)->progress($this->resource),
+            'passed_stations' => $this->resource->passedStations(),
             'is_cancelable' => $cancellationData['is_cancelable'],
             'cancellation_advance_days' => $cancellationData['cancellation_advance_days'],
         ]);
@@ -242,9 +243,7 @@ class ShowBookingResource extends JsonResource
 
     private function getViceApproverData(): ?array
     {
-        $viceApprover = $this->viceApprovers
-                ?->sortByDesc('id')
-            ->first();
+        $viceApprover = $this->resource->lastViceApprover();
 
         if (!$viceApprover) {
             return null;

@@ -21,8 +21,16 @@ class ManagementBookingReportController extends Controller
 
     public function export(BookingReportRequest $request): BinaryFileResponse
     {
-        $file = $this->bookingReportService->export($this->accessScope(), $request->validated());
+        return $this->download($this->bookingReportService->export($this->accessScope(), $request->validated()));
+    }
 
+    public function exportBooking(string $key): BinaryFileResponse
+    {
+        return $this->download($this->bookingReportService->exportBooking($this->accessScope(), $key));
+    }
+
+    private function download(array $file): BinaryFileResponse
+    {
         $response = response()->download($file['path'], $file['file_name'], ['Content-Type' => BookingReportService::MIME_TYPE])->deleteFileAfterSend(true);
 
         $response->headers->set('Cache-Control', 'private, no-store');

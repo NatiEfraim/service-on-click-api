@@ -169,13 +169,14 @@ class ManagementHardeningTest extends ManagementTestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         Booking::query()->delete();
-        $this->booking(900001, 1, 1, 3);    // a car booking already approved: the approver stage of the cars, theirs to see
-        $this->booking(900002, 1, 11, 3);   // a food booking already approved: not the turn of a vice approver
-        $this->booking(900003, 1, 11, 1);   // a food booking just received: the vice approver's turn
+        $this->booking(900001, 1, 1, 5);    // a closed car booking: an approver sees every stage of the cars
+        $this->booking(900002, 1, 11, 5);   // a closed food booking: a vice approver has no turn on it any more
+        $this->booking(900003, 1, 11, 1);   // a food booking just received: the vice approver may answer it
+        $this->booking(900004, 1, 11, 3);   // a food booking already approved: the vice approver may close it
 
         $serials = collect($this->as('1000010')->getJson(self::BASE . '/bookings')->assertOk()->json('data'))->pluck('serial_number')->sort()->values()->all();
 
-        $this->assertSame([900001, 900003], $serials);
+        $this->assertSame([900001, 900003, 900004], $serials);
         $this->as('1000010')->getJson(self::BASE . '/bookings/900002')->assertNotFound();
         $this->as('1000010')->getJson(self::BASE . '/bookings/900001')->assertOk();
 

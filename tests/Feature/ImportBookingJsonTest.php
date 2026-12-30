@@ -24,6 +24,7 @@ class ImportBookingJsonTest extends ImportJsonTestCase
     /** importFromBucket answers nothing since the summary-array refactor: it logs and throws; the tests assert the database. */
     private function import(): void
     {
+        $this->forgetLogged();
         app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
@@ -65,21 +66,13 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             ]]),
         ]);
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertFalse($result['busy']);
-        $this->assertSame([], $result['errors']);
-        $this->assertCount(1, $result['files']);
-        $this->assertSame(self::BOOKINGS_FILE, $result['files'][0]['file']);
-        $this->assertSame(1, $result['files'][0]['rows']);
-        $this->assertSame(1, $result['files'][0]['stats']['created']);
-        $this->assertSame(2, $result['files'][0]['stats']['comments_added']);
-        $this->assertSame(0, $result['files'][0]['stats']['values_skipped']);
+        $this->assertLogged('1 rows: 1 created, 0 updated, 0 unchanged, 0 skipped, 0 failed; 0 values skipped, 2 comments added');
 
         // The file was read: it left the inbox and is in loaded-json.
         Storage::disk('minio')->assertMissing(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE);
         Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE, $result['files'][0]['moved_to']);
 
         $booking = Booking::where('serial_number', 1001)->firstOrFail();
         $owner = User::where('personal_id', self::OWNER)->firstOrFail();
@@ -196,9 +189,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             $this->foodBooking(4001, ['comments' => [['comment' => 'שלום', 'personal_id' => self::ACTOR]]]),
             $this->barberBooking(4002, '2027-01-03', '09:00'),
         ]);
-        $second = $this->import();
+        $this->import();
 
-        $this->assertSame(['created' => 0, 'updated' => 0, 'unchanged' => 2, 'skipped' => 0, 'failed' => 0, 'values_skipped' => 0, 'comments_added' => 0, 'attachments_added' => 0], $second['files'][0]['stats']);
+        $this->assertLogged('0 created, 0 updated, 2 unchanged, 0 skipped, 0 failed; 0 values skipped, 0 comments added, 0 files and images linked');
         $this->assertSame($counts, [Booking::count(), BookingValue::count(), Comment::count(), BarberBooking::count(), User::count()]);
 
         // The first copy is not overwritten: the second one keeps its name plus the time it was loaded.
@@ -230,10 +223,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             ),
         ], 'SrvOnClick_b2r_export_bookings_2026-10-30.json');
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['updated']);
-        $this->assertSame(1, $result['files'][0]['stats']['comments_added']);
+        $this->assertLogged('0 created, 1 updated, 0 unchanged, 0 skipped, 0 failed; 0 values skipped, 1 comments added');
 
         $booking = Booking::where('serial_number', 5001)->firstOrFail();
         $this->assertSame(3, (int) $booking->status_id);
@@ -259,9 +251,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
 
         // A late file: the status it brings is from before the one saved.
         $this->putBookingFile([$this->changeRecord(6001, 4, self::CREATED_AT + 60)], 'SrvOnClick_b2r_export_bookings_2026-10-28.json');
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['unchanged']);
+        $this->assertLogged('0 created, 0 updated, 1 unchanged, 0 skipped, 0 failed; 0 values skipped, 0 comments added');
         $this->assertSame(3, (int) Booking::where('serial_number', 6001)->value('status_id'));
     }
 
@@ -277,13 +269,12 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             $this->foodBooking(7006),                                                        // the only good one
         ]);
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['created']);
-        $this->assertSame(6, $result['files'][0]['stats']['skipped']);
-        $this->assertSame(0, $result['files'][0]['stats']['failed']);
+        $this->assertLogged('7 rows: 1 created, 0 updated, 0 unchanged, 6 skipped, 0 failed; 0 values skipped, 0 comments added');
         $this->assertSame([7006], Booking::pluck('serial_number')->map(fn ($serial) => (int) $serial)->all());
-        $this->assertNotNull($result['files'][0]['moved_to'], 'the rows that were skipped do not keep the file in the inbox');
+        Storage::disk('minio')->assertMissing(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE);
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
     }
 
     public function test_a_serial_number_cannot_change_the_booking_type_of_a_saved_booking(): void
@@ -292,9 +283,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
         $this->import();
 
         $this->putBookingFile([$this->bookingRecord(7101, 3, [$this->node(33, null, 5)], ['status_id' => 3])], 'SrvOnClick_b2r_export_bookings_2026-10-30.json');
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['skipped']);
+        $this->assertLogged('0 created, 0 updated, 0 unchanged, 1 skipped, 0 failed; 0 values skipped, 0 comments added');
         $booking = Booking::where('serial_number', 7101)->firstOrFail();
         $this->assertSame([11, 1], [(int) $booking->booking_type_id, (int) $booking->status_id]);
     }
@@ -306,10 +297,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             $this->bookingRecord(8001, 11, [...$this->foodValues(), $this->node(83, null, 3, '2027-01-03')]),
         ]);
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(1, $result['files'][0]['stats']['created']);
-        $this->assertSame(1, $result['files'][0]['stats']['values_skipped']);
+        $this->assertLogged('1 created, 0 updated, 0 unchanged, 0 skipped, 0 failed; 1 values skipped, 0 comments added');
         $this->assertCount(5, $this->valueRows(8001));
     }
 
@@ -405,11 +395,11 @@ class ImportBookingJsonTest extends ImportJsonTestCase
 
         $this->putBookingFile(array_map(fn (int $serial): array => $this->foodBooking($serial), [11001, 11002, 11003, 11004, 11005]));
 
-        $result = app(ImportBookingService::class)->importFromBucket();
+        app(ImportBookingService::class)->importFromBucket();
 
         Queue::assertPushed(ImportBookingJsonChunkJob::class, 3);
-        $this->assertSame(3, $result['files'][0]['chunks']);
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE, $result['files'][0]['moved_to'], 'the file is loaded once every chunk is in the queue');
+        $this->assertLogged('5 rows in 3 chunks queued, file moved to ' . self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
         $this->assertSame(0, Booking::count(), 'nothing is saved until the queue worker runs the jobs');
 
         Queue::pushed(ImportBookingJsonChunkJob::class)->each(fn (ImportBookingJsonChunkJob $job) => $job->handle());
@@ -433,16 +423,15 @@ class ImportBookingJsonTest extends ImportJsonTestCase
         $lock = Cache::lock('import-json:EXPORT_BOOKING', 60);
         $this->assertTrue($lock->get());
 
-        $busy = $this->import();
+        $this->import();
 
-        $this->assertTrue($busy['busy']);
-        $this->assertSame([], $busy['files']);
+        $this->assertLogged('Import of the EXPORT_BOOKING files skipped: another run is reading the folder.');
         Storage::disk('minio')->assertExists(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE);
         $this->assertSame(0, Booking::count());
 
         $lock->release();
 
-        $this->assertFalse($this->import()['busy']);
+        $this->import();
         $this->assertSame(1, Booking::count());
     }
 
@@ -452,12 +441,9 @@ class ImportBookingJsonTest extends ImportJsonTestCase
         Storage::disk('minio')->put(self::BOOKING_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-28.json', json_encode(['rows' => []]));
         $this->putBookingFile([$this->foodBooking(13001)]);
 
-        $result = $this->import();
-
-        $this->assertCount(1, $result['files']);
-        $this->assertCount(2, $result['errors']);
-        $this->assertSame(['SrvOnClick_b2r_export_bookings_2026-10-27.json', 'SrvOnClick_b2r_export_bookings_2026-10-28.json'], array_column($result['errors'], 'file'));
-        $this->assertStringContainsString('missing the bookings array', $result['errors'][1]['message']);
+        $this->assertStringContainsString('2 of 3 EXPORT_BOOKING files failed', $this->failureOf(fn () => $this->import()));
+        $this->assertLogged('Import of SrvOnClick_b2r_export_bookings_2026-10-27.json failed');
+        $this->assertLogged('Import of SrvOnClick_b2r_export_bookings_2026-10-28.json failed: Invalid SrvOnClick_b2r_export_bookings_2026-10-28.json: missing the bookings array');
 
         $this->assertSame(1, Booking::count());
         Storage::disk('minio')->assertExists(self::BOOKING_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-27.json');
@@ -480,11 +466,11 @@ class ImportBookingJsonTest extends ImportJsonTestCase
             Storage::disk('minio')->put($stray, '{"bookings": []}');
         }
 
-        $result = $this->import();
+        $this->import();
 
-        $this->assertSame(
-            ['SrvOnClick_b2r_export_bookings_2026-10-28.json', 'SrvOnClick_b2r_export_bookings_2026-10-29.json'],
-            array_column($result['files'], 'file')
+        $this->assertEqualsCanonicalizing(
+            [self::LOADED_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-28.json', self::LOADED_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-29.json'],
+            Storage::disk('minio')->files(self::LOADED_DIRECTORY)
         );
         $this->assertSame(3, (int) Booking::where('serial_number', 14001)->value('status_id'), 'the change came after the full record');
 
@@ -515,15 +501,13 @@ class ImportBookingJsonTest extends ImportJsonTestCase
 
         config(['app.import_json.enabled' => false]);
         $this->assertSame(0, Artisan::call('importBookingJson:bucket', ['--sync' => true]));
-        $this->assertStringContainsString('switched off', Artisan::output());
+        $this->assertLogged('Booking import is disabled (IMPORT_JSON_ENABLED=false).');
         $this->assertSame(0, Booking::count());
         Storage::disk('minio')->assertExists(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE);
 
         config(['app.import_json.enabled' => true]);
         $this->assertSame(0, Artisan::call('importBookingJson:bucket', ['--sync' => true]));
-        $output = Artisan::output();
-        $this->assertStringContainsString('1 bookings in 1 chunks saved (1 created)', $output);
-        $this->assertStringContainsString('file moved to ' . self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE, $output);
+        $this->assertLogged('1 rows in 1 chunks saved, file moved to ' . self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
         $this->assertSame(1, Booking::count());
         Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::BOOKINGS_FILE);
     }

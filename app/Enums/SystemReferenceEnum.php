@@ -322,6 +322,24 @@ enum SystemReferenceEnum
         return json_decode($value, true) ?? [];
     }
 
+    public function noticeHours(?array $value): ?int
+    {
+        $limit = $value['bookings_limit_time'] ?? null;
+
+        return $limit === null ? null : (int) $limit * ($this === self::BARBER_ADVANCE_TIME ? 1 : 24);
+    }
+
+    public function noticeText(int $hours): string
+    {
+        if ($this === self::BARBER_ADVANCE_TIME) {
+            return "{$hours} שעות";
+        }
+
+        $days = intdiv($hours, 24);
+
+        return $days === 1 ? 'יום אחד' : "{$days} ימים";
+    }
+
     public static function isRestrictionDatesReference(
         int $bookingTypeId,
         int $systemReferenceId,

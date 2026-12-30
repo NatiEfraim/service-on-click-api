@@ -73,6 +73,8 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
                 ->whereUuid('uuid')->whereIn('kind', ['file', 'image'])->whereNumber('id');
             Route::get('/bookings/{serial}/attachments/{kind}/{id}', 'attachment')
                 ->whereNumber('serial')->whereIn('kind', ['file', 'image'])->whereNumber('id');
+            Route::post('/bookings/{uuid}/seen', 'seen')->whereUuid('uuid');
+            Route::post('/bookings/{serial}/seen', 'seen')->whereNumber('serial');
             Route::post('/bookings/{uuid}/status', 'changeStatus')->whereUuid('uuid');
             Route::post('/bookings/{serial}/status', 'changeStatus')->whereNumber('serial');
             Route::put('/bookings/{uuid}/values', 'updateValues')->whereUuid('uuid');
@@ -121,6 +123,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
 
             Route::controller(ManagementSettingsController::class)->group(function () {
                 Route::get('/targets', 'targets');
+                Route::get('/targets/{bookingTypeId}', 'targetsOfBookingType')->whereNumber('bookingTypeId');
                 Route::put('/targets', 'setTarget');
             });
 
@@ -129,19 +132,22 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                 Route::get('/reports', 'reports');
             });
 
-            Route::controller(ManagementBookingReportController::class)
-                ->prefix('bookings-report')
-                ->group(function () {
-                    Route::get('/', 'index');
-                    Route::post('/export', 'export');
-                });
+            Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid')->middleware('role:super_admin|admin');
 
             Route::middleware('role:super_admin')->group(function () {
-                Route::put('/users/{uuid}/department', [ManagementOrgController::class, 'setUserDepartment'])->whereUuid('uuid');
                 Route::put('/users/{uuid}/details', [ManagementOrgController::class, 'setUserDetails'])->whereUuid('uuid');
                 Route::get('/users/ranks', [ManagementOrgController::class, 'userRanks']);
             });
         });
+    });
+
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|admin_infosec|approver'])
+    ->prefix('bookings-admin-management/bookings-report')
+    ->controller(ManagementBookingReportController::class)
+    ->group(function () {
+        Route::get('/', 'index');
+        Route::post('/export', 'export');
+        Route::post('/{key}/export', 'exportBooking');
     });
 
 Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict|admin_infosec|infosec_officer'])

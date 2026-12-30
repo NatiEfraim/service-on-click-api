@@ -25,6 +25,7 @@ class UserResource extends JsonResource
             'rank_id' => $this->rank_id,
             'rank_name' => $this->relationLoaded('rank') ? $this->rank?->name : null,
             'is_rank_from_vatican' => (bool) $this->is_rank_from_vatican,
+            'is_added_by_hand' => (bool) $this->is_added_by_hand,
             'is_exported_role' => (bool) $this->is_exported_role,
             'roles' => $this->formatRoles(),
             'permissions' => $this->formatPermissions(),

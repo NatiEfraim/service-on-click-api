@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Domain\Workflow\Workflow;
 use App\Enums\ActionTypeEnum;
 use App\Enums\JsonModelTypeEnum;
 use App\Enums\StatusBookingEnum;
 use App\Jobs\ImportApplicationLogJsonChunkJob;
 use App\Models\ApplicationLog;
 use App\Models\Booking;
+use App\Models\User;
+use App\Models\ViceApproverHasBooking;
 use App\Support\JsonTimestamp;
 use App\Traits\ReadsImportJsonFiles;
 use Illuminate\Support\Facades\DB;
@@ -66,7 +69,7 @@ class ImportApplicationLogService
         }
 
         $bookings = Booking::whereIn('serial_number', array_values(array_unique(array_column($valid, 'serial_number'))))
-            ->get(['id', 'serial_number', 'unit_id', 'status_id'])
+            ->get(['id', 'serial_number', 'unit_id', 'status_id', 'booking_type_id'])
             ->keyBy('serial_number');
 
         $unitIdByPersonalId = [];
@@ -81,6 +84,7 @@ class ImportApplicationLogService
         $savedKeys = $this->savedLogKeys($bookings->pluck('id')->all());
 
         $inserts = [];
+        $answers = [];
 
         foreach ($valid as $index => $row) {
             $booking = $bookings->get($row['serial_number']);
@@ -112,14 +116,21 @@ class ImportApplicationLogService
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ];
+
+            if ($row['status_id'] !== null) {
+                $answers[] = ['booking' => $booking, 'user_id' => $userId, 'status' => StatusBookingEnum::from($row['status_id']), 'answered_at' => $row['created_at']];
+            }
         }
 
         if ($inserts !== []) {
-            DB::transaction(fn () => ApplicationLog::insert($inserts));
+            DB::transaction(function () use ($inserts, $answers): void {
+                ApplicationLog::insert($inserts);
+                $this->rememberViceApprovers($answers);
+            });
         }
 
-        foreach ($bookings->where('status_id', StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value) as $booking) {
-            DB::transaction(fn () => Booking::query()->lockForUpdate()->find($booking->id)?->keepFurtherStatusBeforeCancellation());
+        foreach ($bookings->filter(fn (Booking $booking): bool => $booking->remembersItsStation()) as $booking) {
+            DB::transaction(fn () => Booking::query()->lockForUpdate()->find($booking->id)?->keepFurtherStation());
         }
 
         $stats['created'] = count($inserts);
@@ -128,6 +139,21 @@ class ImportApplicationLogService
             . "{$stats['skipped']} skipped, {$stats['booking_not_found']} without a saved booking.");
 
         return $stats;
+    }
+
+    private function rememberViceApprovers(array $answers): void
+    {
+        $answers = array_filter($answers, fn (array $answer): bool => $answer['status']->isAnswerOfViceApprover());
+        $users = User::query()->whereKey(array_values(array_unique(array_column($answers, 'user_id'))))->get()->keyBy('id');
+
+        foreach ($answers as $answer) {
+            $permissionNames = $users->get($answer['user_id'])?->workflowPermissionNames() ?? [];
+            $approved = Workflow::viceApproverAnswer($answer['status'], $permissionNames, (int) $answer['booking']->booking_type_id);
+
+            if ($approved !== null) {
+                ViceApproverHasBooking::remember($answer['booking']->id, $answer['user_id'], $approved, $answer['answered_at']);
+            }
+        }
     }
 
     private function prepareRow(mixed $logData): array|string

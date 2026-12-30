@@ -156,7 +156,7 @@ class RoleAccessTest extends ManagementTestCase
 
         // The queue is no longer empty: the request waits for them, with the one answer of its route.
         $row = $this->as(self::INFOSEC_OFFICER)->getJson(self::BASE . '/bookings?mine=1&ids=' . $booking->serial_number)->assertOk()->json('data.0');
-        $this->assertSame('vice_approver', $row['stage'], 'the generic stage "waiting for the handling party"');
+        $this->assertSame('approver', $row['stage'], 'the generic stage "waiting for the final answer"');
         $this->assertSame([3, 4], array_column($row['actions'], 'status_id'));
         $this->assertSame([false, true], array_column($row['actions'], 'comment_required'));
 
@@ -245,14 +245,14 @@ class RoleAccessTest extends ManagementTestCase
     {
         $infosec = $this->booking($this->infosecTypeIds()[0]);
 
-        // The super admin still holds every turn, the chain's passing-on moves included.
+        // The super admin answers it like its officer: nobody is there to pass it on to.
         $row = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/bookings?ids=' . $infosec->serial_number)->assertOk()->json('data.0');
-        $this->assertSame([15, 16, 3, 4], array_column($row['actions'], 'status_id'));
+        $this->assertSame([3, 4], array_column($row['actions'], 'status_id'));
 
-        // The plain chain of a car booking is untouched: the vice approver passes it on, the approver decides.
+        // A car booking: the vice approver and the approver stand at one station, with the same two answers.
         $car = $this->booking(1);
         $viceRow = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/bookings?ids=' . $car->serial_number)->assertOk()->json('data.0');
-        $this->assertSame([15, 16], array_column($viceRow['actions'], 'status_id'));
+        $this->assertSame([3, 4], array_column($viceRow['actions'], 'status_id'));
         $approverRow = $this->as(self::APPROVER)->getJson(self::BASE . '/bookings?ids=' . $car->serial_number)->assertOk()->json('data.0');
         $this->assertSame([3, 4], array_column($approverRow['actions'], 'status_id'));
 

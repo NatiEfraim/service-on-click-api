@@ -69,9 +69,9 @@ class ManagementUuidKeyTest extends ManagementTestCase
         $booking = $this->booking();
 
         $this->as(self::VICE_APPROVER)
-            ->postJson(self::API . '/bookings/' . $booking->uuid . '/status', ['status_id' => 15, 'version' => 1])
+            ->postJson(self::API . '/bookings/' . $booking->uuid . '/status', ['status_id' => 3, 'version' => 1])
             ->assertOk()
-            ->assertJsonPath('data.status_id', 15)
+            ->assertJsonPath('data.status_id', 3)
             ->assertJsonPath('data.version', 2);
 
         // The audit row is unchanged (people search it by the number); the listing resolves the uuid next to it.

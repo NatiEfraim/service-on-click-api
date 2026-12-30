@@ -60,6 +60,8 @@ class FormField extends Model
 
     public const MOBILE_OWNED_PREFIX = 'vice_approver_handler_';
 
+    public const IN_UNIT_SUPPLY_ADDRESS_ID = 108;
+
     public const MOBILE_SHARED_MAX = 1000;
     public const WEB_CREATED_FLOOR = 5001;
 
@@ -79,6 +81,26 @@ class FormField extends Model
     public static function nextWebCreatedId(): int
     {
         return max(self::WEB_CREATED_FLOOR, 1 + (int) self::query()->max('id'));
+    }
+
+    public function placeAfter(self $previous): void
+    {
+        $order = self::query()
+            ->where('unit_id', $this->unit_id)
+            ->where('booking_type_id', $this->booking_type_id)
+            ->whereKeyNot($this->id)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        array_splice($order, array_search($previous->id, $order) + 1, 0, [$this->id]);
+
+        foreach ($order as $index => $fieldId) {
+            self::query()->whereKey($fieldId)->toBase()->update(['position' => ($index + 1) * 10]);
+        }
+
+        $this->refresh();
     }
 
     public function isCustom(): bool

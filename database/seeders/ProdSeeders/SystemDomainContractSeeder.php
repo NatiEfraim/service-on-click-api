@@ -3,6 +3,7 @@
 namespace Database\Seeders\ProdSeeders;
 
 use App\Enums\BookingTypeEnum;
+use App\Enums\FormFieldEnum;
 use App\Enums\SystemDomainEnum;
 use App\Models\FormField;
 use App\Models\OptionField;
@@ -14,7 +15,7 @@ class SystemDomainContractSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->assertHandlerRowsPinned();
+        $this->assertLateFieldsPinned();
 
         foreach (SystemDomainEnum::cases() as $domain) {
             $typeIds = $domain->bookingTypeIds();
@@ -32,14 +33,14 @@ class SystemDomainContractSeeder extends Seeder
         $this->assertRolePairsStayInTheirSystem();
     }
 
-    private function assertHandlerRowsPinned(): void
+    private function assertLateFieldsPinned(): void
     {
-        $expected = [
+        $handlerFields = [
             106 => 'vice_approver_handler_out_unit_food_booking',
             107 => 'vice_approver_handler_transportation_booking',
         ];
 
-        foreach ($expected as $id => $fieldName) {
+        foreach ($handlerFields + [FormField::IN_UNIT_SUPPLY_ADDRESS_ID => FormFieldEnum::IN_UNIT_SUPPLY_ADDRESS->getFormFieldName()] as $id => $fieldName) {
             $found = FormField::query()->find($id)?->field_name;
 
             if ($found !== $fieldName) {
@@ -47,7 +48,7 @@ class SystemDomainContractSeeder extends Seeder
             }
         }
 
-        $optionIds = OptionField::query()->whereIn('form_field_id', array_keys($expected))->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $optionIds = OptionField::query()->whereIn('form_field_id', array_keys($handlerFields))->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         if ($optionIds !== range(351, 362)) {
             $this->violation('the options of fields 106/107 must be exactly ids 351-362, found [' . implode(', ', $optionIds) . ']');

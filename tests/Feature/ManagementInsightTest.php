@@ -94,10 +94,11 @@ class ManagementInsightTest extends ManagementTestCase
     {
         $super = $this->as(self::SUPER_ADMIN)->getJson(self::BASE . '/catalog')->assertOk()->json('data');
         // 20 statuses shared with the mobile app (the request to cancel included) + the 5 of the clearance grant route
-        // + the ICT desk's two (151 and the ביטחון מידע gate 152); 10 stages of the approver chains (external_party
-        // included) + the clearance route's 4 + the desk's 2 + the gate's one.
+        // + the ICT desk's two (151 and the ביטחון מידע gate 152); 9 stages of the approver chains (one station for the final
+        // answer, external_party included) + the clearance route's 4 + the desk's 2 + the gate's one.
         $this->assertCount(27, $super['statuses']);
-        $this->assertCount(17, $super['stages']);
+        $this->assertCount(16, $super['stages']);
+        $this->assertNotContains('vice_approver', array_column($super['stages'], 'id'));
         $this->assertSame([101, 102, 103, 104, 105], array_column($super['routes']['14']['steps'], 'status_id'));
         $this->assertSame(['requester', 'handler'], array_column($super['sections'], 'id'));
         $this->assertCount(4, $super['units']);
@@ -195,11 +196,10 @@ class ManagementInsightTest extends ManagementTestCase
     private function overviewFromRows(string $personalNumber): array
     {
         $scope = new AccessScope(User::where('personal_number', $personalNumber)->firstOrFail());
-        $rows = $scope->applyToBookings(Booking::query())
+        $rows = app(BookingQueryService::class)->rows($scope->applyToBookings(Booking::query())
             ->whereNotIn('status_id', StatusBookingEnum::terminalIds())
             ->with(['user:id,uuid,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name', 'handler:id,uuid,full_name'])
-            ->get()
-            ->map(fn (Booking $booking): array => app(BookingQueryService::class)->row($booking, $scope));
+            ->get(), $scope);
 
         return json_decode(json_encode([
             // A haircut waits for whoever may approve it (11): the button that cancels it is no turn.
@@ -220,18 +220,18 @@ class ManagementInsightTest extends ManagementTestCase
         $approver = $this->as(self::APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
         $vice = $this->as(self::VICE_APPROVER)->getJson(self::BASE . '/overview')->assertOk()->json('data');
 
-        // Only the three figures the screens read.
-        $this->assertSame(['awaiting_me', 'by_type', 'by_type_stage'], array_keys($approver));
+        // Only the figures the screens read.
+        $this->assertSame(['awaiting_me', 'by_type', 'by_type_stage', 'workflow'], array_keys($approver));
         $this->assertSame(['count'], array_keys($approver['awaiting_me']));
 
-        // The approver acts on the booking at their stage and, finally, on the one still with the vice approver ...
+        // A new booking and one of the route before (15) wait at one station, for the approver ...
         $this->assertSame($approverBefore['awaiting_me']['count'] + 2, $approver['awaiting_me']['count']);
         $this->assertSame(($approverBefore['by_type']['1'] ?? 0) + 2, $approver['by_type']['1']);
-        $this->assertSame(($approverBefore['by_type_stage']['1']['approver'] ?? 0) + 1, $approver['by_type_stage']['1']['approver']);
-        $this->assertSame(($approverBefore['by_type_stage']['1']['vice_approver'] ?? 0) + 1, $approver['by_type_stage']['1']['vice_approver']);
+        $this->assertSame(($approverBefore['by_type_stage']['1']['approver'] ?? 0) + 2, $approver['by_type_stage']['1']['approver']);
 
-        // ... the vice approver only on the one at their own stage.
-        $this->assertSame($viceBefore['awaiting_me']['count'] + 1, $vice['awaiting_me']['count']);
+        // ... and for the vice approver just the same.
+        $this->assertSame($viceBefore['awaiting_me']['count'] + 2, $vice['awaiting_me']['count']);
+        $this->assertSame(($viceBefore['by_type_stage']['1']['approver'] ?? 0) + 2, $vice['by_type_stage']['1']['approver']);
     }
 
     public function test_the_overview_counted_in_the_database_equals_the_one_built_from_the_rows_for_every_role(): void
@@ -251,7 +251,7 @@ class ManagementInsightTest extends ManagementTestCase
             // The order of the keys of a map means nothing: only what is counted does.
             $this->assertEquals(
                 $this->overviewFromRows($personalNumber),
-                $this->as($personalNumber)->getJson(self::BASE . '/overview')->assertOk()->json('data'),
+                array_diff_key($this->as($personalNumber)->getJson(self::BASE . '/overview')->assertOk()->json('data'), ['workflow' => true]),
                 "overview of {$personalNumber}",
             );
         }
@@ -266,10 +266,9 @@ class ManagementInsightTest extends ManagementTestCase
     private function statisticsFromRows(string $personalNumber): array
     {
         $scope = new AccessScope(User::where('personal_number', $personalNumber)->firstOrFail());
-        $rows = $scope->applyToBookings(Booking::query())
+        $rows = app(BookingQueryService::class)->rows($scope->applyToBookings(Booking::query())
             ->with(['user:id,uuid,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name', 'handler:id,uuid,full_name'])
-            ->get()
-            ->map(fn (Booking $booking): array => app(BookingQueryService::class)->row($booking, $scope));
+            ->get(), $scope);
 
         $types = [];
 
@@ -282,7 +281,7 @@ class ManagementInsightTest extends ManagementTestCase
                 'total' => $all->count(),
                 'open' => $open->count(),
                 'closed' => $all->count() - $open->count(),
-                'overdue' => SlaTarget::where('booking_type_id', $typeId)->where('stage', SlaTarget::STAGE_TOTAL)->exists() ? $open->where('overdue', true)->count() : null,
+                'overdue' => SlaTarget::where('booking_type_id', $typeId)->exists() ? $open->where('overdue', true)->count() : null,
                 'by_stage' => $open->countBy('stage')->all(),
                 'by_status' => $all->countBy('status_id')->all(),
             ];
@@ -314,8 +313,8 @@ class ManagementInsightTest extends ManagementTestCase
         $this->createPerson('1000042', RoleEnum::ADMIN)->syncPermissions(['admin_1', 'admin_3']);
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        SlaTarget::updateOrCreate(['booking_type_id' => 1, 'stage' => SlaTarget::STAGE_TOTAL], ['target_hours' => 24, 'warn_ratio' => 0.8]);
-        SlaTarget::updateOrCreate(['booking_type_id' => 20, 'stage' => SlaTarget::STAGE_TOTAL], ['target_hours' => 24, 'warn_ratio' => 0.8]);
+        SlaTarget::create(['booking_type_id' => 1, 'target_hours' => 24, 'warn_ratio' => 0.8]);
+        SlaTarget::create(['booking_type_id' => 20, 'target_hours' => 24, 'warn_ratio' => 0.8]);
 
         // Open, closed, on hold (it stands where it was put on hold), late, of all three systems - and one of another unit.
         foreach ([
@@ -424,23 +423,29 @@ class ManagementInsightTest extends ManagementTestCase
 
     public function test_the_bottlenecks_show_where_bookings_wait_and_how_long_they_took(): void
     {
-        $booking = $this->booking(['status_id' => 15, 'status_changed_at' => now()->subHours(5)]);
+        $booking = $this->booking(['booking_type_id' => 8, 'status_id' => 17, 'status_changed_at' => now()->subHours(5)]);
 
-        // The booking waited 20 hours at the vice approver, then has been 5 hours at the approver.
-        $vice = User::where('personal_number', self::VICE_APPROVER)->firstOrFail();
+        // The booking waited 20 hours at the control officer, then has been 5 hours waiting for the final answer.
+        $officer = User::factory()->create(['personal_number' => '1000036', 'unit_id' => 1, 'full_name' => 'רמ"ד תו"ב לדוגמה']);
         $this->logEntry($booking, 1, 1, 'external', $booking->user_id, now()->subHours(25));
-        $this->logEntry($booking, 3, 15, 'internal', $vice->id, now()->subHours(5));
+        $this->logEntry($booking, 10, 17, 'internal', $officer->id, now()->subHours(5));
 
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/targets', ['booking_type_id' => 1, 'target_hours' => 48])->assertOk();
+        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . '/targets', ['booking_type_id' => 8, 'target_hours' => 48])->assertOk();
 
-        $data = $this->as(self::ADMIN)->getJson(self::BASE . '/bottlenecks?types=1')->assertOk()->json('data');
+        $data = $this->as(self::ADMIN)->getJson(self::BASE . '/bottlenecks?types=8')->assertOk()->json('data');
 
         $stages = collect($data['stages'])->keyBy('stage');
         $this->assertSame(1, $stages['approver']['open_count']);
-        $this->assertEqualsWithDelta(20.0, $stages['vice_approver']['median_hours'], 0.2);
-        $this->assertSame($vice->full_name, array_key_first($stages['vice_approver']['top_handlers']), 'the person who moved it on');
+        $this->assertEqualsWithDelta(20.0, $stages['control_officer']['median_hours'], 0.2);
+        $this->assertSame($officer->full_name, array_key_first($stages['control_officer']['top_handlers']), 'the person who moved it on');
         $this->assertSame(0, $stages['approver']['breached_open'], 'well inside the 48 hours');
-        $this->assertSame(1, $data['pools'][0]['open'] ?? null);
+
+        // Who may answer it: the vice approvers and the approvers of the type together, everybody counted once.
+        $holders = User::query()->permission(['vice_approver_8', 'approver_8'])->where('is_deleted', false)->where('unit_id', 1)->count();
+        $this->assertGreaterThan(1, $holders);
+        $roles = RoleEnum::VICE_APPROVER->getPermissionDisplayName() . ' / ' . RoleEnum::APPROVER->getPermissionDisplayName();
+        $pool = collect($data['pools'])->firstWhere('stage', 'approver');
+        $this->assertSame([1, $roles, $holders], [$pool['open'], $pool['role'], $pool['holders']]);
     }
 
     //----------------------------- Targets -----------------------------------//

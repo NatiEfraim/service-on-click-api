@@ -8,8 +8,11 @@ use App\Enums\StatusBookingEnum;
 
 final class BottleneckAnalyzer
 {
-    public function __construct(private readonly Workflow $workflow, private readonly array $targets = [])
-    {
+    public function __construct(
+        private readonly Workflow $workflow,
+        private readonly array $stageTargets = [],
+        private readonly array $states = [],
+    ) {
     }
 
     public function analyze(array $intervals, int $now): array
@@ -34,16 +37,13 @@ final class BottleneckAnalyzer
             $key = $stage->value;
             $byStage[$key] ??= ['stage' => $key, 'label' => $stage->label(), 'wait_kind' => $stage->waitKind(), 'open' => [], 'durations' => [], 'handlers' => [], 'targets' => []];
 
-            $target = $this->targets[$bookingTypeId] ?? null;
-            $byStage[$key]['targets'][$bookingTypeId] = $target ? (float) $target['target_hours'] : null;
+            $byStage[$key]['targets'][$bookingTypeId] = $this->stageTargets[$bookingTypeId][$key] ?? null;
 
             if ($interval['left_at'] === null) {
                 $byStage[$key]['open'][] = [
                     'booking_id' => $interval['booking_id'],
                     'age' => max(0, $now - (int) $interval['entered_at']) / 3600,
-                    'total' => max(0, $now - (int) ($interval['created_at'] ?? $interval['entered_at'])) / 3600,
-                    'target' => $target['target_hours'] ?? null,
-                    'warn' => $target['warn_ratio'] ?? 0.8,
+                    'target' => $this->states[$interval['booking_id']] ?? null,
                 ];
 
                 continue;
@@ -62,10 +62,10 @@ final class BottleneckAnalyzer
 
         foreach ($byStage as $key => $stage) {
             $withTarget = array_filter($stage['open'], fn (array $open): bool => $open['target'] !== null);
-            $over = array_values(array_filter($withTarget, fn (array $open): bool => $open['total'] > $open['target']));
-            $near = array_filter($withTarget, fn (array $open): bool => $open['total'] > $open['target'] * $open['warn'] && $open['total'] <= $open['target']);
+            $over = array_values(array_filter($withTarget, fn (array $open): bool => $open['target']['overdue']));
+            $near = array_filter($withTarget, fn (array $open): bool => !$open['target']['overdue'] && $open['target']['used'] > $open['target']['warn_ratio']);
             $domains = $stage['targets'];
-            $hasTarget = array_filter($domains, fn ($hours): bool => $hours !== null) !== [];
+            $hasTarget = $withTarget !== [] || array_filter($domains, fn ($hours): bool => $hours !== null) !== [];
             $sum = array_sum($stage['durations']);
             $ages = array_column($stage['open'], 'age');
 

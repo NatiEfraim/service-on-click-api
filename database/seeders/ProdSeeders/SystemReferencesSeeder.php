@@ -136,9 +136,9 @@ class SystemReferencesSeeder extends Seeder
                 'name' => SystemReferenceEnum::CAR_RESTRICTIONS->getSystemReferenceName(),
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'הגבלת זמני הזמנות',
-                'description' => 'יש לציין ממתי יוכלו להתקבל הזמנות. כתבו את כמות השעות המינימלית שלקוח יכול להזמין רכב.',
+                'description' => 'יש לציין כמה ימים מראש לפחות צריך להזמין רכב. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
-                'value' => json_encode(['bookings_limit_time' => 48], JSON_UNESCAPED_UNICODE),
+                'value' => json_encode(['bookings_limit_time' => 2], JSON_UNESCAPED_UNICODE),
                 'limit' => false,
                 'form_fields' => [
                     FormFieldEnum::CAR_BOOKING_START_DATE->getFormFieldId(),
@@ -182,10 +182,10 @@ class SystemReferencesSeeder extends Seeder
                 'name' => SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS->getSystemReferenceName(),
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'הגבלת זמני הזמנות',
-                'description' => 'יש לציין ממתי יוכלו להתקבל הזמנות. כתבו את כמות השעות המינימלית שלקוח יכול להזמין מזון.',
+                'description' => 'יש לציין כמה ימים מראש לפחות צריך להזמין מזון. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
                 'value' => json_encode([
-                    'bookings_limit_time' => 48,
+                    'bookings_limit_time' => 2,
                 ], JSON_UNESCAPED_UNICODE),
                 'limit' => false,
                 'form_fields' => [
@@ -290,10 +290,10 @@ class SystemReferencesSeeder extends Seeder
                 'name' => SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS->getSystemReferenceName(),
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'הגבלת זמני הזמנות',
-                'description' => 'יש לציין ממתי יוכלו להתקבל הזמנות. כתבו את כמות השעות המינימלית שלקוח יכול להזמין מזון.',
+                'description' => 'יש לציין כמה ימים מראש לפחות צריך להזמין מזון. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
                 'value' => json_encode([
-                    'bookings_limit_time' => 48,
+                    'bookings_limit_time' => 2,
                 ], JSON_UNESCAPED_UNICODE),
                 'limit' => false,
                 'form_fields' => [
@@ -812,10 +812,10 @@ class SystemReferencesSeeder extends Seeder
                 'name' => "restrictions_{$nameSuffix}",
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'הגבלת זמני הזמנות',
-                'description' => 'יש לציין ממתי יוכלו להתקבל הזמנות. כתבו את כמות השעות המינימלית שלקוח יכול להזמין חדר.',
+                'description' => 'יש לציין כמה ימים מראש לפחות צריך להזמין חדר. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
                 'value' => json_encode([
-                    'bookings_limit_time' => 24,
+                    'bookings_limit_time' => 1,
                 ], JSON_UNESCAPED_UNICODE),
                 'limit' => false,
                 'form_fields' => array_filter([

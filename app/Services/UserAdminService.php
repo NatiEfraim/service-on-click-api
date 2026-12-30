@@ -173,6 +173,14 @@ class UserAdminService
             throw new DomainError('אין לך הרשאה לשנות את פרטי המשתמש', 403);
         }
 
+        $idNumberChanges = array_key_exists('personal_id', $changes) && (string) $changes['personal_id'] !== (string) $user->personal_id;
+
+        if ($idNumberChanges && filled($user->personal_id)) {
+            $this->audit->denied('user.details.change', 'user', $user->actorId(), 'id_number_already_set', $scope->user, ['unit_id' => $user->unit_id]);
+
+            throw new DomainError('תעודת הזהות כבר קיימת ואינה ניתנת לעריכה; ניתן להזין אותה רק כשהשדה ריק', 422);
+        }
+
         $phoneChanges = array_key_exists('phone', $changes) && (string) ($changes['phone'] ?? '') !== (string) (PhoneNumber::clean($user->phone) ?? $user->phone ?? '');
 
         if ($phoneChanges && trim((string) $user->phone) !== '') {
@@ -190,8 +198,17 @@ class UserAdminService
             throw new DomainError('הדרגה מגיעה מ־Vatican ואינה ניתנת לעריכה', 422);
         }
 
-        return DB::transaction(function () use ($scope, $user, $changes, $rankChanges): array {
-            $before = ['phone' => $user->phone, 'rank_id' => $user->rank_id === null ? null : (int) $user->rank_id];
+        return DB::transaction(function () use ($scope, $user, $changes, $idNumberChanges, $rankChanges): array {
+            $details = fn (): array => [
+                ...($idNumberChanges ? ['personal_id' => $user->personal_id] : []),
+                'phone' => $user->phone,
+                'rank_id' => $user->rank_id === null ? null : (int) $user->rank_id,
+            ];
+            $before = $details();
+
+            if ($idNumberChanges) {
+                $user->personal_id = $changes['personal_id'];
+            }
 
             if (array_key_exists('phone', $changes)) {
                 $user->phone = $changes['phone'];
@@ -211,7 +228,7 @@ class UserAdminService
                     'entity_id' => $user->actorId(),
                     'unit_id' => $user->unit_id,
                     'before' => $before,
-                    'after' => ['phone' => $user->phone, 'rank_id' => $user->rank_id === null ? null : (int) $user->rank_id],
+                    'after' => $details(),
                 ], $scope->user);
             }
 
@@ -219,6 +236,7 @@ class UserAdminService
 
             return [
                 'uuid' => $user->uuid,
+                'personal_id' => $user->personal_id,
                 'phone' => $user->phone,
                 'rank_id' => $rank?->id,
                 'rank_name' => $rank?->name,

@@ -5,7 +5,6 @@ namespace App\Enums;
 enum BookingStageEnum: string
 {
     case CONTROL_OFFICER = 'control_officer';
-    case VICE_APPROVER = 'vice_approver';
     case APPROVER = 'approver';
     case BARBER = 'barber';
     case SUPPLIER_FILES = 'supplier_files';
@@ -22,12 +21,18 @@ enum BookingStageEnum: string
     case SERVICE_DESK_HANDLING = 'service_desk_handling';
     case INFOSEC_APPROVAL = 'infosec_approval';
 
+    private const FILTER_OF_THE_TWO_STATIONS_BEFORE = 'vice_approver';
+
+    public static function fromFilter(string $stage): ?self
+    {
+        return $stage === self::FILTER_OF_THE_TWO_STATIONS_BEFORE ? self::APPROVER : self::tryFrom($stage);
+    }
+
     public function label(): string
     {
         return match ($this) {
             self::CONTROL_OFFICER => 'ממתין לרמ"ד תו"ב',
-            self::VICE_APPROVER => 'ממתין לגורם מטפל',
-            self::APPROVER => 'ממתין להחלטת מפקד תחום',
+            self::APPROVER => 'ממתין לאישור סופי',
             self::BARBER => 'ממתין לספר',
             self::SUPPLIER_FILES => 'ממתין לקבצים מהלקוח',
             self::SUPPLIER_APPROVAL => 'ממתין לאישור ספק',
@@ -48,7 +53,7 @@ enum BookingStageEnum: string
     public function waitKind(): ?string
     {
         return match ($this) {
-            self::CONTROL_OFFICER, self::VICE_APPROVER, self::APPROVER, self::BARBER => 'approval',
+            self::CONTROL_OFFICER, self::APPROVER, self::BARBER => 'approval',
             self::SUPPLIER_FILES => 'customer_info',
             self::SUPPLIER_APPROVAL, self::SUPPLIER_NUMBER, self::EXTERNAL_PARTY => 'supplier',
             self::REALIZATION => 'realization',
@@ -60,17 +65,21 @@ enum BookingStageEnum: string
         };
     }
 
-    public function actingRole(): ?RoleEnum
+    public function isWait(): bool
+    {
+        return in_array($this, [self::SUPPLIER_FILES, self::SUPPLIER_APPROVAL, self::SUPPLIER_NUMBER, self::EXTERNAL_PARTY], true);
+    }
+
+    public function actingRoles(): array
     {
         return match ($this) {
-            self::CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
-            self::VICE_APPROVER => RoleEnum::VICE_APPROVER,
-            self::APPROVER, self::REALIZATION, self::EXTERNAL_PARTY => RoleEnum::APPROVER,
-            self::BARBER => RoleEnum::BARBER,
-            self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => RoleEnum::INTERVIEW_COORDINATOR,
-            self::AWAITING_CLEARANCE, self::INFOSEC_APPROVAL => RoleEnum::INFOSEC_OFFICER,
-            self::SERVICE_DESK_QUEUE, self::SERVICE_DESK_HANDLING => RoleEnum::VICE_APPROVER,
-            default => null,
+            self::CONTROL_OFFICER => [RoleEnum::TRANSPORTATION_CONTROL_OFFICER],
+            self::APPROVER, self::REALIZATION, self::EXTERNAL_PARTY => [RoleEnum::VICE_APPROVER, RoleEnum::APPROVER],
+            self::BARBER => [RoleEnum::BARBER],
+            self::INTERVIEW_ASSIGNMENT, self::INTERVIEWED => [RoleEnum::INTERVIEW_COORDINATOR],
+            self::AWAITING_CLEARANCE, self::INFOSEC_APPROVAL => [RoleEnum::INFOSEC_OFFICER],
+            self::SERVICE_DESK_QUEUE, self::SERVICE_DESK_HANDLING => [RoleEnum::VICE_APPROVER],
+            default => [],
         };
     }
 }

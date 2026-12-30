@@ -51,12 +51,15 @@ RUN composer dump-autoload --optimize --no-dev && \
     done && \
     (php artisan storage:link || true)
 
-# Startup script: Apache, scheduler and queue worker
+# Startup script: migrate and DeploySeeder, then Apache, scheduler and queue worker
 RUN printf '%s\n' \
     '#!/bin/sh' \
     'for key in /var/www/html/storage/oauth-private.key /var/www/html/storage/oauth-public.key; do' \
     '    [ -f "$key" ] && chmod 600 "$key" 2>/dev/null || true' \
     'done' \
+    'php /var/www/html/artisan migrate --force --path=database/migrations/0001_01_01_000001_create_cache_table.php --no-interaction || exit 1' \
+    'php /var/www/html/artisan migrate --force --isolated --no-interaction || exit 1' \
+    'php /var/www/html/artisan db:seed --class=DeploySeeder --force --no-interaction || exit 1' \
     'apache2-foreground &' \
     '(while true; do php /var/www/html/artisan schedule:run --verbose --no-interaction; sleep 60; done) &' \
     'php /var/www/html/artisan queue:work --verbose &' \

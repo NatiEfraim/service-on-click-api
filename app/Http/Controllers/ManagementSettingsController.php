@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Workflow\WorkflowMap;
+use App\Enums\BookingStageEnum;
 use App\Exceptions\DomainError;
 use App\Http\Requests\RestrictionImpactRequest;
 use App\Http\Requests\SetSlaTargetRequest;
@@ -45,6 +47,11 @@ class ManagementSettingsController extends Controller
         return response()->json(['data' => $this->slaTargetService->list($this->accessScope())], Response::HTTP_OK);
     }
 
+    public function targetsOfBookingType(int $bookingTypeId): JsonResponse
+    {
+        return response()->json(['data' => $this->slaTargetService->form($this->accessScope(), $bookingTypeId)], Response::HTTP_OK);
+    }
+
     public function setTarget(SetSlaTargetRequest $request): JsonResponse
     {
         $result = $this->slaTargetService->set(
@@ -52,6 +59,9 @@ class ManagementSettingsController extends Controller
             bookingTypeId: $request->integer('booking_type_id'),
             hours: $request->input('target_hours') === null ? null : (float) $request->input('target_hours'),
             warnRatio: $request->filled('warn_ratio') ? (float) $request->input('warn_ratio') : 0.8,
+            from: $request->input('from_stage') ?? WorkflowMap::RECEIVED,
+            to: $request->input('to_stage') ?? BookingStageEnum::CLOSED->value,
+            choices: $request->input('choices'),
         );
 
         return response()->json(['data' => $result, 'message' => 'יעד הטיפול נשמר'], Response::HTTP_OK);

@@ -114,18 +114,25 @@ class UserService
     {
         try {
             $user = DB::transaction(function () use ($typed, $fromVatican): User {
-                $personalId = $fromVatican['personal_id'] ?? null;
-                $user = ($personalId === null ? null : User::query()->where('personal_id', $personalId)->whereNull('personal_number')->first()) ?? new User();
+                $isAddedByHand = $fromVatican === [];
+                $personalId = $fromVatican['personal_id'] ?? $typed['personal_id'] ?? null;
+                $returning = $isAddedByHand ? User::inactiveWithNumber($typed['personal_number']) : null;
+                $user = $returning
+                    ?? ($personalId === null ? null : User::query()->where('personal_id', $personalId)->whereNull('personal_number')->first())
+                    ?? new User();
+                $recorded = ['personal_number', 'full_name', 'unit_id', 'department_id', 'rank_id', ...($returning === null ? [] : ['phone', 'is_deleted'])];
+                $before = $returning?->only($recorded);
 
                 $user->fill([
                     'personal_number' => $typed['personal_number'],
-                    'personal_id' => $personalId,
+                    'personal_id' => $personalId ?? $user->personal_id,
                     'full_name' => $fromVatican['full_name'] ?? $typed['full_name'],
-                    'phone' => $fromVatican['phone'] ?? $typed['phone'] ?? $user->phone,
+                    'phone' => $fromVatican['phone'] ?? $typed['phone'] ?? ($returning === null ? $user->phone : null),
                     'unit_id' => $typed['unit_id'] ?? null,
                     'department_id' => $typed['department_id'] ?? null,
                     'rank_id' => $fromVatican['rank_id'] ?? null,
                     'is_rank_from_vatican' => isset($fromVatican['rank_id']),
+                    'is_added_by_hand' => $isAddedByHand,
                     'is_deleted' => false,
                 ])->save();
 
@@ -133,11 +140,12 @@ class UserService
                 $granted = $this->grantRequesterPermissions($user);
 
                 app(AuditService::class)->record([
-                    'action' => 'user.create',
+                    'action' => $returning === null ? 'user.create' : 'user.return',
                     'entity_type' => 'user',
                     'entity_id' => $user->actorId(),
                     'unit_id' => $user->unit_id,
-                    'after' => [...$user->only(['personal_number', 'full_name', 'unit_id', 'department_id', 'rank_id']), 'role' => RoleEnum::USER->toSpatieRoleName(), 'permissions' => $granted],
+                    'before' => $before,
+                    'after' => [...$user->only($recorded), 'role' => RoleEnum::USER->toSpatieRoleName(), 'permissions' => $granted],
                 ], Auth::user());
 
                 return $user;

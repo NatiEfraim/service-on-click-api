@@ -17,9 +17,9 @@ use Illuminate\Support\Facades\Log;
 
 class OptionFieldSeeder extends Seeder
 {
-    private const CONSTRUCTION_OTHER_NAME = 'אחר';
-
     private const CONSTRUCTION_OTHER_FIRST_ID = 363;
+
+    private const ADDED_PLUMBING_FAULTS = [367 => 'החלפת מתקן נייר טואלט', 368 => 'סתימה בכיור'];
 
     public function run(): void
     {
@@ -45,6 +45,7 @@ class OptionFieldSeeder extends Seeder
             }
 
             $this->addConstructionOtherOptions();
+            $this->addPlumbingOptions();
 
             DB::commit();
         } catch (\Exception $e) {
@@ -88,14 +89,34 @@ class OptionFieldSeeder extends Seeder
         foreach ($faultFields as $index => $faultField) {
             $formFieldId = $faultField->getFormFieldId();
 
-            if (!$formFieldId || OptionField::query()->where('form_field_id', $formFieldId)->where('name', self::CONSTRUCTION_OTHER_NAME)->exists()) {
+            if (!$formFieldId || OptionField::query()->where('form_field_id', $formFieldId)->where('name', OptionField::OTHER_FAULT)->exists()) {
                 continue;
             }
 
             $id = self::CONSTRUCTION_OTHER_FIRST_ID + $index;
 
             $this->createOptionField(formFieldId: $formFieldId, optionField: [
-                ...$this->textOption(name: self::CONSTRUCTION_OTHER_NAME, formFieldId: $formFieldId, payloadSectionId: PayloadSectionEnum::SELECTS->value),
+                ...$this->textOption(name: OptionField::OTHER_FAULT, formFieldId: $formFieldId, payloadSectionId: PayloadSectionEnum::SELECTS->value),
+                'id' => OptionField::query()->whereKey($id)->exists() ? OptionField::nextSeededIdFor(SystemDomainEnum::CAMP_COMMAND) : $id,
+            ]);
+        }
+    }
+
+    private function addPlumbingOptions(): void
+    {
+        $formFieldId = FormFieldEnum::CONSTRUCTION_PLUMBING->getFormFieldId();
+
+        if (!$formFieldId) {
+            return;
+        }
+
+        foreach (self::ADDED_PLUMBING_FAULTS as $id => $name) {
+            if (OptionField::query()->where('form_field_id', $formFieldId)->whereNull('option_field_id')->where('name', $name)->exists()) {
+                continue;
+            }
+
+            $this->createOptionField(formFieldId: $formFieldId, optionField: [
+                ...$this->textOption(name: $name, formFieldId: $formFieldId, payloadSectionId: PayloadSectionEnum::SELECTS->value),
                 'id' => OptionField::query()->whereKey($id)->exists() ? OptionField::nextSeededIdFor(SystemDomainEnum::CAMP_COMMAND) : $id,
             ]);
         }

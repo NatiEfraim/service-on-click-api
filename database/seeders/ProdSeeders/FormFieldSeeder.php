@@ -48,6 +48,8 @@ class FormFieldSeeder extends Seeder
         $this->seedConstructionBookingFields();
 
         $this->seedTransportationBookingFields();
+
+        $this->seedInUnitFoodSupplyAddressField();
     }
 
     private function seedCarBookingFields(): void
@@ -124,6 +126,33 @@ class FormFieldSeeder extends Seeder
             $bookingTypeId,
             $this->inUnitFoodBookingFields()
         );
+    }
+
+    private function seedInUnitFoodSupplyAddressField(): void
+    {
+        $bookingTypeId = BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId();
+
+        $this->createFormFields($bookingTypeId, [
+            [
+                'id' => FormField::IN_UNIT_SUPPLY_ADDRESS_ID,
+                'unit_id' => UnitEnum::H->value,
+                'field_name' => FormFieldEnum::IN_UNIT_SUPPLY_ADDRESS->getFormFieldName(),
+                'field_display_name' => 'כתובת אספקה',
+                'field_type_id' => FieldTypeEnum::TEXT->value,
+                'field_validations' => json_encode([
+                    'required' => 'יש לספק כתובת אספקה',
+                    'string' => 'פורמט אינו תקין',
+                ], JSON_UNESCAPED_UNICODE),
+                'editable' => 0,
+                'is_required' => 1,
+                'is_input' => 1,
+                'payload_section_id' => PayloadSectionEnum::INPUTS->value,
+            ],
+        ]);
+
+        $fields = FormField::query()->where('booking_type_id', $bookingTypeId)->where('unit_id', UnitEnum::H->value)->get()->keyBy('field_name');
+
+        $fields[FormFieldEnum::IN_UNIT_SUPPLY_ADDRESS->getFormFieldName()]->placeAfter($fields[FormFieldEnum::IN_UNIT_SUPPLY_TIME->getFormFieldName()]);
     }
 
     private function seedOutUnitFoodBookingFields(): void

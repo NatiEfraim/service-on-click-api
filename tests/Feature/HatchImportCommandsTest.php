@@ -125,9 +125,8 @@ class HatchImportCommandsTest extends HatchTestCase
 
         file_put_contents($this->localFilesDir . '/' . self::PDF . '.pdf', '%PDF-1.4 a');
         file_put_contents($this->localFilesDir . '/' . self::PHOTO . '.jpg', 'jpeg bytes');
-        // Not taken: another prefix, a type nobody serves, a name that is not plain.
+        // Not taken: another prefix, a name that is not plain.
         file_put_contents($this->localFilesDir . '/Other_abc.pdf', 'x');
-        file_put_contents($this->localFilesDir . '/' . self::DOC . '.exe', 'MZ');
         file_put_contents($this->localFilesDir . '/SrvOnClickFiles_with space.pdf', 'x');
 
         $this->assertSame(0, Artisan::call('importFile:ftp', ['--sync' => true]));
@@ -150,14 +149,34 @@ class HatchImportCommandsTest extends HatchTestCase
         $this->assertTrue(is_file($this->localFilesDir . '/' . self::PDF . '.pdf'), 'the folder is never cleaned');
     }
 
+    public function test_importFile_ftp_reports_a_file_of_a_type_nobody_serves_and_still_saves_the_others(): void
+    {
+        $this->useLocalImportFolders();
+        $this->putBookingWithAttachments(6402);
+        $this->assertSame(0, Artisan::call('importBookingJson:bucket', ['--sync' => true]));
+
+        file_put_contents($this->localFilesDir . '/' . self::PDF . '.pdf', '%PDF-1.4 a');
+        file_put_contents($this->localFilesDir . '/' . self::DOC . '.exe', 'MZ');
+
+        $this->assertSame(1, Artisan::call('importFile:ftp', ['--sync' => true]));
+
+        $this->assertStringContainsString('1 attachment files could not be taken from the hatch', Artisan::output());
+        $this->assertLogged(self::DOC . '.exe: could not determine the file type');
+        $this->assertSame(['files/' . self::PDF . '.pdf'], $this->bucket()->files('files'));
+        $this->assertSame('files/' . self::DOC, File::where('name', self::DOC)->value('path'));
+        $this->assertSame([], $this->bucket()->files('import-files'));
+    }
+
     public function test_a_local_folder_that_does_not_exist_is_an_error_and_is_not_created(): void
     {
         $missing = sys_get_temp_dir() . '/hatch-missing-' . uniqid();
         config(['services.digital-hatch.local.import.path' => $missing, 'services.digital-hatch.local.import.files_path' => $missing]);
 
         foreach (['importBookingJson:ftp', 'importApplicationLogJson:ftp', 'importFile:ftp'] as $command) {
+            $this->forgetLogged();
             $this->assertSame(1, Artisan::call($command, ['--sync' => true]));
-            $this->assertStringContainsString("the local folder {$missing} does not exist", Artisan::output());
+            $this->assertStringContainsString('could not be taken from the hatch, see the log', Artisan::output());
+            $this->assertLogged("the local folder {$missing} does not exist");
         }
 
         $this->assertDirectoryDoesNotExist($missing);
@@ -406,7 +425,8 @@ class HatchImportCommandsTest extends HatchTestCase
         Storage::disk('minio')->put(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE, 'not json');
 
         $this->assertSame(1, Artisan::call('importBookingJson:bucket'));
-        $this->assertStringContainsString(self::BOOKINGS_FILE, Artisan::output());
+        $this->assertStringContainsString('1 of 1 EXPORT_BOOKING files failed', Artisan::output());
+        $this->assertLogged('Import of ' . self::BOOKINGS_FILE . ' failed');
         Storage::disk('minio')->assertExists(self::BOOKING_DIRECTORY . '/' . self::BOOKINGS_FILE);
         $this->assertSame(0, DigitalHatchFetchedFile::count(), 'a file that was not imported is not noted as taken');
     }
@@ -415,10 +435,8 @@ class HatchImportCommandsTest extends HatchTestCase
     {
         $this->useUnreachableFtp();
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('listing');
-
-        (new ImportFileFtpJob())->handle();
+        $this->assertStringContainsString('could not be taken from the hatch', $this->failureOf(fn () => (new ImportFileFtpJob())->handle()));
+        $this->assertLogged('HatchImportable error (listing FTP folder');
     }
 
     public function test_the_file_jobs_take_their_settings_from_the_config(): void
@@ -471,19 +489,12 @@ class HatchImportCommandsTest extends HatchTestCase
         $this->assertNull($find('digital-hatch:fetch'), 'the :ftp imports take the files themselves');
     }
 
-    public function test_the_bucket_imports_each_have_their_own_schedule_bookings_10_then_files_and_logs_15(): void
+    public function test_only_the_ftp_channel_is_on_the_clock_and_no_bucket_command_is(): void
     {
-        $events = $this->scheduled();
-        $find = fn (string $name) => $events->first(fn ($event) => str_contains($event->command, $name));
-        $at = fn (string $name) => $events->search(fn ($event) => str_contains($event->command, $name));
+        $commands = $this->scheduled()->map(fn ($event): string => (string) $event->command);
 
-        // Since 2026-11-30 the bucket channel is on the clock too (the deployments where the two systems share the
-        // bucket), with the same convention: bookings most often, then the files, then the logs.
-        $this->assertSame('*/10 * * * *', $find('importBookingJson:bucket')->expression);
-        $this->assertSame('*/15 * * * *', $find('importFile:bucket')->expression);
-        $this->assertSame('*/15 * * * *', $find('importApplicationLogJson:bucket')->expression);
-        $this->assertTrue($at('importBookingJson:bucket') < $at('importFile:bucket'), 'bookings must be defined before the files');
-        $this->assertTrue($at('importFile:bucket') < $at('importApplicationLogJson:bucket'), 'files must be defined before the logs');
+        $this->assertTrue($commands->contains(fn (string $command): bool => str_contains($command, ':ftp')));
+        $this->assertSame([], $commands->filter(fn (string $command): bool => str_contains($command, ':bucket'))->values()->all());
     }
 
     public function test_the_organization_file_goes_to_the_ftp_every_15_minutes_before_the_users_file(): void
@@ -501,17 +512,13 @@ class HatchImportCommandsTest extends HatchTestCase
         $this->assertNull($find('exportOrgJson:bucket'), 'one channel at a time, as for the other files');
     }
 
-    public function test_both_export_channels_are_on_the_clock(): void
+    public function test_the_export_files_go_to_the_ftp_on_their_own_clocks(): void
     {
         $events = $this->scheduled();
         $find = fn (string $name) => $events->first(fn ($event) => str_contains($event->command, $name));
 
-        // FTP as before (sysref joined 2026-11-30); the bucket channel (2026-11-30) runs its own, tighter clock.
         $this->assertSame('*/15 * * * *', $find('exportUsersJson:ftp')->expression);
         $this->assertSame('*/30 * * * *', $find('exportBookingStatusJson:ftp')->expression);
         $this->assertSame('*/15 * * * *', $find('exportSysRefJson:ftp')->expression);
-        $this->assertSame('*/10 * * * *', $find('exportUsersJson:bucket')->expression);
-        $this->assertSame('*/10 * * * *', $find('exportBookingStatusJson:bucket')->expression);
-        $this->assertSame('*/30 * * * *', $find('exportSysRefJson:bucket')->expression);
     }
 }

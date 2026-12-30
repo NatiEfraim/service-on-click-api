@@ -54,6 +54,8 @@ class VaticanSyncService
 
     private const LEAVES_UNSENT_UNIT = 'leaves_unsent_unit';
 
+    private const ADDED_BY_HAND = 'added_by_hand';
+
     public function syncUnits(): array
     {
         return $this->inOneGo('units');
@@ -395,6 +397,7 @@ class VaticanSyncService
         }
 
         $user->is_deleted = false;
+        $user->is_added_by_hand = false;
 
         $fromUnitId = $user->unit_id === null ? null : (int) $user->unit_id;
         $fromDepartmentId = $user->department_id === null ? null : (int) $user->department_id;
@@ -605,8 +608,23 @@ class VaticanSyncService
                     continue;
                 }
 
+                if ($next === self::ADDED_BY_HAND) {
+                    $counts['unchanged']++;
+
+                    continue;
+                }
+
+                $wasAddedByHand = $user->is_added_by_hand;
+
+                if ($wasAddedByHand) {
+                    $user->markKnownToVatican();
+                }
+
                 if ($next === self::STAYS) {
-                    Log::warning("vatican:sync-users: user {$user->id} ({$user->personal_number}) is missing from the list of {$unit?->vatican_name}, but Vatican still places them there; left as is.");
+                    if (!$wasAddedByHand) {
+                        Log::warning("vatican:sync-users: user {$user->id} ({$user->personal_number}) is missing from the list of {$unit?->vatican_name}, but Vatican still places them there; left as is.");
+                    }
+
                     $counts['unchanged']++;
 
                     continue;
@@ -641,7 +659,7 @@ class VaticanSyncService
         $person = $this->vatican->person((string) $user->personal_number);
 
         if ($person === HttpStatusCodeEnum::NOT_FOUND) {
-            return self::LEAVES;
+            return $user->is_added_by_hand ? self::ADDED_BY_HAND : self::LEAVES;
         }
 
         if ($person instanceof HttpStatusCodeEnum) {
@@ -796,7 +814,7 @@ class VaticanSyncService
                 } elseif ($next instanceof Unit) {
                     $asked['moved_away']++;
                     $canceled += $user->unit_id === null ? 0 : $this->openBookings->openOf([(int) $user->id])->count();
-                } elseif ($next !== self::STAYS) {
+                } elseif (!in_array($next, [self::STAYS, self::ADDED_BY_HAND], true)) {
                     $retired[] = (int) $user->id;
                     $asked['unit_not_sent'] += $next === self::LEAVES_UNSENT_UNIT ? 1 : 0;
                 }
@@ -822,8 +840,11 @@ class VaticanSyncService
         return User::query()
             ->where('unit_id', $unit->id)
             ->where('is_deleted', false)
-            ->where(fn (Builder $query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', $numbers))
-            ->where(fn (Builder $query) => $query->whereNull('personal_id')->orWhereNotIn('personal_id', $ids));
+            ->where(fn (Builder $asked) => $asked
+                ->where('is_added_by_hand', true)
+                ->orWhere(fn (Builder $missing) => $missing
+                    ->where(fn (Builder $query) => $query->whereNull('personal_number')->orWhereNotIn('personal_number', $numbers))
+                    ->where(fn (Builder $query) => $query->whereNull('personal_id')->orWhereNotIn('personal_id', $ids))));
     }
 
     private function listed(array $rows): array

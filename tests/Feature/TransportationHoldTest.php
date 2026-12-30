@@ -17,8 +17,8 @@ use Illuminate\Testing\TestResponse;
 
 /**
  * Putting a transportation booking on hold (8 waiting for files, 9 for the supplier's approval, 10 for the supplier's number): the booking does not
- * move. It stays with the stage it was put on hold from - the control officer's, the vice approver's or the approver's - while the hold is what
- * it shows and what the next round of the r2b status file carries to the mobile app.
+ * move. It stays at the station it was put on hold from - the control officer's, or the one where the vice approver and the approver give the
+ * final answer - while the hold is what it shows and what the next round of the r2b status file carries to the mobile app.
  */
 class TransportationHoldTest extends HatchTestCase
 {
@@ -112,9 +112,9 @@ class TransportationHoldTest extends HatchTestCase
         $this->as($officer)->getJson(self::URL)->assertOk()->assertJsonPath('data.stage', 'control_officer');
         $this->assertTrue($this->mayEditValues($officer, self::SERIAL), 'a hold does not take the turn to correct the values away');
 
-        // The others see the same stage: the vice approver may take it over, the approver and the admin may decide.
-        $this->assertSame([15, 16, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
-        $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER));
+        // The others see the same stage: the vice approver and the approver may answer without waiting for the officer, or change the hold.
+        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::APPROVER));
         $this->assertSame([17, 18, 9, 10, 19, 3, 4], $this->buttons(self::ADMIN));
         $this->assertSame([17, 18, 9, 10, 19, 3, 4], $this->buttons(self::SUPER_ADMIN));
 
@@ -124,14 +124,15 @@ class TransportationHoldTest extends HatchTestCase
         $this->assertSame(1, (int) $booking->fresh()->parked_status_id);
         $this->assertSame([17, 18, 8, 10, 19], $this->buttons($officer));
 
-        // Resuming: the control officer answers as always, and from then on the booking is the vice approver's.
+        // Resuming: the control officer answers as always, and from then on the booking waits for the final answer.
         $this->move($officer, 17, 3)->assertOk();
         $booking = $booking->fresh();
         $this->assertSame(17, (int) $booking->status_id);
         $this->assertNull($booking->parked_status_id, 'leaving the hold clears where it was parked');
         $this->assertNull($this->row($officer), 'the control officer is done with it');
-        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
-        $this->assertSame([15, 16, 8, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame('approver', $this->row(self::VICE_APPROVER)['stage']);
+        $this->assertSame([3, 4, 8, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4, 8, 9, 10, 19], $this->buttons(self::APPROVER));
 
         // The timeline names every step and the audit log says where the holds left the booking.
         $this->assertSame([8, 9, 17], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
@@ -142,7 +143,7 @@ class TransportationHoldTest extends HatchTestCase
         $this->assertSame('transition 8->8 not allowed', AuditLog::where('action', 'booking.status_change')->where('result', 'denied')->value('reason'), 'the same hold again was refused and audited');
     }
 
-    public function test_the_vice_approver_puts_it_on_hold_and_it_stays_with_the_vice_approver(): void
+    public function test_the_vice_approver_puts_it_on_hold_and_it_stays_at_the_station_of_the_final_answer(): void
     {
         $booking = $this->booking(17);
         $officer = $this->controlOfficer();
@@ -150,16 +151,17 @@ class TransportationHoldTest extends HatchTestCase
         $this->move(self::VICE_APPROVER, 9, 1)->assertOk()->assertJsonPath('data.status_id', 9);
 
         $this->assertSame(17, (int) $booking->fresh()->parked_status_id);
-        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
-        $this->assertSame([15, 16, 8, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame('approver', $this->row(self::VICE_APPROVER)['stage']);
+        $this->assertSame([3, 4, 8, 10, 19], $this->buttons(self::VICE_APPROVER));
         $this->assertNull($this->buttons($officer), 'the control officer had passed it on: still not theirs');
-        $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER), 'the approver may still decide without waiting');
+        $this->assertSame([3, 4, 8, 10, 19], $this->buttons(self::APPROVER), 'one station: the approver has the very same buttons');
 
-        // It goes on to the approver only when the vice approver passes it on.
-        $this->move(self::VICE_APPROVER, 15, 2)->assertOk();
+        // The answer of the vice approver is final: the booking goes on to the realization, where both of them may close it.
+        $this->move(self::VICE_APPROVER, 3, 2)->assertOk();
         $this->assertNull($booking->fresh()->parked_status_id);
-        $this->assertNull($this->buttons(self::VICE_APPROVER));
-        $this->assertSame('approver', $this->row(self::APPROVER)['stage']);
+        $this->assertSame('realization', $this->row(self::APPROVER)['stage']);
+        $this->assertSame([5, 7], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([5, 7], $this->buttons(self::APPROVER));
     }
 
     public function test_the_approver_puts_it_on_hold_and_it_stays_with_the_approver(): void
@@ -172,7 +174,7 @@ class TransportationHoldTest extends HatchTestCase
         $row = $this->row(self::APPROVER);
         $this->assertSame('approver', $row['stage'], 'it is no longer shown as waiting at a supplier stage');
         $this->assertSame([3, 4, 8, 9, 19], $this->buttons(self::APPROVER));
-        $this->assertNull($this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4, 8, 9, 19], $this->buttons(self::VICE_APPROVER), 'also for a booking of the route before, passed on with 15');
 
         $this->move(self::APPROVER, 3, 2)->assertOk();
         $this->assertNull($booking->fresh()->parked_status_id);
@@ -191,11 +193,11 @@ class TransportationHoldTest extends HatchTestCase
         $this->assertSame(1, (int) $booking->fresh()->parked_status_id, 'from one hold to another: still where it was parked');
         $this->assertSame([17, 18, 8, 9, 19, 3, 4], $this->buttons(self::SUPER_ADMIN));
 
-        // A booking at the vice approver's stage stays there for the admin as well.
+        // A booking that waits for the final answer stays there for the admin as well.
         $other = $this->booking(18, ['serial_number' => 5802]);
         $this->move(self::ADMIN, 9, 1, null, 5802)->assertOk();
         $this->assertSame(18, (int) $other->fresh()->parked_status_id);
-        $this->assertSame('vice_approver', $this->row(self::ADMIN, 5802)['stage']);
+        $this->assertSame('approver', $this->row(self::ADMIN, 5802)['stage']);
     }
 
     public function test_the_vice_approver_who_takes_it_over_and_holds_it_leaves_it_at_the_control_officer(): void
@@ -205,29 +207,28 @@ class TransportationHoldTest extends HatchTestCase
 
         $this->move(self::VICE_APPROVER, 8, 1)->assertOk();
 
-        // The booking did not move up to the vice approver's own stage: it is still waiting at the control officer, who can carry on with it.
+        // The booking did not move up to the station of the final answer: it is still waiting at the control officer, who can carry on with it.
         $this->assertSame(1, (int) $booking->fresh()->parked_status_id);
         $this->assertSame('control_officer', $this->row(self::VICE_APPROVER)['stage']);
         $this->assertSame([17, 18, 9, 10, 19], $this->buttons($officer));
-        $this->assertSame([15, 16, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
     }
 
-    public function test_a_hold_from_before_the_booking_remembered_where_it_was_parked_stays_at_the_supplier_stage(): void
+    public function test_a_hold_with_no_station_remembered_stands_at_the_first_station_so_nobody_is_stuck(): void
     {
         $this->controlOfficer();
         $booking = $this->booking(8);
 
-        $row = $this->row(self::APPROVER);
-        $this->assertSame('supplier_files', $row['stage']);
+        $this->assertSame('control_officer', $this->row(self::APPROVER)['stage']);
+        $this->assertSame([17, 18, 9, 10, 19], $this->buttons(self::OFFICER));
+        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
         $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::APPROVER));
-        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::ADMIN));
-        $this->assertNull($this->buttons(self::VICE_APPROVER));
-        $this->assertNull($this->buttons(self::OFFICER));
+        $this->assertSame([17, 18, 9, 10, 19, 3, 4], $this->buttons(self::ADMIN));
 
-        // Moved on to another hold it stays that way: nothing is invented for a booking that never had a place.
+        // Moved on to another hold it is still there, and from now on it is written down.
         $this->move(self::APPROVER, 9, 1)->assertOk();
-        $this->assertNull($booking->fresh()->parked_status_id);
-        $this->assertSame('supplier_approval', $this->row(self::APPROVER)['stage']);
+        $this->assertSame(1, (int) $booking->fresh()->parked_status_id);
+        $this->assertSame('control_officer', $this->row(self::APPROVER)['stage']);
     }
 
     public function test_a_hold_can_only_be_put_on_from_a_stage_and_never_on_a_closed_or_approved_booking(): void
@@ -247,31 +248,35 @@ class TransportationHoldTest extends HatchTestCase
         $officer = $this->controlOfficer();
 
         $this->booking(1, ['serial_number' => 5801]);                       // held by the control officer below: parked at the control officer
-        $this->booking(9, ['serial_number' => 5802]);                       // an old hold, parked nowhere
+        $this->booking(9, ['serial_number' => 5802]);                       // a hold with no station remembered: at the first one
         $this->booking(1, ['serial_number' => 5803]);                       // not on hold, at the control officer
         $this->booking(15, ['serial_number' => 5804]);                      // held by the approver below: parked at the approver
         $this->move($officer, 8, 1, null, 5801)->assertOk();
         $this->move(self::APPROVER, 10, 1, null, 5804)->assertOk();
         $ids = 'ids=5801,5802,5803,5804&sort=serial_number&dir=asc';
 
-        // By stage: where it is parked, whatever the hold says.
-        $this->assertSame([5801, 5803], $this->listed(self::APPROVER, "stage=control_officer&{$ids}"));
+        // By station: where it is parked, whatever the hold says.
+        $this->assertSame([5801, 5802, 5803], $this->listed(self::APPROVER, "stage=control_officer&{$ids}"));
         $this->assertSame([5804], $this->listed(self::APPROVER, "stage=approver&{$ids}"));
-        $this->assertSame([5802], $this->listed(self::APPROVER, "stage=supplier_approval&{$ids}"), 'only the old hold');
-        $this->assertSame([], $this->listed(self::APPROVER, "stage=supplier_number&{$ids}"));
+        $this->assertSame([5804], $this->listed(self::APPROVER, "stage=vice_approver&{$ids}"), 'a saved view of the two stations before');
+
+        // By what it waits for: the hold, at whatever station it is.
+        $this->assertSame([5801], $this->listed(self::APPROVER, "stage=supplier_files&{$ids}"));
+        $this->assertSame([5802], $this->listed(self::APPROVER, "stage=supplier_approval&{$ids}"));
+        $this->assertSame([5804], $this->listed(self::APPROVER, "stage=supplier_number&{$ids}"));
 
         // By status: the hold itself.
         $this->assertSame([5801], $this->listed(self::APPROVER, "statuses=8&{$ids}"));
         $this->assertSame([5801, 5802, 5804], $this->listed(self::APPROVER, "statuses=8,9,10&{$ids}"));
 
         // "Waiting for me": each handler has the bookings parked at a stage they act on, held or not.
-        $this->assertSame([5801, 5803], $this->listed($officer, "mine=1&{$ids}"));
-        $this->assertSame([5801, 5803], $this->listed(self::VICE_APPROVER, "mine=1&{$ids}"), 'the vice approver may take the control officer\'s stage over');
+        $this->assertSame([5801, 5802, 5803], $this->listed($officer, "mine=1&{$ids}"));
+        $this->assertSame([5801, 5802, 5803, 5804], $this->listed(self::VICE_APPROVER, "mine=1&{$ids}"), 'the vice approver may answer before the control officer');
         $this->assertSame([5801, 5802, 5803, 5804], $this->listed(self::APPROVER, "mine=1&{$ids}"));
 
         // The figures count a held booking in its stage.
-        $this->assertSame(['approver' => 1, 'control_officer' => 2, 'supplier_approval' => 1], collect($this->as(self::APPROVER)->getJson('/api/bookings-approver-management/overview')->assertOk()->json('data.by_type_stage.8'))->sortKeys()->all());
-        $this->assertSame(['approver' => 1, 'control_officer' => 2, 'supplier_approval' => 1], collect($this->as(self::ADMIN)->getJson('/api/bookings-admin-management/home')->assertOk()->json('data.by_type_stage.8'))->sortKeys()->all());
+        $this->assertSame(['approver' => 1, 'control_officer' => 3], collect($this->as(self::APPROVER)->getJson('/api/bookings-approver-management/overview')->assertOk()->json('data.by_type_stage.8'))->sortKeys()->all());
+        $this->assertSame(['approver' => 1, 'control_officer' => 3], collect($this->as(self::ADMIN)->getJson('/api/bookings-admin-management/home')->assertOk()->json('data.by_type_stage.8'))->sortKeys()->all());
         $this->assertSame(4, $this->as(self::APPROVER)->getJson('/api/bookings-approver-management/overview')->json('data.awaiting_me.count'));
     }
 
@@ -425,7 +430,7 @@ class TransportationHoldTest extends HatchTestCase
 
         // The position is the status it was put on hold from - for a hold only.
         $this->assertSame(1, $at(8, 1)->positionStatus()->value);
-        $this->assertSame(8, $at(8, null)->positionStatus()->value, 'a hold with nowhere recorded is its own position');
+        $this->assertSame(1, $at(8, null)->positionStatus()->value, 'a hold with nothing recorded stands at the first station');
         $this->assertSame(17, $at(17, 1)->positionStatus()->value, 'a value left on a status that is not a hold changes nothing');
         $this->assertSame(8, $at(8, 1)->holdStatus()->value);
         $this->assertNull($at(17, null)->holdStatus());
@@ -436,7 +441,7 @@ class TransportationHoldTest extends HatchTestCase
         $this->assertSame(15, $at(15, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_APPROVED));
         $this->assertSame(14, $at(14, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_FILE));
         $this->assertSame(1, $at(8, 1)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_PROCESSING), 'hold to hold: stays');
-        $this->assertNull($at(8, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_PROCESSING), 'an old hold stays unplaced');
+        $this->assertSame(1, $at(8, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_PROCESSING), 'the first station is written down now');
         $this->assertNull($at(8, 1)->parkedStatusFor(\App\Enums\StatusBookingEnum::VICE_APPROVER_APPROVED), 'leaving the hold clears it');
         $this->assertNull($at(3, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::PENDING_FILE), 'an approved booking is not parked anywhere');
         $this->assertNull($at(1, null)->parkedStatusFor(\App\Enums\StatusBookingEnum::APPROVED));
@@ -449,8 +454,8 @@ class TransportationHoldTest extends HatchTestCase
         $this->booking(17, ['serial_number' => 5803, 'parked_status_id' => 1]);   // stale: ignored
         $this->booking(1, ['serial_number' => 5804]);
 
-        $this->assertSame([5801, 5804], Booking::atPosition([1])->orderBy('serial_number')->pluck('serial_number')->map(fn ($serial): int => (int) $serial)->all());
-        $this->assertSame([5802], Booking::atPosition([8])->pluck('serial_number')->map(fn ($serial): int => (int) $serial)->all());
+        $this->assertSame([5801, 5802, 5804], Booking::atPosition([1])->orderBy('serial_number')->pluck('serial_number')->map(fn ($serial): int => (int) $serial)->all());
+        $this->assertSame([], Booking::atPosition([8])->pluck('serial_number')->all(), 'a hold is never a place of its own');
         $this->assertSame([5803], Booking::atPosition([17])->pluck('serial_number')->map(fn ($serial): int => (int) $serial)->all());
 
         foreach (Booking::query()->get() as $booking) {

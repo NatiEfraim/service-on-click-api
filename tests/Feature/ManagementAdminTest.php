@@ -174,25 +174,28 @@ class ManagementAdminTest extends ManagementTestCase
 
     //----------------------------- People and departments --------------------//
 
-    /** 2026-12-22: a person's department is the super admin's to change; a commander sees it and changes roles only. */
-    public function test_only_the_super_admin_puts_a_person_in_a_department(): void
+    /** 2026-12-30: the camp commander picks the department of the people of their own unit, as the super admin does for everybody. */
+    public function test_the_super_admin_and_the_camp_commander_put_a_person_in_a_department(): void
     {
         $department = Department::create(['unit_id' => 1, 'name' => 'לוגיסטיקה', 'is_active' => true]);
         $other = Department::create(['unit_id' => 2, 'name' => 'מחשוב', 'is_active' => true]);
         $uuid = User::where('personal_number', self::VICE_APPROVER)->value('uuid');
 
-        // The admin of the person's own unit: refused.
-        $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertForbidden();
-        $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
+        foreach ([self::ADMIN, self::SUPER_ADMIN] as $person) {
+            User::where('uuid', $uuid)->update(['department_id' => null, 'is_exported_role' => true]);
 
-        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])
-            ->assertOk()->assertJsonPath('data.department_name', 'לוגיסטיקה');
+            $this->as($person)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])
+                ->assertOk()->assertJsonPath('data.department_name', 'לוגיסטיקה');
 
-        $this->assertSame($department->id, User::where('uuid', $uuid)->value('department_id'));
-        $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change']);
+            $saved = User::where('uuid', $uuid)->firstOrFail();
+            $this->assertSame([$department->id, false], [$saved->department_id, (bool) $saved->is_exported_role], 'the new department goes out in the next users file');
+            $this->assertDatabaseHas('audit_log', ['action' => 'user.department.change', 'result' => 'success', 'actor_id' => $person]);
 
-        // A department of another unit is refused; a person of another unit is put in one of theirs.
-        $this->as(self::SUPER_ADMIN)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $other->id])->assertUnprocessable();
+            // A department of another unit is refused.
+            $this->as($person)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $other->id])->assertUnprocessable();
+        }
+
+        // A person of another unit: only the super admin.
 
         $stranger = User::factory()->create(['personal_number' => '1000090', 'unit_id' => 2]);
         $this->as(self::ADMIN)->putJson(self::ADMIN_BASE . "/users/{$stranger->uuid}/department", ['department_id' => $other->id])->assertForbidden();

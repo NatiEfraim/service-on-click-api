@@ -350,31 +350,31 @@ class CancellationApprovalTest extends HatchTestCase
     public function test_a_move_made_here_is_no_answer_to_a_request_that_was_not_known_yet(): void
     {
         $this->newBooking(1, 60);
-        $this->move(self::VICE_APPROVER, 15, 'מאושר מבחינתי')->assertOk();
-        $this->assertSame([15, 'מאושר מבחינתי'], $this->statusAndCommentToSend(), 'without the opening the request goes on waiting there');
+        $this->move(self::VICE_APPROVER, 3, 'מאושר מבחינתי')->assertOk();
+        $this->assertSame([3, 'מאושר מבחינתי'], $this->statusAndCommentToSend(), 'without the opening the request goes on waiting there');
 
         // The requester asked half an hour ago, before that move, and the file came only now.
         $booking = $this->moved(self::WAITS, 30);
 
-        $this->assertSame([self::WAITS, 15, self::WAITS, 'external'], [(int) $booking->status_id, $booking->parked_status_id, (int) $booking->ext_status_id, $booking->status_source]);
+        $this->assertSame([self::WAITS, 3, self::WAITS, 'external'], [(int) $booking->status_id, $booking->parked_status_id, (int) $booking->ext_status_id, $booking->status_source]);
         $this->assertNull($this->rowToSend());
         $this->assertSame(0, SyncConflict::query()->count());
         $this->assertDatabaseMissing('audit_log', ['action' => 'sync.conflict.auto_resolve', 'booking_serial' => self::SERIAL]);
         $this->assertSame($booking->version, $this->moved(self::WAITS, 30)->version, 'the same file again');
 
-        $this->move(self::APPROVER, 15, self::REASON)->assertOk();
-        $this->assertSame([15, 'דחיית הביטול: ' . self::REASON], $this->statusAndCommentToSend());
+        $this->move(self::APPROVER, 3, self::REASON)->assertOk();
+        $this->assertSame([3, 'דחיית הביטול: ' . self::REASON], $this->statusAndCommentToSend());
     }
 
     public function test_a_request_made_after_a_move_from_here_finds_the_booking_where_it_was_moved(): void
     {
         $this->newBooking(1, 60);
-        $this->move(self::VICE_APPROVER, 15)->assertOk();
+        $this->move(self::VICE_APPROVER, 3)->assertOk();
         Booking::query()->update(['status_changed_at' => now()->subMinutes(40)]);
 
         $booking = $this->moved(self::WAITS, 30);
 
-        $this->assertSame([self::WAITS, 15], [(int) $booking->status_id, $booking->parked_status_id]);
+        $this->assertSame([self::WAITS, 3], [(int) $booking->status_id, $booking->parked_status_id]);
         $this->assertNull($this->rowToSend());
     }
 

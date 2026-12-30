@@ -128,6 +128,19 @@ final class AccessScope
         return $this->bookingTypeIdsOf(['approver_']);
     }
 
+    public function reportBookingTypeIds(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return $this->allManageableBookingTypeIds();
+        }
+
+        $ids = array_values(array_unique([...$this->commandedBookingTypeIds(), ...$this->approverOfBookingTypeIds()]));
+
+        sort($ids);
+
+        return $ids;
+    }
+
     public function routeBookingTypeIds(): array
     {
         $ids = [];
@@ -254,7 +267,8 @@ final class AccessScope
     {
         return match ($capability) {
             'audit.view', 'sync.view', 'sync.operate', 'sla.manage', 'config.global' => $this->isSuperAdmin(),
-            'users.manage', 'reports.view', 'targets.manage' => $this->isSuperAdmin() || $this->isCommander(),
+            'users.manage', 'targets.manage' => $this->isSuperAdmin() || $this->isCommander(),
+            'reports.view' => $this->reportBookingTypeIds() !== [],
             'dashboard.view' => $this->isSuperAdmin() || $this->isCommander() || $this->dashboardBookingTypeIds() !== [],
             default => false,
         };

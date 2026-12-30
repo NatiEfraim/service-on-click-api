@@ -398,9 +398,9 @@ class BarberBookingRouteTest extends ManagementTestCase
         $this->as(self::VICE_APPROVER)
             ->getJson($this->bookingUrl(800000031))
             ->assertOk()
-            ->assertJsonPath('data.stage', 'vice_approver')
-            ->assertJsonPath('data.actions.0.status_id', 15)
-            ->assertJsonPath('data.actions.1.status_id', 16);
+            ->assertJsonPath('data.stage', 'approver')
+            ->assertJsonPath('data.actions.0.status_id', 3)
+            ->assertJsonPath('data.actions.1.status_id', 4);
 
         foreach ([11, 12] as $barberStatus) {
             $this->as(self::ADMIN)

@@ -300,7 +300,7 @@ class FormFieldResource extends JsonResource
 
             SystemReferenceEnum::BARBER_ADVANCE_TIME =>
             $formField->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
 
             SystemReferenceEnum::BARBER_RESTRICTION_DATES =>
@@ -331,7 +331,7 @@ class FormFieldResource extends JsonResource
 
             SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
 
             SystemReferenceEnum::OUT_UNIT_FOOD_COUNT_BUSINESS_DAYS =>
@@ -361,7 +361,7 @@ class FormFieldResource extends JsonResource
 
             SystemReferenceEnum::CAR_RESTRICTIONS =>
             $formField->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
 
             default => null,
@@ -426,7 +426,7 @@ class FormFieldResource extends JsonResource
 
             SystemReferenceEnum::FOOD_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
 
             default => null,
@@ -443,7 +443,7 @@ class FormFieldResource extends JsonResource
 
             SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
 
             SystemReferenceEnum::IN_UNIT_FOOD_COUNT_BUSINESS_DAYS =>
@@ -474,7 +474,7 @@ class FormFieldResource extends JsonResource
             : null,
             SystemReferenceEnum::LECTURE_ROOM_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
             SystemReferenceEnum::LECTURE_ROOM_DURATION_TIME =>
             $this->field_type_id === FieldTypeEnum::TIME->value
@@ -487,7 +487,7 @@ class FormFieldResource extends JsonResource
             : null,
             SystemReferenceEnum::SMALL_COMMNAD_ROOM_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
             SystemReferenceEnum::SMALL_COMMNAD_ROOM_DURATION_TIME =>
             $this->field_type_id === FieldTypeEnum::TIME->value
@@ -500,7 +500,7 @@ class FormFieldResource extends JsonResource
             : null,
             SystemReferenceEnum::TECH_HAMAMA_FIRST_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
             SystemReferenceEnum::TECH_HAMAMA_FIRST_DURATION_TIME =>
             $this->field_type_id === FieldTypeEnum::TIME->value
@@ -513,7 +513,7 @@ class FormFieldResource extends JsonResource
             : null,
             SystemReferenceEnum::TECH_HAMAMA_SECOND_RESTRICTIONS =>
             $this->field_type_id === FieldTypeEnum::DATE->value
-            ? ['not_permitted_hours' => $value['bookings_limit_time'] ?? null]
+            ? ['not_permitted_hours' => $enum->noticeHours($value)]
             : null,
             SystemReferenceEnum::TECH_HAMAMA_SECOND_DURATION_TIME =>
             $this->field_type_id === FieldTypeEnum::TIME->value

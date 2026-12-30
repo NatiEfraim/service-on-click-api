@@ -374,7 +374,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->app['auth']->forgetGuards();
 
         $this->actingAsPersonalNumber(self::VICE_APPROVER)
-            ->postJson("/api/bookings-approver-management/bookings/{$serial}/status", ['status_id' => 15, 'version' => $version])
+            ->postJson("/api/bookings-approver-management/bookings/{$serial}/status", ['status_id' => 3, 'version' => $version])
             ->assertOk();
     }
 
@@ -402,7 +402,7 @@ class DigitalHatchSendTest extends HatchTestCase
         // changeStatus: the status and the flag change together.
         $this->decide(5201);
         $this->assertFalse($this->exported(5201), 'the decision waits to be sent');
-        $this->assertSame(15, Booking::where('serial_number', 5201)->value('status_id'));
+        $this->assertSame(3, Booking::where('serial_number', 5201)->value('status_id'));
 
         $result = app(BookingStatusSnapshotService::class)->export();
 
@@ -417,7 +417,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame([5201], array_keys($rows));
         $this->assertSame(['serial_number', 'status_id', 'personal_id', 'comment', 'updated_at'], array_keys($rows[5201]));
         $this->assertNull($rows[5201]['comment'], 'the key is always there; this decision carried no comment');
-        $this->assertSame(15, $rows[5201]['status_id']);
+        $this->assertSame(3, $rows[5201]['status_id']);
         $this->assertSame('123456789', $rows[5201]['personal_id'], 'the ID number of whoever decided');
         $this->assertTrue(ctype_digit($rows[5201]['updated_at']), 'unix seconds, as a string');
 
@@ -443,13 +443,13 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->assertSame([5201, 5202], array_keys($this->localStatusRows()));
 
         // Decided again (a later status): the flag is back to waiting, and the booking's row is replaced, not repeated.
-        Booking::where('serial_number', 5201)->update(['status_id' => 16, 'version' => 2, 'is_status_exported' => false, 'status_changed_at' => now()]);
+        Booking::where('serial_number', 5201)->update(['status_id' => 5, 'version' => 2, 'is_status_exported' => false, 'status_changed_at' => now()]);
         $third = app(BookingStatusSnapshotService::class)->export();
 
         $rows = $this->localStatusRows();
         $this->assertSame([5201, 5202], array_keys($rows));
-        $this->assertSame(16, $rows[5201]['status_id']);
-        $this->assertSame(15, $rows[5202]['status_id']);
+        $this->assertSame(5, $rows[5201]['status_id']);
+        $this->assertSame(3, $rows[5202]['status_id']);
         $this->assertSame(1, $third['marked']);
         $this->assertTrue($this->exported(5201));
     }
@@ -461,7 +461,7 @@ class DigitalHatchSendTest extends HatchTestCase
         $this->decide(5201);
         SyncConflict::create([
             'booking_id' => Booking::where('serial_number', 5201)->value('id'),
-            'base_status_id' => 1, 'internal_status_id' => 15, 'external_status_id' => 6, 'state' => SyncConflict::STATE_OPEN,
+            'base_status_id' => 1, 'internal_status_id' => 3, 'external_status_id' => 6, 'state' => SyncConflict::STATE_OPEN,
         ]);
 
         $result = app(BookingStatusSnapshotService::class)->export();

@@ -72,7 +72,7 @@ class ManagementAccessTest extends ManagementTestCase
 
     public function test_the_bookings_list_comes_with_its_formatted_values(): void
     {
-        $response = $this->actingAsPersonalNumber(self::VICE_APPROVER)
+        $response = $this->actingAsPersonalNumber(self::APPROVER)
             ->getJson('/api/bookings-approver-management/get-bookings/13')
             ->assertOk();
 
@@ -83,6 +83,16 @@ class ManagementAccessTest extends ManagementTestCase
         foreach ($bookings as $booking) {
             $this->assertNotEmpty($booking['booking_values'], 'the values were formatted');
         }
+    }
+
+    public function test_a_vice_approver_gets_only_the_bookings_that_wait_for_them(): void
+    {
+        $response = $this->actingAsPersonalNumber(self::VICE_APPROVER)
+            ->getJson('/api/bookings-approver-management/get-bookings/13')
+            ->assertOk();
+
+        $this->assertEqualsCanonicalizing([1, 3], $response->json('data.*.status.id'));
+        $this->assertNotContains([], $response->json('data.*.booking_values'));
     }
 
     public function test_a_booking_type_route_name_that_does_not_exist_has_nothing_to_show(): void

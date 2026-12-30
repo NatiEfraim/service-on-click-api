@@ -13,6 +13,7 @@ use App\Services\AuditService;
 use App\Services\BookingAssignmentService;
 use App\Services\BookingQueryService;
 use App\Services\BookingValueService;
+use App\Services\BookingViewService;
 use App\Services\BookingWorkflowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,7 @@ class ManagementBookingController extends Controller
         private readonly BookingAssignmentService $bookingAssignmentService,
         private readonly AuditService $auditService,
         private readonly AttachmentService $attachmentService,
+        private readonly BookingViewService $bookingViewService,
     ) {
     }
 
@@ -46,6 +48,15 @@ class ManagementBookingController extends Controller
         }
 
         return response()->json(['data' => $booking], Response::HTTP_OK);
+    }
+
+    public function seen(string $key): JsonResponse
+    {
+        $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
+
+        $this->bookingViewService->markSeen($this->accessScope(), $serial);
+
+        return response()->json(['data' => ['is_seen' => true]], Response::HTTP_OK);
     }
 
     public function attachment(string $key, string $kind, int $id): StreamedResponse

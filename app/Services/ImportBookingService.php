@@ -743,8 +743,9 @@ class ImportBookingService
             'version' => (int) $booking->version + 1,
         ])->save();
 
+        $booking->keepFurtherStation();
+
         if ($statusId === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value) {
-            $booking->keepFurtherStatusBeforeCancellation();
             $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'המזמין ביקש לבטל את ההזמנה, והבקשה ממתינה לאישור מפקד התחום', $statusId);
         } elseif ($decisionWaiting) {
             $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'הסטטוס שהגיע מהאפליקציה גובר על ההחלטה שנעשתה כאן', $statusId, $internalStatusId);

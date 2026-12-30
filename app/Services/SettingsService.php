@@ -119,11 +119,10 @@ class SettingsService
             'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
             'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
             'sections' => FormSectionEnum::rows(),
-            'options' => OptionField::query()
+            'options' => OptionField::listed(OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())
                 ->where('is_active', true)
-                ->orderBy('id')
-                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender', 'code'])
+                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender', 'code']))
                 ->map(fn (OptionField $option): array => [
                     'id' => $option->id,
                     'form_field_id' => $option->form_field_id,

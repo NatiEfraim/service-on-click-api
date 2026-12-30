@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -18,6 +19,22 @@ class ViceApproverHasBooking extends Model
         'updated_at',
         'created_at',
     ];
+
+    public static function remember(int $bookingId, int $userId, bool $approved, ?\DateTimeInterface $answeredAt = null): void
+    {
+        $answeredAt = Carbon::instance($answeredAt ?? now());
+        $row = static::query()->firstOrNew(['booking_id' => $bookingId, 'user_id' => $userId]);
+
+        if ($row->exists && $row->updated_at?->gt($answeredAt)) {
+            return;
+        }
+
+        $row->fill(['approved_by_vice_approver' => $approved, 'is_deleted' => false]);
+        $row->created_at ??= $answeredAt;
+        $row->updated_at = $answeredAt;
+
+        static::withoutTimestamps(fn () => $row->save());
+    }
 
     public function user(): BelongsTo
     {

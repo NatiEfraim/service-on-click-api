@@ -11,6 +11,7 @@ use App\Enums\UnitEnum;
 use App\Models\Department;
 use App\Models\Rank;
 use App\Models\User;
+use App\Support\IdNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -573,19 +574,7 @@ class ImportUsersXlsxService
 
         $digits = str_pad($digits, 9, '0', STR_PAD_LEFT);
 
-        return $this->isValidIsraeliId($digits) ? $digits : null;
-    }
-
-    private function isValidIsraeliId(string $id): bool
-    {
-        $sum = 0;
-
-        for ($i = 0; $i < 9; $i++) {
-            $digit = (int) $id[$i] * ($i % 2 === 0 ? 1 : 2);
-            $sum += intdiv($digit, 10) + $digit % 10;
-        }
-
-        return $sum % 10 === 0;
+        return IdNumber::isValid($digits) ? $digits : null;
     }
 
     private function normalizePhone(mixed $value): ?string

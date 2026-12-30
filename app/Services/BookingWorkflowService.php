@@ -109,7 +109,7 @@ class BookingWorkflowService
             }
 
             if ($route === null && $cancellationAnswer === null) {
-                $this->linkViceApprover($booking, $target, $user);
+                $this->linkViceApprover($booking, $target, $user, $scope->actingPermissionsFor($booking));
             }
 
             $this->audit->record([
@@ -441,21 +441,12 @@ class BookingWorkflowService
         }
     }
 
-    private function linkViceApprover(Booking $booking, StatusBookingEnum $target, User $user): void
+    private function linkViceApprover(Booking $booking, StatusBookingEnum $target, User $user, array $permissionNames): void
     {
-        $approved = match ($target) {
-            StatusBookingEnum::VICE_APPROVER_APPROVED, StatusBookingEnum::APPROVED_BY_BARBER => true,
-            StatusBookingEnum::VICE_APPROVER_REJECTED, StatusBookingEnum::CANCELED_BY_BARBER => false,
-            default => null,
-        };
+        $approved = Workflow::viceApproverAnswer($target, $permissionNames, (int) $booking->booking_type_id);
 
-        if ($approved === null) {
-            return;
+        if ($approved !== null) {
+            ViceApproverHasBooking::remember($booking->id, $user->id, $approved);
         }
-
-        ViceApproverHasBooking::query()->updateOrCreate(
-            ['booking_id' => $booking->id, 'user_id' => $user->id],
-            ['approved_by_vice_approver' => $approved, 'is_deleted' => false],
-        );
     }
 }

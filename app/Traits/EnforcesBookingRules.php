@@ -20,7 +20,7 @@ trait EnforcesBookingRules
                 'date' => FormFieldEnum::CAR_BOOKING_START_DATE,
                 'time' => FormFieldEnum::CAR_BOOKING_START_TIME,
                 'advance' => SystemReferenceEnum::CAR_RESTRICTIONS,
-                'advance_message' => 'יש להזמין רכב לפחות %d שעות מראש',
+                'advance_message' => 'יש להזמין רכב לפחות %s מראש',
                 'service_hours' => SystemReferenceEnum::CAR_SERVICE_HOURS,
                 'service_hours_fields' => [FormFieldEnum::CAR_BOOKING_START_TIME, FormFieldEnum::CAR_BOOKING_END_TIME],
             ],
@@ -29,21 +29,21 @@ trait EnforcesBookingRules
                 'date' => FormFieldEnum::BARBER_DATE,
                 'time' => FormFieldEnum::BARBER_TIME,
                 'advance' => SystemReferenceEnum::BARBER_ADVANCE_TIME,
-                'advance_message' => 'יש להזמין תור לפחות %d שעות מראש',
+                'advance_message' => 'יש להזמין תור לפחות %s מראש',
             ],
 
             $bookingTypeId === BookingTypeEnum::OUT_UNIT_FOOD_BOOKING->getBookingTypeId() => [
                 'date' => FormFieldEnum::OUT_UNIT_SUPPLY_DATE,
                 'time' => FormFieldEnum::OUT_UNIT_SUPPLY_TIME,
                 'advance' => SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS,
-                'advance_message' => 'יש להזמין מראש לפחות %d שעות',
+                'advance_message' => 'יש להזמין מראש לפחות %s',
             ],
 
             $bookingTypeId === BookingTypeEnum::IN_UNIT_FOOD_BOOKING->getBookingTypeId() => [
                 'date' => FormFieldEnum::IN_UNIT_SUPPLY_DATE,
                 'time' => FormFieldEnum::IN_UNIT_SUPPLY_TIME,
                 'advance' => SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS,
-                'advance_message' => 'יש להזמין מראש לפחות %d שעות',
+                'advance_message' => 'יש להזמין מראש לפחות %s',
             ],
 
             default => null,
@@ -64,7 +64,7 @@ trait EnforcesBookingRules
 
     private function assertBookedFarEnoughAhead(Booking $booking, array $edits, array $rules): void
     {
-        $hours = (int) ($this->bookingRuleValue($booking, $rules['advance'])['bookings_limit_time'] ?? 0);
+        $hours = $rules['advance']->noticeHours($this->bookingRuleValue($booking, $rules['advance'])) ?? 0;
 
         if ($hours <= 0 || !$this->corrects($edits, [$rules['date'], $rules['time']])) {
             return;
@@ -80,7 +80,7 @@ trait EnforcesBookingRules
         }
 
         if ($startsAt->lessThan(now()->addHours($hours))) {
-            throw new DomainError(sprintf($rules['advance_message'], $hours), 422);
+            throw new DomainError(sprintf($rules['advance_message'], $rules['advance']->noticeText($hours)), 422);
         }
     }
 

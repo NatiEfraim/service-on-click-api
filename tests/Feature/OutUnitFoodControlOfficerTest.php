@@ -93,36 +93,39 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $this->assertSame('control_officer', $row['stage']);
         $this->assertSame([17, 18, 19], $this->buttons($officer));
 
-        // The other roles around the officer's turn: the vice approver may take it over, the approver and the admin decide.
-        $this->assertSame([15, 16, 19], $this->buttons(self::VICE_APPROVER));
+        // The other roles around the officer's turn: the vice approver, the approver and the admin may decide already.
+        $this->assertSame([3, 4, 19], $this->buttons(self::VICE_APPROVER));
         $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER));
         $this->assertSame([17, 18, 19, 3, 4], $this->buttons(self::ADMIN));
 
-        // The officer answers; from then on the booking is the vice approver's, then the approver's, as on transportation.
+        // The officer answers; from then on the booking is at the station of the decision, as on transportation.
         $this->move($officer, 17, 1)->assertOk()->assertJsonPath('data.status_id', 17)->assertJsonPath('data.sync_state', 'pending');
         $this->assertNull($this->row($officer), 'the control officer is done with it');
-        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
-        $this->assertSame([15, 16, 19], $this->buttons(self::VICE_APPROVER));
 
-        $this->move(self::VICE_APPROVER, 15, 2)->assertOk();
-        $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER));
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+            $this->assertSame('approver', $this->row($person)['stage'], $person);
+            $this->assertSame([3, 4, 19], $this->buttons($person), $person);
+        }
 
-        $this->move(self::APPROVER, 3, 3)->assertOk();
+        // The vice approver's answer is final.
+        $this->move(self::VICE_APPROVER, 3, 2)->assertOk();
         $this->assertSame([5, 7], $this->buttons(self::APPROVER), 'after the final approval only the closing moves are left');
+        $this->assertSame([5, 7], $this->buttons(self::VICE_APPROVER));
 
-        $this->assertSame([17, 15, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([17, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
     }
 
-    public function test_the_car_booking_route_is_untouched_and_without_the_external_wait(): void
+    public function test_the_car_booking_route_has_one_station_and_no_external_wait(): void
     {
         $this->booking(1, 1);
 
-        // Type 1 has no control officer and no status 19: the vice approver's turn, the approver's skip, nothing else.
-        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
+        // Type 1 has no control officer and no status 19: the decision of the vice approver or the approver, nothing else.
+        $this->assertSame('approver', $this->row(self::VICE_APPROVER)['stage']);
         $this->assertNull($this->row(self::VICE_APPROVER)['parked_status_id'], 'not parked: the field is null on an ordinary booking');
-        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER));
-        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
-        $this->assertSame([15, 16, 3, 4], $this->buttons(self::ADMIN));
+
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+            $this->assertSame([3, 4], $this->buttons($person), $person);
+        }
     }
 
     //----------------------------- Status 19: ממתין לגורם חיצוני ------------------------//
@@ -143,38 +146,32 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $row = $this->row($officer);
         $this->assertSame([19, 1, 'control_officer'], [$row['status_id'], $row['parked_status_id'], $row['stage']]);
         $this->assertSame([17, 18], $this->buttons($officer));
-        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER), 'may take it over, as before the wait');
+        $this->assertSame([3, 4], $this->buttons(self::VICE_APPROVER), 'may answer already, as before the wait');
         $this->assertSame([3, 4], $this->buttons(self::APPROVER));
         $this->assertSame([17, 18, 3, 4], $this->buttons(self::ADMIN));
         $this->assertTrue($this->mayEditValues($officer, self::SERIAL));
         $this->assertFalse($this->mayEditValues(self::APPROVER, self::SERIAL), 'not the approver\'s turn yet');
         $this->move($officer, 19, 2)->assertForbidden();
 
-        // The officer answers: on to the vice approver, who may send it to wait again - from their own stage this time.
+        // The officer answers: on to the decision, where the vice approver may send it to wait again - at their own station this time.
         $this->move($officer, 17, 2)->assertOk();
         $this->assertNull($booking->fresh()->parked_status_id, 'leaving the wait clears the park');
         $this->move(self::VICE_APPROVER, 19, 3)->assertOk();
         $this->assertSame(17, (int) $booking->fresh()->parked_status_id);
-        $this->assertSame('vice_approver', $this->row(self::VICE_APPROVER)['stage']);
-        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER));
-        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
-        $this->assertSame([15, 16, 3, 4], $this->buttons(self::ADMIN));
+
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+            $this->assertSame('approver', $this->row($person)['stage'], $person);
+            $this->assertSame([3, 4], $this->buttons($person), $person);
+            $this->assertTrue($this->mayEditValues($person, self::SERIAL), $person);
+        }
+
         $this->assertNull($this->row($officer), 'the control officer has already answered');
         $this->move($officer, 17, 4)->assertNotFound();
 
-        // And the approver, at the last stage.
-        $this->move(self::VICE_APPROVER, 15, 4)->assertOk();
-        $this->move(self::APPROVER, 19, 5)->assertOk();
-        $this->assertSame(15, (int) $booking->fresh()->parked_status_id);
-        $this->assertSame('approver', $this->row(self::APPROVER)['stage']);
-        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
-        $this->assertSame([3, 4], $this->buttons(self::ADMIN));
-        $this->assertNull($this->row(self::VICE_APPROVER));
-        $this->move(self::VICE_APPROVER, 15, 6)->assertNotFound();
-
-        $this->move(self::APPROVER, 3, 6)->assertOk();
+        // The other one at the same station answers it.
+        $this->move(self::APPROVER, 3, 4)->assertOk();
         $this->assertSame([3, null], [(int) $booking->fresh()->status_id, $booking->fresh()->parked_status_id]);
-        $this->assertSame([19, 17, 19, 15, 19, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([19, 17, 19, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
     }
 
     public function test_a_wait_with_no_known_origin_stands_at_the_first_stage(): void
@@ -185,40 +182,51 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
 
         $this->assertSame('control_officer', $this->row($officer)['stage']);
         $this->assertSame([17, 18], $this->buttons($officer));
-        $this->assertSame([15, 16], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4], $this->buttons(self::VICE_APPROVER));
         $this->assertSame([3, 4], $this->buttons(self::APPROVER));
     }
 
     public function test_transportation_keeps_its_stage_between_the_supplier_holds_and_the_external_wait(): void
     {
-        // A transportation booking on a supplier hold, parked at the vice approver's stage.
+        // A transportation booking on a supplier hold, parked at the station of the decision.
         $booking = $this->booking(9, 8, ['parked_status_id' => 17]);
 
         $this->move(self::VICE_APPROVER, 19, 1)->assertOk();
         $this->assertSame([19, 17], [(int) $booking->fresh()->status_id, (int) $booking->fresh()->parked_status_id]);
-        $this->assertSame([15, 16, 8, 9, 10], $this->buttons(self::VICE_APPROVER), 'still their turn, the holds included');
-        $this->assertSame([3, 4], $this->buttons(self::APPROVER));
-        $this->assertSame([15, 16, 8, 9, 10, 3, 4], $this->buttons(self::ADMIN));
+
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+            $this->assertSame([3, 4, 8, 9, 10], $this->buttons($person), "{$person}: still their turn, the holds included");
+        }
 
         $this->move(self::VICE_APPROVER, 8, 2)->assertOk();
         $this->assertSame([8, 17], [(int) $booking->fresh()->status_id, (int) $booking->fresh()->parked_status_id], 'back to a hold: the same stage');
-        $this->assertSame([15, 16, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
+        $this->assertSame([3, 4, 9, 10, 19], $this->buttons(self::VICE_APPROVER));
 
-        $this->move(self::VICE_APPROVER, 15, 3)->assertOk();
+        $this->move(self::VICE_APPROVER, 3, 3)->assertOk();
         $this->assertNull($booking->fresh()->parked_status_id);
     }
 
-    public function test_the_types_without_a_control_officer_still_go_to_the_approver_from_the_external_wait(): void
+    public function test_the_types_without_a_control_officer_wait_at_the_station_of_the_decision_too(): void
     {
         foreach ([3, 4, 11, 13] as $index => $bookingTypeId) {
             $serial = self::SERIAL + 1 + $index;
             $booking = $this->booking(1, $bookingTypeId, ['serial_number' => $serial]);
 
-            $this->move(self::ADMIN, 19, 1, null, $serial)->assertOk();
-            $this->assertSame(1, (int) $booking->fresh()->parked_status_id, "type {$bookingTypeId}");
-            $this->assertSame('external_party', $this->row(self::ADMIN, $serial)['stage'], "type {$bookingTypeId}");
-            $this->assertSame([3, 4], $this->buttons(self::ADMIN, $serial), "type {$bookingTypeId}");
-            $this->assertFalse($this->mayEditValues(self::VICE_APPROVER, $serial), "type {$bookingTypeId}");
+            foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+                $this->assertSame([3, 4, 19], $this->buttons($person, $serial), "type {$bookingTypeId} {$person}");
+            }
+
+            $this->move(self::VICE_APPROVER, 19, 1, null, $serial)->assertOk();
+            $this->assertSame([19, 1], [(int) $booking->fresh()->status_id, (int) $booking->fresh()->parked_status_id], "type {$bookingTypeId}");
+
+            foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+                $this->assertSame('approver', $this->row($person, $serial)['stage'], "type {$bookingTypeId} {$person}");
+                $this->assertSame([3, 4], $this->buttons($person, $serial), "type {$bookingTypeId} {$person}");
+                $this->assertTrue($this->mayEditValues($person, $serial), "type {$bookingTypeId} {$person}");
+            }
+
+            $this->move(self::VICE_APPROVER, 4, 2, 'אין אפשרות לביצוע', $serial)->assertOk();
+            $this->assertSame([4, null], [(int) $booking->fresh()->status_id, $booking->fresh()->parked_status_id], "type {$bookingTypeId}");
         }
     }
 
@@ -229,9 +237,13 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
 
         $found = fn (string $query): array => $this->as(self::ADMIN)->getJson(self::LIST . '?ids=' . self::SERIAL . ',' . (self::SERIAL + 1) . '&' . $query)->assertOk()->json('data.*.serial_number');
 
-        $this->assertSame([self::SERIAL], $found('stage=vice_approver'));
-        $this->assertSame([self::SERIAL + 1], $found('stage=external_party'), 'only the type that leaves its stage');
-        $this->assertEqualsCanonicalizing([self::SERIAL, self::SERIAL + 1], $found('statuses=19'));
+        $both = [self::SERIAL, self::SERIAL + 1];
+        $this->assertEqualsCanonicalizing($both, $found('stage=approver'), 'each at its station');
+        $this->assertEqualsCanonicalizing($both, $found('stage=vice_approver'), 'a saved filter of the route before finds the same station');
+        $this->assertEqualsCanonicalizing($both, $found('stage=external_party'), 'the wait itself can still be asked for');
+        $this->assertEqualsCanonicalizing($both, $found('statuses=19'));
+        $this->assertSame([], $found('stage=control_officer'));
+        $this->assertSame([], $found('stage=supplier_files'));
         $this->assertContains(self::SERIAL, $this->as(self::VICE_APPROVER)->getJson(self::LIST . '?mine=1&per_page=100&types=10')->assertOk()->json('data.*.serial_number'), 'waits for the vice approver');
     }
 
@@ -340,7 +352,7 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $this->assertContains($this->move($officer, 17, 1, null, 6812)->status(), [403, 404]);
 
         // The vice approver and the approver are not scoped: they see every department.
-        $this->assertSame([15, 16, 19], $this->buttons(self::VICE_APPROVER, 6812));
+        $this->assertSame([3, 4, 19], $this->buttons(self::VICE_APPROVER, 6812));
         $this->assertSame([3, 4, 19], $this->buttons(self::APPROVER, 6812));
 
         $this->move($officer, 17, 1, null, 6811)->assertOk();

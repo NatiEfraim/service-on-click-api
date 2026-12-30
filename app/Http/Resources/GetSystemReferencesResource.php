@@ -99,7 +99,7 @@ class GetSystemReferencesResource extends JsonResource
                         systemReference: $systemReference,
                         bookingTypeId: $bookingTypeId
                     ),
-                    'label' => $this->getLabelForKey($key),
+                    'label' => $this->getLabelForKey($key, $systemReference->name),
                 ];
             })
             ->values()
@@ -124,14 +124,16 @@ class GetSystemReferencesResource extends JsonResource
         return $value;
     }
 
-    private function getLabelForKey(string $key): string
+    private function getLabelForKey(string $key, string $referenceName): string
     {
         return match ($key) {
             'stock_cars' => 'סה״כ כמות רכבים',
             'start_time' => 'שעת התחלה',
             'end_time' => 'שעת סיום',
             'contact_phone' => 'מספר טלפון',
-            'bookings_limit_time' => 'מספר שעות',
+            'bookings_limit_time' => $referenceName === SystemReferenceEnum::BARBER_ADVANCE_TIME->getSystemReferenceName()
+                ? 'מספר שעות'
+                : 'מספר ימים שלא ניתן להזמין מראש',
             'limit_images' => 'מספר תמונות',
             'haircut_time' => 'זמן תספורת',
             'advance_month' => 'מספר חודשים',

@@ -132,7 +132,7 @@ class ManagementOrgController extends Controller
 
     public function setUserDetails(string $uuid, SetUserDetailsRequest $request): JsonResponse
     {
-        $result = $this->userAdminService->setDetails($this->accessScope(), $uuid, $request->safe()->only(['phone', 'rank_id']));
+        $result = $this->userAdminService->setDetails($this->accessScope(), $uuid, $request->safe()->only(['personal_id', 'phone', 'rank_id']));
 
         return response()->json(['data' => $result, 'message' => 'פרטי המשתמש עודכנו'], Response::HTTP_OK);
     }

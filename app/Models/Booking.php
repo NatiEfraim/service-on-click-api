@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Domain\Workflow\Workflow;
+use App\Domain\Workflow\WorkflowMap;
 use App\Enums\BookingTypeEnum;
 use App\Enums\StatusBookingEnum;
 use App\Support\AccessScope;
@@ -151,32 +152,23 @@ class Booking extends Model
         return StatusBookingEnum::from((int) $this->status_id);
     }
 
-    public function waitsForExternalPartyAtItsStage(): bool
+    public function waitsAtItsStation(): bool
     {
-        return $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
-            && in_array((int) $this->booking_type_id, BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds(), true);
+        return $this->statusEnum()->isPendingForSupplier()
+            || ($this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
+                && in_array((int) $this->booking_type_id, BookingTypeEnum::waitingForExternalPartyBookingTypeIds(), true));
     }
 
     public function positionStatus(): StatusBookingEnum
     {
-        $status = $this->statusEnum();
-
-        if ($this->waitsForExternalPartyAtItsStage()) {
-            return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
-        }
-
-        if (!$status->isPendingForSupplier() || $this->parked_status_id === null) {
-            return $status;
-        }
-
-        return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? $status;
+        return $this->waitsAtItsStation()
+            ? StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED
+            : $this->statusEnum();
     }
 
     public function holdStatus(): ?StatusBookingEnum
     {
-        $status = $this->statusEnum();
-
-        return $status->isPendingForSupplier() || $this->waitsForExternalPartyAtItsStage() ? $status : null;
+        return $this->waitsAtItsStation() ? $this->statusEnum() : null;
     }
 
     public function statusBeforeCancellation(): ?StatusBookingEnum
@@ -188,16 +180,26 @@ class Booking extends Model
         return StatusBookingEnum::tryFrom((int) $this->parked_status_id) ?? StatusBookingEnum::RECEIVED;
     }
 
-    public function keepFurtherStatusBeforeCancellation(): void
+    public function stationStatus(): StatusBookingEnum
     {
-        $known = $this->statusBeforeCancellation();
+        return $this->statusBeforeCancellation() ?? $this->positionStatus();
+    }
 
-        if ($known === null) {
+    public function remembersItsStation(): bool
+    {
+        return $this->waitsAtItsStation() || $this->statusBeforeCancellation() !== null;
+    }
+
+    public function keepFurtherStation(): void
+    {
+        if (!$this->remembersItsStation()) {
             return;
         }
 
+        $known = $this->stationStatus();
+
         $last = $this->statusHistory()->reorder()
-            ->whereIn('status_id', StatusBookingEnum::cancelableByUserIds())
+            ->whereIn('status_id', $this->waitsAtItsStation() ? StatusBookingEnum::parkableIds() : StatusBookingEnum::cancelableByUserIds())
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->value('status_id');
@@ -231,11 +233,9 @@ class Booking extends Model
     public function parkedStatusFor(StatusBookingEnum $target): ?int
     {
         if ($target === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL) {
-            $before = $this->statusEnum() === StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY
-                ? StatusBookingEnum::tryFrom((int) $this->parked_status_id)
-                : $this->positionStatus();
+            $before = $this->positionStatus();
 
-            return $before?->canBeCanceledByUser() ? $before->value : null;
+            return $before->canBeCanceledByUser() ? $before->value : null;
         }
 
         if (!$target->isPendingForSupplier() && $target !== StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY) {
@@ -252,11 +252,19 @@ class Booking extends Model
         $holds = implode(', ', StatusBookingEnum::holdIds());
         $received = StatusBookingEnum::RECEIVED->value;
         $externalPartyWait = StatusBookingEnum::WAITING_FOR_EXTERNAL_PARTY->value;
-        $keepStageTypeIds = implode(', ', BookingTypeEnum::externalPartyWaitKeepsStageBookingTypeIds() ?: [0]);
+        $externalPartyTypeIds = implode(', ', BookingTypeEnum::waitingForExternalPartyBookingTypeIds() ?: [0]);
 
-        return "CASE WHEN bookings.status_id IN ({$holds}) AND bookings.parked_status_id IS NOT NULL THEN bookings.parked_status_id"
-            . " WHEN bookings.status_id = {$externalPartyWait} AND bookings.booking_type_id IN ({$keepStageTypeIds}) THEN COALESCE(bookings.parked_status_id, {$received})"
-            . ' ELSE bookings.status_id END';
+        return "CASE WHEN bookings.status_id IN ({$holds})"
+            . " OR (bookings.status_id = {$externalPartyWait} AND bookings.booking_type_id IN ({$externalPartyTypeIds}))"
+            . " THEN COALESCE(bookings.parked_status_id, {$received}) ELSE bookings.status_id END";
+    }
+
+    public static function stationSql(): string
+    {
+        $cancellation = StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
+        $received = StatusBookingEnum::RECEIVED->value;
+
+        return "CASE WHEN bookings.status_id = {$cancellation} THEN COALESCE(bookings.parked_status_id, {$received}) ELSE " . self::positionSql() . ' END';
     }
 
     public function scopeAtPosition(Builder $query, array $statusIds): Builder
@@ -284,6 +292,15 @@ class Booking extends Model
     public function statusHistory()
     {
         return $this->hasMany(ApplicationLog::class)->whereNotNull('status_id')->orderBy('created_at')->orderBy('id');
+    }
+
+    public function passedStations(): ?array
+    {
+        $status = $this->statusEnum();
+
+        return $status->isTerminal()
+            ? app(WorkflowMap::class)->passedBeforeStop((int) $this->booking_type_id, $status, $this->statusHistory()->pluck('status_id')->all())
+            : null;
     }
 
     public function syncConflicts()
@@ -363,6 +380,13 @@ class Booking extends Model
     public function viceApprovers()
     {
         return $this->hasMany(ViceApproverHasBooking::class);
+    }
+    public function lastViceApprover(): ?ViceApproverHasBooking
+    {
+        return $this->viceApprovers
+            ->where('is_deleted', false)
+            ->sortBy([['updated_at', 'desc'], ['id', 'desc']])
+            ->first();
     }
     public function comments()
     {

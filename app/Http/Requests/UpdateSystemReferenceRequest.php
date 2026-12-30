@@ -156,6 +156,10 @@ class UpdateSystemReferenceRequest extends FormRequest
             SystemReferenceEnum::CAR_MAINTENANCE_DRIVERS_AMOUNT => $this->validateDriversAmount($fields),
             SystemReferenceEnum::IN_UNIT_FOOD_MAX_ADVANCE_DAYS,
             SystemReferenceEnum::OUT_UNIT_FOOD_MAX_ADVANCE_DAYS => $this->validateMaxAdvanceDays($fields),
+            SystemReferenceEnum::CAR_RESTRICTIONS,
+            SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS,
+            SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS,
+            SystemReferenceEnum::BARBER_ADVANCE_TIME => $this->validateBookingNotice($fields),
             default => $this->validateAllowedKeys($fields, $this->allowedKeysBySystemReference($enum)),
         };
     }
@@ -181,12 +185,6 @@ class UpdateSystemReferenceRequest extends FormRequest
             SystemReferenceEnum::OUT_UNIT_FOOD_SERVICE_HOURS,
             SystemReferenceEnum::TRANSPORTATION_SERVICE_HOURS
             => ['start_time', 'end_time'],
-
-            SystemReferenceEnum::CAR_RESTRICTIONS,
-            SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS,
-            SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS,
-            SystemReferenceEnum::BARBER_ADVANCE_TIME
-            => ['bookings_limit_time'],
 
             SystemReferenceEnum::CAR_RESTRICTION_DATES,
             SystemReferenceEnum::BARBER_RESTRICTION_DATES,
@@ -297,6 +295,17 @@ class UpdateSystemReferenceRequest extends FormRequest
         }
 
         return (int) $maxAdvanceDays >= 1;
+    }
+
+    private function validateBookingNotice(array $fields): bool
+    {
+        if (!$this->validateAllowedKeys($fields, ['bookings_limit_time'])) {
+            return false;
+        }
+
+        $limit = $fields['bookings_limit_time'];
+
+        return is_int($limit) && $limit >= 0 && $limit <= 99;
     }
 
     private function validateFieldsAgainstExistingRecord(SystemReferenceEnum $enum, SystemReference $record, array $fields): bool

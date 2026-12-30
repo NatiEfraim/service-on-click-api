@@ -8,6 +8,8 @@ final class PhoneNumber
 
     public const MOBILE_RULE = 'regex:/^05\d-?\d{7}$/';
 
+    private const PARTS = '/^(05\d|07[2-9]|0[23489])(\d{7})$/';
+
     private const LOCAL_DIGITS = '/^(?:05\d|07[2-9]|0[23489])\d{7}$/';
 
     public static function clean(mixed $value): ?string
@@ -25,6 +27,17 @@ final class PhoneNumber
         }
 
         return $digits === '' ? null : $digits;
+    }
+
+    public static function display(mixed $value): string
+    {
+        $text = trim((string) $value);
+
+        if (preg_match('/[^\d\s()+.-]/', $text) === 1) {
+            return $text;
+        }
+
+        return preg_match(self::PARTS, (string) self::clean($text), $parts) === 1 ? "{$parts[1]}-{$parts[2]}" : $text;
     }
 
     public static function normalize(mixed $value): ?string
