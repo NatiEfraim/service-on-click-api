@@ -56,6 +56,7 @@ class CatalogService
             'commanded_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->commandedBookingTypeIds(),
             'is_handler_only' => $scope->isHandlerOnly(),
             'managed_booking_types' => $scope->isSuperAdmin() ? $scope->allManageableBookingTypeIds() : $scope->managedBookingTypeIds(),
+            'viewed_booking_types' => $scope->viewedBookingTypeIds(),
             'dashboard_booking_types' => $scope->dashboardBookingTypeIds(),
             'report_booking_types' => $scope->reportBookingTypeIds(),
             'route_booking_types' => $scope->isSuperAdmin() ? $scope->workflow()->routeTypeIds() : $scope->routeBookingTypeIds(),

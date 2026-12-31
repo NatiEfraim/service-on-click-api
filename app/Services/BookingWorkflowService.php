@@ -34,15 +34,16 @@ class BookingWorkflowService
     public function __construct(
         private readonly AuditService $audit,
         private readonly BookingStatusRecorder $recorder,
+        private readonly SupplierDetailService $supplierDetails,
     ) {
     }
 
-    public function changeStatus(AccessScope $scope, int $serial, int $targetStatusId, ?string $comment, int $expectedVersion, ?string $idempotencyKey = null, array $values = []): array
+    public function changeStatus(AccessScope $scope, int $serial, int $targetStatusId, ?string $comment, int $expectedVersion, ?string $idempotencyKey = null, array $values = [], array $supplierDetails = []): array
     {
         $user = $scope->user;
         $comment = Workflow::normalizeComment($comment);
         $values = $this->cleanValues($values);
-        $requestHash = hash('sha256', json_encode([$serial, $targetStatusId, $expectedVersion, $comment, $values], JSON_UNESCAPED_UNICODE));
+        $requestHash = hash('sha256', json_encode([$serial, $targetStatusId, $expectedVersion, $comment, $values, ...($supplierDetails === [] ? [] : [$supplierDetails])], JSON_UNESCAPED_UNICODE));
 
         if ($idempotencyKey !== null && ($replay = $this->replay($user, $idempotencyKey, $requestHash)) !== null) {
             return $replay;
@@ -50,16 +51,16 @@ class BookingWorkflowService
 
         $target = StatusBookingEnum::tryFrom($targetStatusId) ?? throw new DomainError('סטטוס יעד אינו תקין', 422);
 
-        $this->assertMayChange($scope, Booking::query()->where('serial_number', $serial)->first(), $serial, $target, $comment, $expectedVersion, $values, audit: true);
+        $this->assertMayChange($scope, Booking::query()->where('serial_number', $serial)->first(), $serial, $target, $comment, $expectedVersion, $values, $supplierDetails, audit: true);
 
-        return DB::transaction(function () use ($scope, $user, $serial, $target, $comment, $expectedVersion, $idempotencyKey, $requestHash, $values): array {
+        return DB::transaction(function () use ($scope, $user, $serial, $target, $comment, $expectedVersion, $idempotencyKey, $requestHash, $values, $supplierDetails): array {
             $booking = Booking::query()->where('serial_number', $serial)->lockForUpdate()->first();
 
             if ($idempotencyKey !== null && ($replay = $this->replay($user, $idempotencyKey, $requestHash)) !== null) {
                 return $replay;
             }
 
-            $transition = $this->assertMayChange($scope, $booking, $serial, $target, $comment, $expectedVersion, $values, audit: false);
+            $transition = $this->assertMayChange($scope, $booking, $serial, $target, $comment, $expectedVersion, $values, $supplierDetails, audit: false);
 
             if (SyncConflict::query()->where('booking_id', $booking->id)->where('state', SyncConflict::STATE_OPEN)->exists()) {
                 throw new DomainError('קיימת התנגשות סנכרון פתוחה לקריאה זו. יש ליישב אותה לפני פעולה נוספת.', 409);
@@ -102,6 +103,7 @@ class BookingWorkflowService
                 }
             } else {
                 $correlationId = $this->recorder->apply($booking, $target, $user, actionType: $cancellationAnswer);
+                $valueChanges = $this->supplierDetails->write($booking, $supplierDetails, $user);
             }
 
             if ($comment !== '') {
@@ -152,7 +154,7 @@ class BookingWorkflowService
         });
     }
 
-    private function assertMayChange(AccessScope $scope, ?Booking $booking, int $serial, StatusBookingEnum $target, string $comment, int $expectedVersion, array $values, bool $audit): ?Transition
+    private function assertMayChange(AccessScope $scope, ?Booking $booking, int $serial, StatusBookingEnum $target, string $comment, int $expectedVersion, array $values, array $supplierDetails, bool $audit): ?Transition
     {
         $user = $scope->user;
 
@@ -197,6 +199,7 @@ class BookingWorkflowService
         }
 
         $this->assertCancellationDeadline($booking, $target);
+        $this->supplierDetails->assertMove($scope, $booking, $target, $supplierDetails);
 
         if ($transition !== null) {
             $this->assertRouteMove($scope->workflow()->routeFor($bookingTypeId), $booking, $transition, $values);

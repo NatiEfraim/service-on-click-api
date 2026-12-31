@@ -27,14 +27,14 @@ Route::controller(AuthController::class)->group(function () {
 
 Route::controller(BookingController::class)
     ->prefix('bookings')
-    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
+    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
     ->group(function () {
         Route::get('/my-bookings', 'myBookings');
         Route::get('/{bookingUuid}', 'show')->whereUuid('bookingUuid');
     });
 
 Route::controller(RequesterController::class)
-    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
+    ->middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|control_officer|user|infosec_officer|ict_handler|admin_ict|admin_infosec|department_security_officer|interview_coordinator'])
     ->group(function () {
         Route::prefix('requester')->group(function () {
             Route::get('/catalog', 'catalog');
@@ -62,7 +62,7 @@ Route::controller(BookingApproverManagementController::class)
         Route::put('/system-references', 'updateSystemReferences');
     });
 
-Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|infosec_officer|ict_handler|admin_ict|admin_infosec|interview_coordinator'])
+Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|vice_approver|barber|transportation_control_officer|out_unit_food_control_officer|control_officer|infosec_officer|ict_handler|admin_ict|admin_infosec|interview_coordinator'])
     ->prefix('bookings-approver-management')
     ->group(function () {
         Route::controller(ManagementBookingController::class)->group(function () {
@@ -79,6 +79,8 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|approver|
             Route::post('/bookings/{serial}/status', 'changeStatus')->whereNumber('serial');
             Route::put('/bookings/{uuid}/values', 'updateValues')->whereUuid('uuid');
             Route::put('/bookings/{serial}/values', 'updateValues')->whereNumber('serial');
+            Route::put('/bookings/{uuid}/supplier-details', 'updateSupplierDetails')->whereUuid('uuid');
+            Route::put('/bookings/{serial}/supplier-details', 'updateSupplierDetails')->whereNumber('serial');
             Route::put('/bookings/{uuid}/handler', 'setHandler')->whereUuid('uuid');
             Route::put('/bookings/{serial}/handler', 'setHandler')->whereNumber('serial');
             Route::get('/bookings/{uuid}/handler-candidates', 'handlerCandidates')->whereUuid('uuid');
@@ -125,6 +127,7 @@ Route::middleware(['auth:api', 'throttle:api', 'role:super_admin|admin|admin_ict
                 Route::get('/targets', 'targets');
                 Route::get('/targets/{bookingTypeId}', 'targetsOfBookingType')->whereNumber('bookingTypeId');
                 Route::put('/targets', 'setTarget');
+                Route::put('/supplier-details/{unitId}/{bookingTypeId}', 'setRequiredSupplierDetail')->whereNumber(['unitId', 'bookingTypeId']);
             });
 
             Route::controller(ManagementInsightController::class)->group(function () {

@@ -26,17 +26,20 @@ class VaticanSyncRun extends Model
         'message',
         'counts',
         'unit_id',
+        'role_groups',
+        'started_by',
         'started_at',
         'finished_at',
     ];
 
     protected $casts = [
         'counts' => 'array',
+        'role_groups' => 'array',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
     ];
 
-    public static function open(string $kind, ?int $unitId = null): ?self
+    public static function open(string $kind, ?int $unitId = null, ?array $roleGroups = null, ?int $startedBy = null): ?self
     {
         $lock = Cache::lock("vatican-sync:{$kind}", 10);
 
@@ -55,6 +58,8 @@ class VaticanSyncRun extends Model
                 'kind' => $kind,
                 'status' => self::QUEUED,
                 'unit_id' => $unitId,
+                'role_groups' => $roleGroups,
+                'started_by' => $startedBy,
                 'started_at' => now(),
             ]);
         } finally {

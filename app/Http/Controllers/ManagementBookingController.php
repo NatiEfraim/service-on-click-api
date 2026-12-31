@@ -7,6 +7,7 @@ use App\Exceptions\DomainError;
 use App\Http\Requests\ChangeBookingStatusRequest;
 use App\Http\Requests\SetBookingHandlerRequest;
 use App\Http\Requests\UpdateBookingValuesRequest;
+use App\Http\Requests\UpdateSupplierDetailsRequest;
 use App\Models\Booking;
 use App\Services\AttachmentService;
 use App\Services\AuditService;
@@ -15,6 +16,7 @@ use App\Services\BookingQueryService;
 use App\Services\BookingValueService;
 use App\Services\BookingViewService;
 use App\Services\BookingWorkflowService;
+use App\Services\SupplierDetailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,6 +32,7 @@ class ManagementBookingController extends Controller
         private readonly AuditService $auditService,
         private readonly AttachmentService $attachmentService,
         private readonly BookingViewService $bookingViewService,
+        private readonly SupplierDetailService $supplierDetailService,
     ) {
     }
 
@@ -78,6 +81,7 @@ class ManagementBookingController extends Controller
             expectedVersion: $request->integer('version'),
             idempotencyKey: $request->input('idempotency_key'),
             values: (array) $request->input('values', []),
+            supplierDetails: (array) $request->input('supplier_details', []),
         );
 
         return response()->json(['data' => $result, 'message' => $result['message']], Response::HTTP_OK);
@@ -94,6 +98,15 @@ class ManagementBookingController extends Controller
             expectedVersion: $request->integer('version'),
             reason: $request->input('reason'),
         );
+
+        return response()->json(['data' => $result, 'message' => $result['message']], Response::HTTP_OK);
+    }
+
+    public function updateSupplierDetails(string $key, UpdateSupplierDetailsRequest $request): JsonResponse
+    {
+        $serial = $this->serialOf($key) ?? throw new DomainError('לא נמצא', 404);
+
+        $result = $this->supplierDetailService->save($this->accessScope(), $serial, $request->input('supplier_details'));
 
         return response()->json(['data' => $result, 'message' => $result['message']], Response::HTTP_OK);
     }

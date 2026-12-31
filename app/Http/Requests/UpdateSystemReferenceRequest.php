@@ -156,11 +156,9 @@ class UpdateSystemReferenceRequest extends FormRequest
             SystemReferenceEnum::CAR_MAINTENANCE_DRIVERS_AMOUNT => $this->validateDriversAmount($fields),
             SystemReferenceEnum::IN_UNIT_FOOD_MAX_ADVANCE_DAYS,
             SystemReferenceEnum::OUT_UNIT_FOOD_MAX_ADVANCE_DAYS => $this->validateMaxAdvanceDays($fields),
-            SystemReferenceEnum::CAR_RESTRICTIONS,
-            SystemReferenceEnum::IN_UNIT_FOOD_RESTRICTIONS,
-            SystemReferenceEnum::OUT_UNIT_FOOD_RESTRICTIONS,
-            SystemReferenceEnum::BARBER_ADVANCE_TIME => $this->validateBookingNotice($fields),
-            default => $this->validateAllowedKeys($fields, $this->allowedKeysBySystemReference($enum)),
+            default => $enum->limitsDaysAhead()
+                ? $this->validateBookingNotice($fields)
+                : $this->validateAllowedKeys($fields, $this->allowedKeysBySystemReference($enum)),
         };
     }
 
@@ -215,8 +213,6 @@ class UpdateSystemReferenceRequest extends FormRequest
             SystemReferenceEnum::IN_UNIT_FOOD_CANCELLATION_ADVANCE_DAYS,
             SystemReferenceEnum::OUT_UNIT_FOOD_CANCELLATION_ADVANCE_DAYS
             => ['cancellation_advance_days'],
-
-            SystemReferenceEnum::TRANSPORTATION_MINIMUM_ADVANCE_DAYS => ['minimum_advance_days'],
 
             default => [],
         };
@@ -332,7 +328,7 @@ class UpdateSystemReferenceRequest extends FormRequest
             SystemReferenceEnum::OUT_UNIT_FOOD_COUNT_BUSINESS_DAYS
             => is_bool($value),
 
-            default => FieldTypeEnum::isValidValueByFieldTypeId(
+            default => $enum->limitsDaysAhead() || FieldTypeEnum::isValidValueByFieldTypeId(
                 fieldTypeId: $fieldTypeId,
                 value: $value
             ),

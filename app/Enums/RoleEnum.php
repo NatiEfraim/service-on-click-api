@@ -15,6 +15,8 @@ enum RoleEnum: int
 
     case BARBER = 8;
 
+    case CONTROL_OFFICER = 9;
+
     case INFOSEC_OFFICER = 101;
     case ADMIN_INFOSEC = 102;
     case DEPARTMENT_SECURITY_OFFICER = 103;
@@ -34,6 +36,7 @@ enum RoleEnum: int
             self::TRANSPORTATION_CONTROL_OFFICER => 'רמ"ד תו"ב',
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => 'רמ"ד תו"ב',
             self::BARBER => 'ספר',
+            self::CONTROL_OFFICER => 'רמ"ד תו"ב',
             self::INFOSEC_OFFICER => 'קצין ביטחון מידע',
             self::ICT_HANDLER => 'מנהל תקשוב',
             self::DEPARTMENT_SECURITY_OFFICER => 'קב"ט מחלקתי',
@@ -71,6 +74,7 @@ enum RoleEnum: int
                 self::VICE_APPROVER,
                 self::TRANSPORTATION_CONTROL_OFFICER,
                 self::OUT_UNIT_FOOD_CONTROL_OFFICER,
+                self::CONTROL_OFFICER,
                 self::BARBER,
             ],
             self::ADMIN_ICT => [self::ICT_HANDLER, self::VICE_APPROVER],
@@ -94,6 +98,7 @@ enum RoleEnum: int
             'transportation_control_officer' => self::TRANSPORTATION_CONTROL_OFFICER,
             'out_unit_food_control_officer' => self::OUT_UNIT_FOOD_CONTROL_OFFICER,
             'barber' => self::BARBER,
+            'control_officer' => self::CONTROL_OFFICER,
             'infosec_officer' => self::INFOSEC_OFFICER,
             'ict_handler' => self::ICT_HANDLER,
             'department_security_officer' => self::DEPARTMENT_SECURITY_OFFICER,
@@ -115,6 +120,7 @@ enum RoleEnum: int
             self::TRANSPORTATION_CONTROL_OFFICER => PermissionEnum::TRANSPORTATION_CONTROL_OFFICER,
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
             self::BARBER => PermissionEnum::BARBER,
+            self::CONTROL_OFFICER => PermissionEnum::CONTROL_OFFICER,
             self::INFOSEC_OFFICER => PermissionEnum::INFOSEC_OFFICER,
             self::ICT_HANDLER => PermissionEnum::ICT_HANDLER,
             self::DEPARTMENT_SECURITY_OFFICER => PermissionEnum::DEPARTMENT_SECURITY_OFFICER,
@@ -126,18 +132,14 @@ enum RoleEnum: int
 
     public function toPermissionEnumForBookingType(int $bookingTypeId): PermissionEnum
     {
-        $controlOfficerBookingType = $this->controlOfficerBookingType();
+        $isControlOfficer = in_array($this, self::controlOfficerRoles(), true);
 
-        if ($controlOfficerBookingType !== null) {
-            return $bookingTypeId === $controlOfficerBookingType->getBookingTypeId()
-                ? $this->toPermissionEnum()
-                : PermissionEnum::VICE_APPROVER;
-        }
-
-        return $this->toPermissionEnum();
+        return $isControlOfficer && !in_array($bookingTypeId, $this->controlOfficerBookingTypeIds(), true)
+            ? PermissionEnum::VICE_APPROVER
+            : $this->toPermissionEnum();
     }
 
-    public static function controlOfficerRoles(): array
+    public static function controlOfficerRolesWithStage(): array
     {
         return [
             self::TRANSPORTATION_CONTROL_OFFICER,
@@ -145,19 +147,38 @@ enum RoleEnum: int
         ];
     }
 
-    public function controlOfficerBookingType(): ?BookingTypeEnum
+    public static function controlOfficerRoles(): array
+    {
+        return [...self::controlOfficerRolesWithStage(), self::CONTROL_OFFICER];
+    }
+
+    public function controlOfficerBookingTypes(): array
     {
         return match ($this) {
-            self::TRANSPORTATION_CONTROL_OFFICER => BookingTypeEnum::TRANSPORTATION_BOOKING,
-            self::OUT_UNIT_FOOD_CONTROL_OFFICER => BookingTypeEnum::OUT_UNIT_FOOD_BOOKING,
-            default => null,
+            self::TRANSPORTATION_CONTROL_OFFICER => [BookingTypeEnum::TRANSPORTATION_BOOKING],
+            self::OUT_UNIT_FOOD_CONTROL_OFFICER => [BookingTypeEnum::OUT_UNIT_FOOD_BOOKING],
+            self::CONTROL_OFFICER => [
+                BookingTypeEnum::CAR_BOOKING,
+                BookingTypeEnum::CAR_MAINTENANCE_BOOKING,
+                BookingTypeEnum::EQUIPMENT_BOOKING_MALE,
+                BookingTypeEnum::EQUIPMENT_BOOKING_FEMALE,
+                BookingTypeEnum::BARBER_BOOKING,
+                BookingTypeEnum::IN_UNIT_FOOD_BOOKING,
+                BookingTypeEnum::CONSTRUCTION_BOOKING,
+            ],
+            default => [],
         };
+    }
+
+    public function controlOfficerBookingTypeIds(): array
+    {
+        return array_map(fn (BookingTypeEnum $type): int => (int) $type->getBookingTypeId(), $this->controlOfficerBookingTypes());
     }
 
     public static function controlOfficerRoleForBookingType(int $bookingTypeId): ?self
     {
         foreach (self::controlOfficerRoles() as $controlOfficerRole) {
-            if ($controlOfficerRole->controlOfficerBookingType()?->getBookingTypeId() === $bookingTypeId) {
+            if (in_array($bookingTypeId, $controlOfficerRole->controlOfficerBookingTypeIds(), true)) {
                 return $controlOfficerRole;
             }
         }
@@ -176,6 +197,7 @@ enum RoleEnum: int
             self::TRANSPORTATION_CONTROL_OFFICER => 'transportation_control_officer',
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => 'out_unit_food_control_officer',
             self::BARBER => 'barber',
+            self::CONTROL_OFFICER => 'control_officer',
             self::INFOSEC_OFFICER => 'infosec_officer',
             self::ICT_HANDLER => 'ict_handler',
             self::DEPARTMENT_SECURITY_OFFICER => 'department_security_officer',

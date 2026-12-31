@@ -35,12 +35,7 @@ class SystemDomainContractSeeder extends Seeder
 
     private function assertLateFieldsPinned(): void
     {
-        $handlerFields = [
-            106 => 'vice_approver_handler_out_unit_food_booking',
-            107 => 'vice_approver_handler_transportation_booking',
-        ];
-
-        foreach ($handlerFields + [FormField::IN_UNIT_SUPPLY_ADDRESS_ID => FormFieldEnum::IN_UNIT_SUPPLY_ADDRESS->getFormFieldName()] as $id => $fieldName) {
+        foreach (FormField::officerFieldNames() + [FormField::IN_UNIT_SUPPLY_ADDRESS_ID => FormFieldEnum::IN_UNIT_SUPPLY_ADDRESS->getFormFieldName()] as $id => $fieldName) {
             $found = FormField::query()->find($id)?->field_name;
 
             if ($found !== $fieldName) {
@@ -48,10 +43,10 @@ class SystemDomainContractSeeder extends Seeder
             }
         }
 
-        $optionIds = OptionField::query()->whereIn('form_field_id', array_keys($handlerFields))->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $optionIds = OptionField::query()->whereIn('form_field_id', array_keys(FormField::officerFieldNames()))->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         if ($optionIds !== range(351, 362)) {
-            $this->violation('the options of fields 106/107 must be exactly ids 351-362, found [' . implode(', ', $optionIds) . ']');
+            $this->violation('the options of the officer fields must be exactly ids 351-362 (fields 106/107), found [' . implode(', ', $optionIds) . ']');
         }
     }
 

@@ -25,6 +25,8 @@ class ChangeBookingStatusRequest extends FormRequest
             'idempotency_key' => ['nullable', 'string', 'max:80'],
             'values' => ['nullable', 'array', 'max:20'],
             'values.*' => ['nullable', 'string', 'max:1000'],
+            'supplier_details' => ['nullable', 'array', 'max:10'],
+            'supplier_details.*' => ['nullable', 'string', 'max:500'],
         ];
     }
 
@@ -43,6 +45,8 @@ class ChangeBookingStatusRequest extends FormRequest
             'values.max' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'values.*.string' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
             'values.*.max' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'supplier_details' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
+            'supplier_details.*' => 'אחד או יותר מהנתונים שנשלחו אינו תקין.',
         ];
     }
 }

@@ -14,6 +14,7 @@ class RetiredBookingConflictService
     public const MOVED_REASON = 'המבקש עבר ליחידה אחרת: הבקשה נשארת מבוטלת, כמו כל הבקשות שלו ביחידה הקודמת';
     public const CLOSED_HERE_REASON = 'המזמין ביקש לבטל בקשה שכבר נסגרה כאן: היא נשארת סגורה, והסטטוס נשלח שוב לאפליקציה';
     public const APPOINTMENT_CANCELED_REASON = 'התור כבר בוטל כאן ואינו נפתח שוב: הוא נשאר מבוטל, והסטטוס נשלח שוב לאפליקציה';
+    public const DECIDED_HERE_REASON = 'כבר התקבלה כאן החלטה, והאפליקציה רק מקדמת בקשות: ההחלטה נשארת, והסטטוס נשלח שוב לאפליקציה';
 
     public function __construct(private readonly AuditService $audit)
     {

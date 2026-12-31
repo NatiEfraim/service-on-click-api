@@ -373,6 +373,11 @@ class Booking extends Model
         return $this->hasMany(BookingValue::class);
     }
 
+    public function supplierDetails()
+    {
+        return $this->hasOne(BookingSupplierDetail::class);
+    }
+
     public function applicationLog()
     {
         return $this->hasMany(ApplicationLog::class);

@@ -64,9 +64,9 @@ trait EnforcesBookingRules
 
     private function assertBookedFarEnoughAhead(Booking $booking, array $edits, array $rules): void
     {
-        $hours = $rules['advance']->noticeHours($this->bookingRuleValue($booking, $rules['advance'])) ?? 0;
+        $days = SystemReferenceEnum::noticeDays($this->bookingRuleValue($booking, $rules['advance'])) ?? 0;
 
-        if ($hours <= 0 || !$this->corrects($edits, [$rules['date'], $rules['time']])) {
+        if ($days <= 0 || !$this->corrects($edits, [$rules['date'], $rules['time']])) {
             return;
         }
 
@@ -79,8 +79,8 @@ trait EnforcesBookingRules
             return;
         }
 
-        if ($startsAt->lessThan(now()->addHours($hours))) {
-            throw new DomainError(sprintf($rules['advance_message'], $rules['advance']->noticeText($hours)), 422);
+        if ($startsAt->lessThan(now()->addHours($days * 24))) {
+            throw new DomainError(sprintf($rules['advance_message'], SystemReferenceEnum::noticeText($days)), 422);
         }
     }
 

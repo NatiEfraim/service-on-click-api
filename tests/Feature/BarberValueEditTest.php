@@ -194,11 +194,11 @@ class BarberValueEditTest extends ImportJsonTestCase
      */
     public function test_a_day_the_barber_works_but_sooner_than_the_advance_notice_allows_is_refused(): void
     {
-        // A fixed Sunday morning, so "the day after tomorrow" is a working day and the hours are an exact count.
+        // A fixed Sunday morning, so "tomorrow" is a working day and its first hour is less than one whole day away.
         $this->travelTo(Carbon::parse('2027-03-07 10:00:00'));
 
         $schedule = $this->schedule();
-        $hours = (int) (SystemReferenceEnum::getSystemReferenceValue(
+        $days = (int) (SystemReferenceEnum::getSystemReferenceValue(
             bookingTypeId: BookingTypeEnum::BARBER_BOOKING->getBookingTypeId(),
             systemReferenceId: SystemReferenceEnum::BARBER_ADVANCE_TIME->getSystemReferenceId(),
         )['bookings_limit_time'] ?? 0);
@@ -210,12 +210,12 @@ class BarberValueEditTest extends ImportJsonTestCase
         $this->assertContains($tomorrow, $this->barberServiceDatesOf(), 'tomorrow is a working day');
         $this->assertTrue(
             Carbon::parse("{$tomorrow} {$schedule['start']}", config('app.export_report.timezone') ?: 'Asia/Jerusalem')
-                ->lessThan(now()->addHours($hours)),
+                ->lessThan(now()->addDays($days)),
             'and it falls inside the advance notice',
         );
 
         $this->correct(6001, [self::DATE_FIELD => $tomorrow])
-            ->assertUnprocessable()->assertJsonPath('message', "יש להזמין תור לפחות {$hours} שעות מראש");
+            ->assertUnprocessable()->assertJsonPath('message', 'יש להזמין תור לפחות יום אחד מראש');
 
         $this->assertSame($this->serviceDay(3), Carbon::parse($this->slotOf(6001)->date)->toDateString(), 'the slot stayed');
     }

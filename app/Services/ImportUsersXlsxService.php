@@ -192,14 +192,13 @@ class ImportUsersXlsxService
         $names = [];
 
         foreach ($this->fileRoles as $role) {
-            $bookingType = $role->controlOfficerBookingType();
-            $name = $bookingType === null ? null : $role->toPermissionEnum()->keyForBooking($bookingType);
+            $ownNames = array_map(fn (int $bookingTypeId): string => $role->toPermissionEnum()->keyForId($bookingTypeId), $role->controlOfficerBookingTypeIds());
 
-            if ($name === null) {
+            if ($ownNames === []) {
                 throw new \RuntimeException("{$fileName}: the role {$role->name} has no booking type of its own to grant.");
             }
 
-            $names[] = $name;
+            $names = [...$names, ...$ownNames];
         }
 
         $permissions = $this->permissionsByName($names);

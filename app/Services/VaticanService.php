@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\HttpStatusCodeEnum;
+use App\Models\Rank;
 use App\Support\PhoneNumber;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
@@ -173,7 +174,7 @@ class VaticanService
             return HttpStatusCodeEnum::NOT_FOUND;
         }
 
-        return $result[0];
+        return collect($result)->first(fn (mixed $row): bool => is_array($row) && Rank::isLeading($this->rankOf($row['rank'] ?? null))) ?? $result[0];
     }
 
     public function person(string $personalNumber): HttpStatusCodeEnum|array

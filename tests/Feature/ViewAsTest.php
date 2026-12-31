@@ -154,7 +154,7 @@ class ViewAsTest extends ManagementTestCase
 
         // In the order the roles are declared, so the screen always lists them the same way.
         $this->assertSame(
-            ['approver', 'vice_approver', 'user', 'transportation_control_officer', 'out_unit_food_control_officer', 'barber'],
+            ['approver', 'vice_approver', 'user', 'transportation_control_officer', 'out_unit_food_control_officer', 'barber', 'control_officer'],
             $options->keys()->all(),
             'the roles of the camp, and no commander among them',
         );
@@ -162,10 +162,12 @@ class ViewAsTest extends ManagementTestCase
         $this->assertSame([1, 2, 3, 4, 5, 8, 10, 11, 13], $options['approver']['types'], 'the nine types of the camp');
         $this->assertSame('מפקד תחום', $options['approver']['label']);
 
-        // Each רמ"ד תו"ב on the one type whose route starts at them, and the barber on the barber's.
+        // Each רמ"ד תו"ב on the one type whose route starts at them, the one who only follows on the seven others, and the barber on the barber's.
         $this->assertSame([8], $options['transportation_control_officer']['types']);
         $this->assertSame([10], $options['out_unit_food_control_officer']['types']);
         $this->assertSame([5], $options['barber']['types']);
+        $this->assertSame([1, 2, 3, 4, 5, 11, 13], $options['control_officer']['types']);
+        $this->assertSame('רמ"ד תו"ב', $options['control_officer']['label']);
         $this->assertSame(self::CAMP_TYPES, $options['vice_approver']['types']);
         $this->assertSame(self::CAMP_TYPES, $options['user']['types']);
     }
@@ -176,7 +178,7 @@ class ViewAsTest extends ManagementTestCase
 
         $this->assertSame(
             [
-                'admin', 'approver', 'vice_approver', 'user', 'transportation_control_officer', 'out_unit_food_control_officer', 'barber',
+                'admin', 'approver', 'vice_approver', 'user', 'transportation_control_officer', 'out_unit_food_control_officer', 'barber', 'control_officer',
                 'infosec_officer', 'admin_infosec', 'department_security_officer', 'interview_coordinator', 'admin_ict',
             ],
             $options->keys()->all(),

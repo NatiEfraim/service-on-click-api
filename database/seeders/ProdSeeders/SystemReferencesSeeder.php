@@ -26,6 +26,11 @@ class SystemReferencesSeeder extends Seeder
                 );
             }
 
+            $this->createSystemReferences(
+                bookingTypeId: (int) BookingTypeEnum::CAR_MAINTENANCE_BOOKING->getBookingTypeId(),
+                references: [$this->carMaintenanceNotice()],
+            );
+
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
@@ -586,10 +591,10 @@ class SystemReferencesSeeder extends Seeder
                 'name' => SystemReferenceEnum::BARBER_ADVANCE_TIME->getSystemReferenceName(),
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'זמן מינימלי להזמנה מראש',
-                'description' => 'יש לציין כמה שעות מראש ניתן להזמין תור.',
+                'description' => 'יש לציין כמה ימים מראש לפחות צריך להזמין תור. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
                 'value' => json_encode([
-                    'bookings_limit_time' => 24,
+                    'bookings_limit_time' => 1,
                 ], JSON_UNESCAPED_UNICODE),
                 'limit' => false,
                 'form_fields' => [
@@ -649,10 +654,10 @@ class SystemReferencesSeeder extends Seeder
                 'name' => SystemReferenceEnum::TRANSPORTATION_MINIMUM_ADVANCE_DAYS->getSystemReferenceName(),
                 'unit_id' => UnitEnum::H->value,
                 'title' => 'מינימום ימי הזמנה מראש',
-                'description' => 'מספר הימים הקלנדריים המינימלי הנדרש בין מועד ההזמנה לבין תאריך ההתחלה שנבחר.',
+                'description' => 'יש לציין כמה ימים מלאים לפחות צריכים לעבור בין יום ההזמנה לתאריך ההתחלה. אפשר להזין עד 99 ימים.',
                 'field_type_id' => FieldTypeEnum::NUMBER->value,
                 'value' => json_encode([
-                    'minimum_advance_days' => 14,
+                    'bookings_limit_time' => 14,
                 ], JSON_UNESCAPED_UNICODE),
                 'limit' => true,
                 'form_fields' => [
@@ -735,6 +740,24 @@ class SystemReferencesSeeder extends Seeder
                 'form_fields' => [
                     FormFieldEnum::CAR_MAINTANENCE_DATE_SET->getFormFieldId(),
                 ],
+            ],
+        ];
+    }
+
+    private function carMaintenanceNotice(): array
+    {
+        return [
+            'name' => SystemReferenceEnum::CAR_MAINTENANCE_RESTRICTIONS->getSystemReferenceName(),
+            'unit_id' => UnitEnum::H->value,
+            'title' => 'הגבלת זמני הזמנות',
+            'description' => 'יש לציין כמה ימים מראש לפחות צריך לתאם שינוע רכב. 0 = אפשר גם להיום. אפשר להזין עד 99 ימים.',
+            'field_type_id' => FieldTypeEnum::NUMBER->value,
+            'value' => json_encode([
+                'bookings_limit_time' => 0,
+            ], JSON_UNESCAPED_UNICODE),
+            'limit' => false,
+            'form_fields' => [
+                FormFieldEnum::CAR_MAINTANENCE_DATE_SET->getFormFieldId(),
             ],
         ];
     }

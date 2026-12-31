@@ -21,13 +21,34 @@ final class DepartmentRules
 
     public static function heldRolesRequiringDepartment(User $user): array
     {
+        return self::eachRoleOnce(self::rolesRequiringDepartmentByBookingType($user));
+    }
+
+    public static function rolesRequiringDepartmentByBookingType(User $user): array
+    {
         $names = $user->validPermissionNames();
+        $held = [];
 
-        return array_values(array_filter(self::rolesRequiringDepartment(), function (RoleEnum $role) use ($names): bool {
-            $bookingTypeId = $role->controlOfficerBookingType()?->getBookingTypeId();
+        foreach (self::rolesRequiringDepartment() as $role) {
+            foreach ($role->controlOfficerBookingTypeIds() as $bookingTypeId) {
+                if (in_array($role->toPermissionEnum()->keyForId($bookingTypeId), $names, true)) {
+                    $held[$bookingTypeId] = $role;
+                }
+            }
+        }
 
-            return $bookingTypeId !== null && in_array($role->toPermissionEnum()->keyForId($bookingTypeId), $names, true);
-        }));
+        return $held;
+    }
+
+    public static function eachRoleOnce(array $roles): array
+    {
+        $byValue = [];
+
+        foreach ($roles as $role) {
+            $byValue[$role->value] = $role;
+        }
+
+        return array_values($byValue);
     }
 
     public static function isSharedWithMobile(Department|int|null $department): bool

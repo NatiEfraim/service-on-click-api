@@ -591,7 +591,7 @@ class BookingReportTest extends ManagementTestCase
         $this->assertSame(['דנה כהן', '012345678', self::PLAIN_USER, '052-1234567'], array_slice($sheets['קריאות'][1], 3, 4));
 
         $garageSheet = $sheets[BookingType::find(2)->display_name];
-        $this->assertSame([...self::HEADINGS_WITH_PHONE, ...FormField::where('booking_type_id', 2)->orderBy('position')->orderBy('id')->pluck('field_display_name')->all()], $garageSheet[0]);
+        $this->assertSame([...self::HEADINGS_WITH_PHONE, ...FormField::where('booking_type_id', 2)->where('is_active', true)->orderBy('position')->orderBy('id')->pluck('field_display_name')->all()], $garageSheet[0]);
         $this->assertSame((int) $garage->serial_number, (int) $garageSheet[1][0]);
 
         // A quantity is a number, a day is a date, a code keeps its leading zero, a text that looks like a formula stays text.

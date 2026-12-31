@@ -15,6 +15,8 @@ enum PermissionEnum: string
 
     case BARBER = 'barber_';
 
+    case CONTROL_OFFICER = 'control_officer_';
+
     case INFOSEC_OFFICER = 'infosec_officer_';
     case ICT_HANDLER = 'ict_handler_';
 
@@ -97,6 +99,7 @@ enum PermissionEnum: string
             self::TRANSPORTATION_CONTROL_OFFICER => RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
             self::OUT_UNIT_FOOD_CONTROL_OFFICER => RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
             self::BARBER => RoleEnum::BARBER,
+            self::CONTROL_OFFICER => RoleEnum::CONTROL_OFFICER,
             self::INFOSEC_OFFICER => RoleEnum::INFOSEC_OFFICER,
             self::ICT_HANDLER => RoleEnum::ICT_HANDLER,
             self::DEPARTMENT_SECURITY_OFFICER => RoleEnum::DEPARTMENT_SECURITY_OFFICER,

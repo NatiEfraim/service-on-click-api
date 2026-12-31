@@ -6,9 +6,11 @@ use App\Domain\Workflow\WorkflowMap;
 use App\Enums\BookingStageEnum;
 use App\Exceptions\DomainError;
 use App\Http\Requests\RestrictionImpactRequest;
+use App\Http\Requests\SetRequiredSupplierDetailRequest;
 use App\Http\Requests\SetSlaTargetRequest;
 use App\Services\SettingsService;
 use App\Services\SlaTargetService;
+use App\Services\SupplierDetailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +20,7 @@ class ManagementSettingsController extends Controller
     public function __construct(
         private readonly SettingsService $settingsService,
         private readonly SlaTargetService $slaTargetService,
+        private readonly SupplierDetailService $supplierDetailService,
     ) {
     }
 
@@ -65,5 +68,18 @@ class ManagementSettingsController extends Controller
         );
 
         return response()->json(['data' => $result, 'message' => 'יעד הטיפול נשמר'], Response::HTTP_OK);
+    }
+
+    public function setRequiredSupplierDetail(int $unitId, int $bookingTypeId, SetRequiredSupplierDetailRequest $request): JsonResponse
+    {
+        $details = $this->supplierDetailService->setRequired(
+            scope: $this->accessScope(),
+            unitId: $unitId,
+            bookingTypeId: $bookingTypeId,
+            name: $request->input('name'),
+            isRequired: $request->boolean('is_required'),
+        );
+
+        return response()->json(['data' => $details, 'message' => 'ההגדרה נשמרה'], Response::HTTP_OK);
     }
 }

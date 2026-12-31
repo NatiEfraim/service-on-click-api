@@ -14,12 +14,9 @@ final class WorkflowMap
     public const CANCEL_FREELY = 'free';
     public const CANCEL_WITH_APPROVAL = 'approval';
 
-    private const NO_LONGER_GIVEN = [
-        Status::PROCESSING,
-        Status::PROCESSING_BY_CONTROL_OFFICER,
-        Status::VICE_APPROVER_APPROVED,
-        Status::VICE_APPROVER_REJECTED,
-    ];
+    private const NO_LONGER_GIVEN = [Status::PROCESSING, Status::PROCESSING_BY_CONTROL_OFFICER];
+
+    private const GIVEN_ONLY_IN_THE_APPLICATION = [Status::VICE_APPROVER_APPROVED, Status::VICE_APPROVER_REJECTED];
 
     public function __construct(private readonly Workflow $workflow)
     {
@@ -186,7 +183,8 @@ final class WorkflowMap
 
     private function valuesOf(array $statuses, int $bookingTypeId, bool $noLongerGiven): array
     {
-        $isOld = fn (Status $status): bool => !$this->workflow->hasRoute($bookingTypeId) && in_array($status, self::NO_LONGER_GIVEN, true);
+        $neverGiven = BookingTypeEnum::isMobileSyncedId($bookingTypeId) ? self::NO_LONGER_GIVEN : [...self::NO_LONGER_GIVEN, ...self::GIVEN_ONLY_IN_THE_APPLICATION];
+        $isOld = fn (Status $status): bool => !$this->workflow->hasRoute($bookingTypeId) && in_array($status, $neverGiven, true);
 
         $values = array_filter($statuses, fn (Status $status): bool => $isOld($status) === $noLongerGiven);
 

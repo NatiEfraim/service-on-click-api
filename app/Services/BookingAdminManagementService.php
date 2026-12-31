@@ -340,27 +340,24 @@ class BookingAdminManagementService
 
     private function controlOfficerRolesAfter(?User $target, array $validated): array
     {
-        $byValue = [];
-
-        foreach ($target === null ? [] : DepartmentRules::heldRolesRequiringDepartment($target) as $roleEnum) {
-            $byValue[$roleEnum->value] = $roleEnum;
-        }
+        $held = $target === null ? [] : DepartmentRules::rolesRequiringDepartmentByBookingType($target);
 
         foreach ((array) ($validated['role_assignments'] ?? []) as $assignment) {
-            $roleEnum = is_array($assignment) ? RoleEnum::controlOfficerRoleForBookingType((int) ($assignment['booking_type_id'] ?? 0)) : null;
+            $bookingTypeId = is_array($assignment) ? (int) ($assignment['booking_type_id'] ?? 0) : 0;
+            $roleEnum = RoleEnum::controlOfficerRoleForBookingType($bookingTypeId);
 
             if ($roleEnum === null || !array_key_exists('is_' . $roleEnum->toSpatieRoleName(), $assignment)) {
                 continue;
             }
 
             if ((bool) $assignment['is_' . $roleEnum->toSpatieRoleName()]) {
-                $byValue[$roleEnum->value] = $roleEnum;
+                $held[$bookingTypeId] = $roleEnum;
             } else {
-                unset($byValue[$roleEnum->value]);
+                unset($held[$bookingTypeId]);
             }
         }
 
-        return array_values($byValue);
+        return DepartmentRules::eachRoleOnce($held);
     }
 
     private function putInDepartment(User $user, ?Department $department): void

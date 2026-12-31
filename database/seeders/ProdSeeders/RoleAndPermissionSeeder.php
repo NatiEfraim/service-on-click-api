@@ -26,6 +26,7 @@ class RoleAndPermissionSeeder extends Seeder
         RoleEnum::TRANSPORTATION_CONTROL_OFFICER,
         RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER,
         RoleEnum::BARBER,
+        RoleEnum::CONTROL_OFFICER,
         RoleEnum::INFOSEC_OFFICER,
         RoleEnum::ICT_HANDLER,
         RoleEnum::DEPARTMENT_SECURITY_OFFICER,

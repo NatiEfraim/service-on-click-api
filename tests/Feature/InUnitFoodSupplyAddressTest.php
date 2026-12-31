@@ -36,7 +36,7 @@ class InUnitFoodSupplyAddressTest extends ImportJsonTestCase
 
     private function orderOfTheForm(): array
     {
-        return FormField::query()->where('booking_type_id', 11)->orderBy('position')->orderBy('id')->pluck('field_display_name')->all();
+        return FormField::query()->where('booking_type_id', 11)->where('is_active', true)->orderBy('position')->orderBy('id')->pluck('field_display_name')->all();
     }
 
     /** A database from before this field: no row 108 and, as every server has it, no positions on this form. */

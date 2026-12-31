@@ -286,13 +286,25 @@ class OutUnitFoodControlOfficerTest extends HatchTestCase
         $fields = FormField::query()->where('field_name', 'like', FormField::MOBILE_OWNED_PREFIX . '%')->orderBy('id')->get();
 
         // The b2r booking files carry these raw ids and the import resolves them BY ID, so they are pinned:
-        // fields 106 (out-unit food, type 10 since the flow switch) and 107 (transportation, type 8), options 351-356 / 357-362 in mobile order.
+        // fields 106 (out-unit food, type 10 since the flow switch) and 107 (transportation, type 8), options 351-356 / 357-362 in mobile order,
+        // and since 2026-12-31 fields 109-115 on the seven other camp types, which carry the names alone and have no options.
         $this->assertSame(
-            [106 => 'vice_approver_handler_out_unit_food_booking', 107 => 'vice_approver_handler_transportation_booking'],
+            [
+                106 => 'vice_approver_handler_out_unit_food_booking',
+                107 => 'vice_approver_handler_transportation_booking',
+                109 => 'vice_approver_handler_car_booking',
+                110 => 'vice_approver_handler_car_maintenance_booking',
+                111 => 'vice_approver_handler_equipment_booking_male',
+                112 => 'vice_approver_handler_equipment_booking_female',
+                113 => 'vice_approver_handler_barber_booking',
+                114 => 'vice_approver_handler_in_unit_food_booking',
+                115 => 'vice_approver_handler_construction_booking',
+            ],
             $fields->pluck('field_name', 'id')->all()
         );
+        $this->assertSame(0, OptionField::whereBetween('form_field_id', [109, 115])->count());
         $this->assertSame(
-            [106 => 10, 107 => 8],
+            [106 => 10, 107 => 8, 109 => 1, 110 => 2, 111 => 3, 112 => 4, 113 => 5, 114 => 11, 115 => 13],
             $fields->pluck('booking_type_id', 'id')->map(fn ($id): int => (int) $id)->all()
         );
 

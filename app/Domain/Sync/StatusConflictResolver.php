@@ -48,11 +48,15 @@ final class StatusConflictResolver
             return self::APPLY;
         }
 
-        if ($incomingAt !== null && $localChangedAt !== null && $incomingAt < $localChangedAt && !self::isDecision(StatusBookingEnum::from($incoming))) {
+        if (self::isDecision(StatusBookingEnum::from($incoming))) {
+            return self::CONFLICT;
+        }
+
+        if ($incomingAt !== null && $localChangedAt !== null && $incomingAt < $localChangedAt) {
             return self::STALE;
         }
 
-        return self::CONFLICT;
+        return self::isDecision(StatusBookingEnum::from($local)) ? self::KEEP : self::CONFLICT;
     }
 
     private static function resolveAppointment(int $local, int $incoming): ?string

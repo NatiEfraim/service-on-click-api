@@ -263,7 +263,7 @@ class User extends Authenticatable
             return false;
         }
 
-        foreach ([PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
+        foreach ([PermissionEnum::BARBER, PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
             if (in_array($higherPermission->keyForId($bookingTypeId), $names, true)) {
                 return false;
             }

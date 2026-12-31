@@ -82,6 +82,7 @@ enum SystemReferenceEnum
 
     case CAR_MAINTENANCE_CONTACT_PHONE;
     case CAR_MAINTENANCE_DRIVERS_AMOUNT;
+    case CAR_MAINTENANCE_RESTRICTIONS;
     case CAR_MAINTENANCE_RESTRICTION_DATES;
 
     case CONSTRUCTION_CONTACT_PHONE;
@@ -182,6 +183,7 @@ enum SystemReferenceEnum
             self::TRANSPORTATION_RESTRICTION_DATES => 'restriction_dates_transportation_booking',
             self::CAR_MAINTENANCE_CONTACT_PHONE => 'contact_phone_car_maintenance_booking',
             self::CAR_MAINTENANCE_DRIVERS_AMOUNT => 'drivers_amount_car_maintenance_booking',
+            self::CAR_MAINTENANCE_RESTRICTIONS => 'restrictions_car_maintenance_booking',
             self::CAR_MAINTENANCE_RESTRICTION_DATES => 'restriction_dates_car_maintenance_booking',
             self::CONSTRUCTION_CONTACT_PHONE => 'contact_phone_construction_booking',
         };
@@ -265,6 +267,7 @@ enum SystemReferenceEnum
             'restriction_dates_transportation_booking' => self::TRANSPORTATION_RESTRICTION_DATES,
             'contact_phone_car_maintenance_booking' => self::CAR_MAINTENANCE_CONTACT_PHONE,
             'drivers_amount_car_maintenance_booking' => self::CAR_MAINTENANCE_DRIVERS_AMOUNT,
+            'restrictions_car_maintenance_booking' => self::CAR_MAINTENANCE_RESTRICTIONS,
             'restriction_dates_car_maintenance_booking' => self::CAR_MAINTENANCE_RESTRICTION_DATES,
             'contact_phone_construction_booking' => self::CONSTRUCTION_CONTACT_PHONE,
 
@@ -322,21 +325,34 @@ enum SystemReferenceEnum
         return json_decode($value, true) ?? [];
     }
 
-    public function noticeHours(?array $value): ?int
+    public function limitsDaysAhead(): bool
+    {
+        return in_array($this, [
+            self::CAR_RESTRICTIONS,
+            self::CAR_MAINTENANCE_RESTRICTIONS,
+            self::BARBER_ADVANCE_TIME,
+            self::TRANSPORTATION_MINIMUM_ADVANCE_DAYS,
+            self::OUT_UNIT_FOOD_RESTRICTIONS,
+            self::IN_UNIT_FOOD_RESTRICTIONS,
+        ], true);
+    }
+
+    public static function noticeDays(?array $value): ?int
     {
         $limit = $value['bookings_limit_time'] ?? null;
 
-        return $limit === null ? null : (int) $limit * ($this === self::BARBER_ADVANCE_TIME ? 1 : 24);
+        return $limit === null ? null : (int) $limit;
     }
 
-    public function noticeText(int $hours): string
+    public static function noticeHours(?array $value): ?int
     {
-        if ($this === self::BARBER_ADVANCE_TIME) {
-            return "{$hours} שעות";
-        }
+        $days = self::noticeDays($value);
 
-        $days = intdiv($hours, 24);
+        return $days === null ? null : $days * 24;
+    }
 
+    public static function noticeText(int $days): string
+    {
         return $days === 1 ? 'יום אחד' : "{$days} ימים";
     }
 
@@ -429,7 +445,7 @@ enum SystemReferenceEnum
             'start_time' => 'שעת התחלה',
             'end_time' => 'שעת סיום',
             'contact_phone' => 'מספר טלפון',
-            'bookings_limit_time' => 'מספר שעות',
+            'bookings_limit_time' => 'מספר ימים שלא ניתן להזמין מראש',
             'limit_images' => 'מספר תמונות',
             'haircut_time' => 'זמן תספורת',
             'advance_month' => 'מספר חודשים',

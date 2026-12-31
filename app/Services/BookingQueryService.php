@@ -9,6 +9,7 @@ use App\Enums\BookingStageEnum;
 use App\Enums\BookingTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\StatusBookingEnum;
+use App\Enums\SupplierDetailEnum;
 use App\Http\Resources\BookingResource;
 use App\Models\AuditLog;
 use App\Models\Booking;
@@ -39,6 +40,7 @@ class BookingQueryService
     public function __construct(
         private readonly TargetClockService $targetClock,
         private readonly BookingViewService $views,
+        private readonly SupplierDetailService $supplierDetails,
     ) {
     }
 
@@ -183,6 +185,7 @@ class BookingQueryService
             'progress' => app(ProgressService::class)->progress($booking),
             'passed_stations' => $booking->passedStations(),
             'handler_fields' => $route === null ? [] : $this->handlerFields($booking, $scope),
+            'supplier_details' => $this->supplierDetails->forManager($scope, $booking),
             'sync' => [
                 'ext_status_id' => $booking->ext_status_id,
                 'ext_status_label' => $booking->ext_status_id ? ($statusLabels[$booking->ext_status_id] ?? null) : null,
@@ -208,6 +211,7 @@ class BookingQueryService
         $conflicts = $this->openConflictIds($bookings->modelKeys());
         $targets = $this->targetClock->states($bookings);
         $seen = $this->views->seenIds($scope->user, $bookings->modelKeys());
+        $missingDetails = $this->supplierDetails->missingToClose($bookings);
 
         return $bookings->toBase()->map(fn (Booking $booking): array => $this->row(
             $booking,
@@ -215,10 +219,11 @@ class BookingQueryService
             hasConflict: isset($conflicts[$booking->id]),
             target: $targets[$booking->id] ?? null,
             isSeen: isset($seen[$booking->id]),
+            missingDetails: $missingDetails[$booking->id] ?? [],
         ))->values();
     }
 
-    private function row(Booking $booking, AccessScope $scope, bool $hasConflict, ?array $target, bool $isSeen): array
+    private function row(Booking $booking, AccessScope $scope, bool $hasConflict, ?array $target, bool $isSeen, array $missingDetails): array
     {
         $status = $booking->statusEnum();
         $bookingTypeId = (int) $booking->booking_type_id;
@@ -271,12 +276,13 @@ class BookingQueryService
             'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->isSentToApplication() ? 'synced' : 'pending')),
             'has_conflict' => $hasConflict,
             'is_seen' => $isSeen,
-            'actions' => $status->isTerminal() ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
+            'actions' => $status->isTerminal() ? [] : $this->actions($booking, $scope, $position, $bookingTypeId, $missingDetails),
         ];
     }
 
-    private function actions(Booking $booking, AccessScope $scope, StatusBookingEnum $position, int $bookingTypeId): array
+    private function actions(Booking $booking, AccessScope $scope, StatusBookingEnum $position, int $bookingTypeId, array $missingDetails): array
     {
+        $fillsDetails = $this->supplierDetails->mayFill($scope, $booking);
         $fieldIds = $scope->workflow()->hasRoute($bookingTypeId) ? $this->handlerFieldIds($bookingTypeId, (int) $booking->unit_id) : [];
         $rows = [];
 
@@ -290,6 +296,13 @@ class BookingQueryService
                 $disabledReason = 'יש להקצות מטפל לפני קביעת מועד התחקיר';
             }
 
+            $missing = $action['status'] === StatusBookingEnum::COMPLETED ? $missingDetails : [];
+
+            if ($missing !== [] && !$fillsDetails) {
+                $enabled = false;
+                $disabledReason = SupplierDetailService::waitingText($missing);
+            }
+
             $rows[] = [
                 'status_id' => $action['status']->value,
                 'label' => $action['label'],
@@ -298,6 +311,8 @@ class BookingQueryService
                 'direction' => $transition?->direction ?? $action['direction'] ?? $this->genericDirection($action['status']),
                 'required_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->requiredFields))),
                 'clears_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->clearsFields))),
+                'fills_supplier_details' => $fillsDetails && SupplierDetailService::goWithMove($booking, $action['status']),
+                'missing_supplier_details' => array_map(fn (SupplierDetailEnum $detail): string => $detail->label(), $missing),
                 'enabled' => $enabled,
                 'disabled_reason' => $disabledReason,
             ];
@@ -475,6 +490,7 @@ class BookingQueryService
             'status',
             'user',
             'handler:id,uuid,full_name',
+            'supplierDetails.user:id,full_name',
             'comments.user',
             'viceApprovers.user',
             'files',

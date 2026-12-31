@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Org\RankRoleGroups;
 use App\Enums\BookingTypeEnum;
 use App\Enums\HttpStatusCodeEnum;
 use App\Enums\PermissionEnum;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Spatie\Permission\Models\Permission;
 
 class VaticanSyncService
@@ -35,6 +37,7 @@ class VaticanSyncService
         private readonly UserService $users,
         private readonly OpenBookingCancellationService $openBookings,
         private readonly AuditService $audit,
+        private readonly RolesByRankService $rolesByRank,
     ) {
     }
 
@@ -134,12 +137,12 @@ class VaticanSyncService
         }
     }
 
-    public function applySlice(string $kind, array $rows, array &$counts, ?Unit $unit = null): void
+    public function applySlice(string $kind, array $rows, array &$counts, ?Unit $unit = null, ?RankRoleGroups $groups = null, ?User $startedBy = null): void
     {
         match ($kind) {
             'units' => $this->saveUnits($rows, $counts),
             'ranks' => $this->saveRanks($rows, $counts),
-            'users' => $this->savePeople($rows, $counts, $unit),
+            'users' => $this->savePeople($rows, $counts, $unit, $groups, $startedBy),
         };
     }
 
@@ -278,11 +281,50 @@ class VaticanSyncService
         }
 
         $this->changes = [];
+        $rows = $this->onceEach($people);
 
-        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'restored' => 0, 'moved' => 0, 'unchanged' => 0, 'skipped' => 0, 'deleted' => 0, 'canceled_bookings' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0], 'rows' => array_values($people), 'unit' => $unit];
+        return ['ok' => true, 'message' => '', 'counts' => ['created' => 0, 'updated' => 0, 'restored' => 0, 'moved' => 0, 'unchanged' => 0, 'skipped' => 0, 'deleted' => 0, 'canceled_bookings' => 0, 'car_booking_granted' => 0, 'unknown_rank' => 0, 'merged' => count($people) - count($rows)], 'rows' => $rows, 'unit' => $unit];
     }
 
-    private function savePeople(array $people, array &$counts, Unit $unit): void
+    private function onceEach(array $people): array
+    {
+        $rows = [];
+        $placeOf = [];
+
+        foreach ($people as $person) {
+            $keys = [];
+            $place = null;
+
+            foreach (['personal_number', 'personal_id'] as $column) {
+                if (!blank($person[$column] ?? null)) {
+                    $keys[] = $key = "{$column}:{$person[$column]}";
+                    $place ??= $placeOf[$key] ?? null;
+                }
+            }
+
+            $place ??= count($rows);
+            $rows[$place] = isset($rows[$place]) ? $this->oneOf($rows[$place], $person) : $person;
+
+            foreach ($keys as $key) {
+                $placeOf[$key] = $place;
+            }
+        }
+
+        return $rows;
+    }
+
+    private function oneOf(array $first, array $second): array
+    {
+        [$kept, $other] = Rank::isLeading($first['rank']) && !Rank::isLeading($second['rank']) ? [$first, $second] : [$second, $first];
+
+        foreach ($other as $column => $value) {
+            $kept[$column] ??= $value;
+        }
+
+        return $kept;
+    }
+
+    private function savePeople(array $people, array &$counts, Unit $unit, ?RankRoleGroups $groups = null, ?User $startedBy = null): void
     {
         $ranks = Rank::query()->get()->keyBy('vatican_id');
         $unknownRanks = [];
@@ -302,10 +344,15 @@ class VaticanSyncService
             }
 
             try {
-                [$action, $carBooking, $canceled] = DB::transaction(fn (): array => $this->upsertPerson($person, $unit, $rank));
+                [$action, $carBooking, $canceled, $byRank] = DB::transaction(fn (): array => $this->upsertPerson($person, $unit, $rank, $groups, $startedBy));
                 $counts[$action]++;
                 $counts['car_booking_granted'] += $carBooking ? 1 : 0;
                 $counts['canceled_bookings'] += $canceled;
+
+                if ($groups !== null) {
+                    $counts['roles_given'] = ($counts['roles_given'] ?? 0) + ($byRank['given'] ? 1 : 0);
+                    $counts['roles_refused'] = ($counts['roles_refused'] ?? 0) + ($byRank['refused'] ? 1 : 0);
+                }
             } catch (\Throwable $e) {
                 Log::error("vatican:sync-users: person {$person['personal_number']} was not saved: " . $e->getMessage());
                 $counts['skipped']++;
@@ -352,12 +399,14 @@ class VaticanSyncService
         return $linked;
     }
 
-    private function upsertPerson(array $person, Unit $unit, ?Rank $rank): array
+    private function upsertPerson(array $person, Unit $unit, ?Rank $rank, ?RankRoleGroups $groups, ?User $startedBy): array
     {
         $user = User::query()->where('personal_number', $person['personal_number'])->first()
             ?? ($person['personal_id'] !== null ? User::query()->where('personal_id', $person['personal_id'])->first() : null);
+        $byRank = ['given' => false, 'refused' => false];
 
         if ($user === null) {
+            $group = $groups?->groupOf($rank?->id);
             $user = User::create([
                 'personal_number' => $person['personal_number'],
                 'personal_id' => $this->freeOrNull('personal_id', $person['personal_id'], null),
@@ -369,14 +418,21 @@ class VaticanSyncService
                 'is_deleted' => false,
             ]);
             $user->assignRole(RoleEnum::USER->value);
-            $this->users->grantRequesterPermissions($user, [BookingTypeEnum::CAR_BOOKING]);
+            $this->users->grantRequesterPermissions($user, $this->notByDefault($groups, $group));
+            $byRank = $group === null ? $byRank : $this->rolesByRank->give($user, $group, enters: true, startedBy: $startedBy);
             $carBooking = $this->grantCarBookingByRank($user, $rank);
             $this->record('created', $user, null);
 
-            return ['created', $carBooking, 0];
+            return ['created', $carBooking, 0, $byRank];
         }
 
         $before = $this->snapshot($user);
+
+        if ($this->staysWithItsLeadingRank($user, $person['rank'], $unit)) {
+            $this->record('unchanged', $user, $before);
+
+            return ['unchanged', false, 0, $byRank];
+        }
         $wasDeleted = (bool) $user->is_deleted;
 
         foreach (['full_name', 'phone'] as $column) {
@@ -411,24 +467,56 @@ class VaticanSyncService
         $dirty = $user->isDirty();
         $user->save();
 
-        $canceled = $this->settleIn($user, $unit, $fromUnitId, $fromDepartmentId);
+        $rankNow = $rank ?? $user->rank()->first();
+        $group = $user->isSuperAdmin() ? null : $groups?->groupOf($rankNow?->id);
+        $enters = $fromUnitId !== (int) $unit->id || $user->roles()->doesntExist();
 
-        $carBooking = $this->grantCarBookingByRank($user, $rank ?? $user->rank()->first());
+        $canceled = $this->settleIn($user, $unit, $fromUnitId, $fromDepartmentId, $this->notByDefault($groups, $group));
+
+        if ($group !== null && ($enters || $groups->reachesEverybody())) {
+            $byRank = $this->rolesByRank->give($user, $group, $enters, $startedBy);
+        }
+
+        $carBooking = $this->grantCarBookingByRank($user, $rankNow);
 
         if ($wasDeleted) {
             $user->markRolesChanged();
             $this->record('restored', $user, $before);
 
-            return ['restored', $carBooking, $canceled];
+            return ['restored', $carBooking, $canceled, $byRank];
         }
 
-        $action = $moved ? 'moved' : ($dirty || $carBooking ? 'updated' : 'unchanged');
+        $action = $moved ? 'moved' : ($dirty || $carBooking || $byRank['given'] ? 'updated' : 'unchanged');
         $this->record($action, $user, $before);
 
-        return [$action, $carBooking, $canceled];
+        return [$action, $carBooking, $canceled, $byRank];
     }
 
-    private function settleIn(User $user, Unit $unit, ?int $fromUnitId, ?int $fromDepartmentId): int
+    private function notByDefault(?RankRoleGroups $groups, ?array $group): array
+    {
+        return [BookingTypeEnum::CAR_BOOKING, ...($group === null ? [] : $groups->decidedBookingTypeIds())];
+    }
+
+    private function staysWithItsLeadingRank(User $user, ?array $listedRank, Unit $unit): bool
+    {
+        if ($user->is_deleted || $user->unit_id === null || (int) $user->unit_id === (int) $unit->id || Rank::isLeading($listedRank)) {
+            return false;
+        }
+
+        if ((string) $user->rank?->vatican_id !== Rank::LEADING_VATICAN_ID) {
+            return false;
+        }
+
+        $next = $this->whereToNext($user, $unit);
+
+        if ($next === null) {
+            throw new RuntimeException('Vatican could not say in which unit this person has the leading rank; left as is until the next run.');
+        }
+
+        return $next instanceof Unit && (int) $next->id === (int) $user->unit_id;
+    }
+
+    private function settleIn(User $user, Unit $unit, ?int $fromUnitId, ?int $fromDepartmentId, array $notByDefault = [BookingTypeEnum::CAR_BOOKING]): int
     {
         $moved = $fromUnitId !== null && $fromUnitId !== (int) $unit->id;
         $canceled = $moved ? $this->openBookings->cancelOfWhoMoved($user, $unit) : [];
@@ -438,17 +526,17 @@ class VaticanSyncService
         }
 
         if ($moved) {
-            $this->resetToPlainUser($user, $unit, $fromUnitId, $fromDepartmentId, $canceled);
+            $this->resetToPlainUser($user, $unit, $fromUnitId, $fromDepartmentId, $canceled, $notByDefault);
         } elseif ($user->roles()->doesntExist()) {
-            $this->users->ensureUserRole($user, [BookingTypeEnum::CAR_BOOKING]);
+            $this->users->ensureUserRole($user, $notByDefault);
         } elseif ($fromUnitId === null && $user->hasRole(RoleEnum::USER->toSpatieRoleName())) {
-            $this->users->grantRequesterPermissions($user, [BookingTypeEnum::CAR_BOOKING]);
+            $this->users->grantRequesterPermissions($user, $notByDefault);
         }
 
         return count($canceled);
     }
 
-    private function resetToPlainUser(User $user, Unit $unit, int $fromUnitId, ?int $fromDepartmentId, array $canceled): void
+    private function resetToPlainUser(User $user, Unit $unit, int $fromUnitId, ?int $fromDepartmentId, array $canceled, array $notByDefault): void
     {
         $roles = $user->getRoleNames()->sort()->values()->all();
         $permissions = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
@@ -456,7 +544,7 @@ class VaticanSyncService
 
         $user->syncPermissions([]);
         $user->syncRoles([RoleEnum::USER->value]);
-        $granted = $this->users->grantRequesterPermissions($user, [BookingTypeEnum::CAR_BOOKING]);
+        $granted = $this->users->grantRequesterPermissions($user, $notByDefault);
         $user->markRolesChanged();
 
         $this->audit->record([
@@ -779,10 +867,21 @@ class VaticanSyncService
         $knownIds = User::query()->whereIn('personal_id', $ids)->pluck('personal_id')->map(fn ($n): string => (string) $n)->flip();
         $existing = count(array_filter($valid, fn (array $person): bool => isset($knownNumbers[(string) $person['personal_number']])
             || ($person['personal_id'] !== null && isset($knownIds[(string) $person['personal_id']]))));
+        $listed = $this->withTheirUsers($valid);
+        $stopAsking = now()->addSeconds(self::PREVIEW_ASKS_SECONDS);
+        $staying = [];
+
+        foreach ($listed as ['person' => $person, 'user' => $user]) {
+            if ($user !== null && now()->lessThan($stopAsking) && $this->staysOnPreview($user, $person['rank'], $unit)) {
+                $staying[] = (int) $user->id;
+            }
+        }
+
         $moved = User::query()
             ->where(fn (Builder $query) => $query->whereIn('personal_number', $numbers)->orWhereIn('personal_id', $ids))
             ->whereNotNull('unit_id')
             ->where('unit_id', '!=', $unit->id)
+            ->whereNotIn('id', $staying)
             ->pluck('id')
             ->all();
         $canceled = $this->openBookings->openOf($moved)->count();
@@ -797,7 +896,6 @@ class VaticanSyncService
 
         $retired = [];
         $asked = ['moved_away' => 0, 'unit_not_sent' => 0, 'unanswered' => 0, 'unchecked' => 0];
-        $stopAsking = now()->addSeconds(self::PREVIEW_ASKS_SECONDS);
 
         foreach ($parts as $part) {
             foreach (User::query()->whereIn('id', $part['ids'])->orderBy('id')->get() as $user) {
@@ -821,7 +919,9 @@ class VaticanSyncService
             }
         }
 
-        return ['ok' => true, 'message' => '', 'counts' => [
+        $byRank = $this->peopleByRank($listed, $staying, $unit);
+
+        return ['ok' => true, 'message' => '', 'unit' => $unit, 'ranks' => $byRank['ranks'], 'counts' => [
             'total' => count($plan['rows']),
             'created' => count($valid) - $existing,
             'existing' => $existing,
@@ -830,7 +930,69 @@ class VaticanSyncService
             'deleted' => count($retired),
             ...$asked,
             'canceled_bookings' => $canceled + $this->openBookings->openOf($retired)->count(),
+            'merged' => $plan['counts']['merged'],
+            'unknown_rank' => $byRank['unknown'],
         ]];
+    }
+
+    private function withTheirUsers(array $people): array
+    {
+        [$numbers, $ids] = $this->listed($people);
+        $users = User::query()
+            ->where(fn (Builder $query) => $query->whereIn('personal_number', $numbers)->orWhereIn('personal_id', $ids))
+            ->with(['roles', 'rank'])
+            ->get();
+        $byNumber = $users->whereNotNull('personal_number')->keyBy('personal_number');
+        $byId = $users->whereNotNull('personal_id')->keyBy('personal_id');
+
+        return array_map(fn (array $person): array => [
+            'person' => $person,
+            'user' => $byNumber[$person['personal_number']] ?? ($person['personal_id'] === null ? null : ($byId[$person['personal_id']] ?? null)),
+        ], $people);
+    }
+
+    private function staysOnPreview(User $user, ?array $listedRank, Unit $unit): bool
+    {
+        try {
+            return $this->staysWithItsLeadingRank($user, $listedRank, $unit);
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    private function peopleByRank(array $listed, array $staying, Unit $unit): array
+    {
+        $ranks = Rank::query()->orderBy('id')->get();
+        $byVaticanId = $ranks->keyBy('vatican_id');
+        $people = [];
+        $unknown = 0;
+
+        foreach ($listed as ['person' => $person, 'user' => $user]) {
+            $rank = $this->rankOf($person['rank'], $byVaticanId);
+            $unknown += $person['rank'] !== null && $rank === null ? 1 : 0;
+
+            if ($user !== null && ($user->isSuperAdmin() || in_array((int) $user->id, $staying, true))) {
+                continue;
+            }
+
+            $rankId = (int) ($rank?->id ?? $user?->rank_id ?? RankRoleGroups::NO_RANK);
+            $isHere = $user !== null && !$user->is_deleted && (int) $user->unit_id === (int) $unit->id;
+            $people[$rankId] ??= ['new' => 0, 'existing' => 0];
+            $people[$rankId][$isHere ? 'existing' : 'new']++;
+        }
+
+        $rows = $ranks->filter(fn (Rank $rank): bool => isset($people[$rank->id]))->map(fn (Rank $rank): array => [
+            'id' => (int) $rank->id,
+            'name' => $rank->name,
+            ...$people[$rank->id],
+            'gets_car_booking' => $rank->grantsCarBooking() && $this->hasCarBooking((int) $unit->id),
+        ])->values()->all();
+
+        if (isset($people[RankRoleGroups::NO_RANK])) {
+            $rows[] = ['id' => RankRoleGroups::NO_RANK, 'name' => 'ללא דרגה', ...$people[RankRoleGroups::NO_RANK], 'gets_car_booking' => false];
+        }
+
+        return ['ranks' => $rows, 'unknown' => $unknown];
     }
 
     private function goneQuery(Unit $unit, array $rows): Builder

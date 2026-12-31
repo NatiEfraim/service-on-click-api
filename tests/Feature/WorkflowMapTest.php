@@ -99,7 +99,8 @@ class WorkflowMapTest extends ManagementTestCase
         $this->assertEqualsCanonicalizing([8, 9, 10, 19], $officer['wait_status_ids']);
         $this->assertSame([1], $officer['status_ids']);
 
-        $this->assertSame([17, 18], $decision['status_ids']);
+        // The officer's answers, and the promotions the vice approver gives in the application.
+        $this->assertSame([17, 18, 15, 16], $decision['status_ids']);
         $this->assertEqualsCanonicalizing([3, 4, 8, 9, 10, 19], array_column($decision['moves'], 'status_id'));
         $this->assertSame(['approver'], collect($decision['moves'])->whereIn('status_id', [8, 9, 10, 19])->pluck('to')->unique()->all());
 
@@ -117,9 +118,12 @@ class WorkflowMapTest extends ManagementTestCase
             $this->assertSame([], array_intersect($given, [2, 14, 15, 16, 17, 18]), "type {$bookingTypeId}");
         }
 
-        // They stay known, apart, for the bookings that still hold them.
-        $this->assertSame([15, 16], array_values(array_intersect($workflows[1]['stations'][0]['old_status_ids'], [15, 16])));
-        $this->assertSame([], array_intersect($workflows[1]['stations'][0]['status_ids'], [2, 14, 15, 16]));
+        // 15 and 16 are not old any more (2026-12-31): the vice approver promotes with them in the application, and the decision is made here.
+        $this->assertSame([15, 16], array_values(array_intersect($workflows[1]['stations'][0]['status_ids'], [2, 14, 15, 16])));
+        $this->assertSame([], $workflows[1]['stations'][0]['old_status_ids']);
+        // On the types only the website has nobody promotes: there they stay known, apart, for the bookings that still hold them.
+        $this->assertSame([15, 16], array_values(array_intersect($workflows[15]['stations'][0]['old_status_ids'], [15, 16])));
+        $this->assertSame([], array_intersect($workflows[15]['stations'][0]['status_ids'], [2, 14, 15, 16]));
     }
 
     public function test_who_may_cancel_from_the_side_of_the_requester(): void
