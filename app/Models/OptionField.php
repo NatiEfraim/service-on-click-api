@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Enums\FormFieldEnum;
 use App\Enums\SystemDomainEnum;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class OptionField extends Model
@@ -38,6 +40,28 @@ class OptionField extends Model
 
     public const MOBILE_SHARED_MAX = 10000;
     public const WEB_CREATED_FLOOR = 50001;
+
+    public const OTHER_FAULT = 'אחר';
+
+    public static function listed(Collection $options): Collection
+    {
+        return $options->sortBy(fn (OptionField $option): array => [(int) $option->isOtherFault(), (int) $option->id])->values();
+    }
+
+    private function isOtherFault(): bool
+    {
+        return $this->name === self::OTHER_FAULT && in_array((int) $this->form_field_id, self::constructionFaultFieldIds(), true);
+    }
+
+    private static function constructionFaultFieldIds(): array
+    {
+        return [
+            FormFieldEnum::CONSTRUCTION_ELECTRICITY->getFormFieldId(),
+            FormFieldEnum::CONSTRUCTION_STRUCTURE->getFormFieldId(),
+            FormFieldEnum::CONSTRUCTION_AC->getFormFieldId(),
+            FormFieldEnum::CONSTRUCTION_PLUMBING->getFormFieldId(),
+        ];
+    }
 
     public static function nextSeededIdFor(SystemDomainEnum $domain): int
     {

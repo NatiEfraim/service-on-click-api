@@ -18,7 +18,7 @@ class ImportInUnitFoodBookingXlsxCommand extends ImportBookingTypeUsersCommand
 
     protected function fileRoles(): array
     {
-        return RoleEnum::controlOfficerRoles();
+        return RoleEnum::controlOfficerRolesWithStage();
     }
 
     protected function withDepartment(): bool

@@ -20,6 +20,7 @@ enum FormFieldEnum
     case IN_UNIT_FOOD_NOTES;
     case IN_UNIT_SUPPLY_DATE;
     case IN_UNIT_SUPPLY_TIME;
+    case IN_UNIT_SUPPLY_ADDRESS;
     case IN_UNIT_CONTACT_NAME;
     case IN_UNIT_CONTACT_PHONE;
     case IN_UNIT_ADD_CONTACT_NAME;
@@ -223,6 +224,7 @@ enum FormFieldEnum
             self::IN_UNIT_FOOD_NOTES => 'food_notes_in_unit_food_booking',
             self::IN_UNIT_SUPPLY_DATE => 'supply_date_in_unit_food_booking',
             self::IN_UNIT_SUPPLY_TIME => 'supply_time_in_unit_food_booking',
+            self::IN_UNIT_SUPPLY_ADDRESS => 'supply_address_in_unit_food_booking',
             self::IN_UNIT_CONTACT_NAME => 'contact_name_in_unit_food_booking',
             self::IN_UNIT_CONTACT_PHONE => 'contact_phone_in_unit_food_booking',
             self::IN_UNIT_ADD_CONTACT_NAME => 'add_contact_name_in_unit_food_booking',
@@ -385,6 +387,7 @@ enum FormFieldEnum
             'food_notes_in_unit_food_booking' => self::IN_UNIT_FOOD_NOTES,
             'supply_date_in_unit_food_booking' => self::IN_UNIT_SUPPLY_DATE,
             'supply_time_in_unit_food_booking' => self::IN_UNIT_SUPPLY_TIME,
+            'supply_address_in_unit_food_booking' => self::IN_UNIT_SUPPLY_ADDRESS,
             'contact_name_in_unit_food_booking' => self::IN_UNIT_CONTACT_NAME,
             'contact_phone_in_unit_food_booking' => self::IN_UNIT_CONTACT_PHONE,
             'add_contact_name_in_unit_food_booking' => self::IN_UNIT_ADD_CONTACT_NAME,

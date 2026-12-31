@@ -29,18 +29,50 @@ class WorkflowTest extends TestCase
         return array_map(fn (array $action): int => $action['status']->value, ($workflow ?? $this->workflow)->availableActions($from, $permissions, $bookingTypeId, $hold));
     }
 
-    public function test_the_vice_approver_answers_first_and_cannot_approve_finally(): void
+    public function test_the_vice_approver_and_the_approver_stand_at_one_station_and_each_decides_finally(): void
     {
-        $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1'], 1));
-        $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED, ['vice_approver_1'], 1));
+        $decision = [['status' => S::APPROVED, 'label' => 'אישור סופי'], ['status' => S::REJECTED, 'label' => 'דחייה סופית']];
+
+        foreach (['vice_approver_1', 'approver_1', 'admin_1'] as $permission) {
+            $this->assertSame($decision, $this->workflow->availableActions(S::RECEIVED, [$permission], 1), $permission);
+            $this->assertSame([5, 7], $this->targets(S::APPROVED, [$permission], 1), "{$permission} closes or cancels it once it is approved");
+
+            // Nobody passes a request on to a second answer any more (15 / 16).
+            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::VICE_APPROVER_APPROVED, [$permission], 1), $permission);
+            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::VICE_APPROVER_REJECTED, [$permission], 1), $permission);
+        }
+
+        $this->assertSame([RoleEnum::VICE_APPROVER, RoleEnum::APPROVER], BookingStageEnum::APPROVER->actingRoles());
+        $this->assertSame([RoleEnum::VICE_APPROVER, RoleEnum::APPROVER], BookingStageEnum::REALIZATION->actingRoles());
+    }
+
+    public function test_a_final_answer_is_the_vice_approvers_only_when_they_have_no_higher_role_on_the_type(): void
+    {
+        $answer = fn (S $status, array $permissions, int $typeId = 1): ?bool => Workflow::viceApproverAnswer($status, $permissions, $typeId);
+
+        $this->assertTrue($answer(S::APPROVED, ['vice_approver_1']));
+        $this->assertFalse($answer(S::REJECTED, ['vice_approver_1', 'user_1', 'approver_2']));
+
+        foreach ([['approver_1'], ['admin_1'], ['vice_approver_1', 'approver_1'], ['vice_approver_1', 'admin_1'], ['vice_approver_2'], ['transportation_control_officer_1'], []] as $permissions) {
+            $this->assertNull($answer(S::APPROVED, $permissions), implode('+', $permissions));
+            $this->assertNull($answer(S::REJECTED, $permissions), implode('+', $permissions));
+        }
+
+        // Closing, canceling and waiting are not an answer; the statuses of the old route and of the barber speak for themselves.
+        foreach ([S::RECEIVED, S::COMPLETED, S::CANCELED_BY_APPROVER, S::WAITING_FOR_EXTERNAL_PARTY, S::PENDING_FILE, S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED] as $status) {
+            $this->assertNull($answer($status, ['vice_approver_1']), $status->name);
+        }
+
+        $this->assertSame([true, false], [$answer(S::VICE_APPROVER_APPROVED, []), $answer(S::VICE_APPROVER_REJECTED, [])]);
+        $this->assertSame([true, false], [$answer(S::APPROVED_BY_BARBER, ['barber_5'], 5), $answer(S::CANCELED_BY_BARBER, ['barber_5'], 5)]);
     }
 
     public function test_the_domain_handler_of_an_infosec_type_holds_the_whole_route(): void
     {
         foreach ([['infosec_officer_15', 15], ['infosec_officer_16', 16]] as [$permission, $typeId]) {
-            // The one answer, then the closing: nothing is passed on to a stage nobody holds (15 / 16).
+            // The one answer, then the closing.
             $this->assertSame([3, 4], $this->targets(S::RECEIVED, [$permission], $typeId), $permission);
-            // A request left at the old stages of the chain waits for them too, so none is stranded.
+            // A request left at the old statuses 15 / 16 waits for them too, so none is stranded.
             $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, [$permission], $typeId), $permission);
             $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_REJECTED, [$permission], $typeId), $permission);
             $this->assertSame([5, 7], $this->targets(S::APPROVED, [$permission], $typeId), $permission);
@@ -50,7 +82,7 @@ class WorkflowTest extends TestCase
             }
 
             // The stages stay the generic ones, so no screen needs a new one.
-            $this->assertSame(BookingStageEnum::VICE_APPROVER, $this->workflow->stageOf(S::RECEIVED, $typeId));
+            $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::RECEIVED, $typeId));
             $this->assertSame(BookingStageEnum::REALIZATION, $this->workflow->stageOf(S::APPROVED, $typeId));
         }
 
@@ -65,10 +97,11 @@ class WorkflowTest extends TestCase
         $this->assertNotNull(Workflow::validateComment(S::CANCELED_BY_APPROVER, ''));
         $this->assertNull(Workflow::validateComment(S::APPROVED, ''));
 
-        // The admin of a type (the super admin on every type) keeps the whole chain, the passing-on moves included.
-        $this->assertSame([15, 16, 3, 4], $this->targets(S::RECEIVED, ['admin_15'], 15));
+        // The admin of a type (the super admin on every type) decides the same way.
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['admin_15'], 15));
         // The officer's turn is not a vice approver's or an approver's elsewhere: on a car the permission is just another name.
-        $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1', 'infosec_officer_15'], 1));
+        $this->assertSame([], $this->targets(S::RECEIVED, ['infosec_officer_15'], 1));
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['vice_approver_1', 'infosec_officer_15'], 1));
     }
 
     public function test_a_booking_that_waits_for_an_external_party_keeps_the_moves_of_its_stage(): void
@@ -78,7 +111,7 @@ class WorkflowTest extends TestCase
         $food = ['out_unit_food_control_officer_10', 'vice_approver_10', 'approver_10'];
 
         // $from is where the booking is parked, 19 the hold it is on: the moves of that stage without 19 itself.
-        foreach ([[S::RECEIVED, [[17, 18], [15, 16], [3, 4]]], [S::CONTROL_OFFICER_APPROVED, [[], [15, 16], [3, 4]]], [S::VICE_APPROVER_APPROVED, [[], [], [3, 4]]]] as [$parked, $expected]) {
+        foreach ([[S::RECEIVED, [[17, 18], [3, 4], [3, 4]]], [S::CONTROL_OFFICER_APPROVED, [[], [3, 4], [3, 4]]], [S::VICE_APPROVER_APPROVED, [[], [3, 4], [3, 4]]]] as [$parked, $expected]) {
             foreach ($food as $index => $permission) {
                 $this->assertSame($expected[$index], $this->targets($parked, [$permission], 10, $workflow, $wait), "{$permission} at {$parked->name}");
             }
@@ -89,69 +122,75 @@ class WorkflowTest extends TestCase
         $this->assertSame([17, 18, 8, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow));
         $this->assertSame([17, 18, 9, 10, 19], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, $workflow, S::PENDING_FILE));
 
-        // A type that stands at 19 itself (no control officer) is the approver's alone.
-        $this->assertSame([], $this->targets($wait, ['vice_approver_11'], 11, $workflow));
-        $this->assertSame([3, 4], $this->targets($wait, ['approver_11'], 11, $workflow));
+        // A type without a control officer waits at the station of the decision, for both of its people.
+        foreach (['vice_approver_11', 'approver_11'] as $permission) {
+            $this->assertSame([3, 4, 19], $this->targets(S::RECEIVED, [$permission], 11, $workflow), $permission);
+            $this->assertSame([3, 4], $this->targets(S::RECEIVED, [$permission], 11, $workflow, $wait), $permission);
+        }
     }
 
-    public function test_the_approver_decides_once_the_vice_approver_has_answered(): void
+    public function test_a_request_left_at_the_old_statuses_of_the_vice_approver_waits_for_the_same_two_people(): void
     {
-        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_1'], 1));
-        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_REJECTED, ['approver_1'], 1));
-        $this->assertSame([5, 7], $this->targets(S::APPROVED, ['approver_1'], 1));
+        foreach ([S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::PROCESSING] as $old) {
+            $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf($old, 1), $old->name);
+            $this->assertSame([3, 4], $this->targets($old, ['approver_1'], 1), $old->name);
+            $this->assertSame([3, 4], $this->targets($old, ['vice_approver_1'], 1), $old->name);
+        }
     }
 
-    public function test_the_approver_and_the_admin_decide_finally_from_every_stage_below_them(): void
+    public function test_whoever_decides_may_decide_from_every_status_before_the_decision(): void
     {
-        // The vice approver's stage on a car (received, and what the control officer left behind) and the control officer's stage on a transport.
+        // The station of the decision on a car (received, and what the control officer left behind) and the control officer's station on a transport.
         $stages = [[S::RECEIVED, 1], [S::PROCESSING_BY_CONTROL_OFFICER, 1], [S::RECEIVED, 8], [S::CONTROL_OFFICER_APPROVED, 8], [S::CONTROL_OFFICER_REJECTED, 8]];
 
         foreach ($stages as [$from, $bookingTypeId]) {
-            foreach (['approver_', 'admin_'] as $role) {
+            foreach (['vice_approver_', 'approver_', 'admin_'] as $role) {
                 foreach ([S::APPROVED, S::REJECTED] as $decision) {
                     $this->assertTrue($this->workflow->canChangeTo($from, $decision, [$role . $bookingTypeId], $bookingTypeId), "{$role}{$bookingTypeId} from {$from->name} to {$decision->name}");
                 }
             }
         }
 
-        // Two moves, labeled as at the approver's own stage, and no status of the skipped stages in between: the approval goes to the realization
-        // stage and the rejection closes the booking.
+        // The same words from both stations, and nothing in between: the approval goes to the realization and the rejection closes the booking.
         $decision = [['status' => S::APPROVED, 'label' => 'אישור סופי'], ['status' => S::REJECTED, 'label' => 'דחייה סופית']];
-        $this->assertSame($decision, $this->workflow->availableActions(S::RECEIVED, ['approver_1'], 1));
-        $this->assertSame($decision, $this->workflow->availableActions(S::RECEIVED, ['approver_8'], 8));
-        $this->assertSame($decision, $this->workflow->availableActions(S::CONTROL_OFFICER_APPROVED, ['approver_8'], 8));
+        $this->assertSame($decision, array_slice($this->workflow->availableActions(S::RECEIVED, ['approver_8'], 8), 0, 2));
+        $this->assertSame($decision, array_slice($this->workflow->availableActions(S::CONTROL_OFFICER_APPROVED, ['approver_8'], 8), 0, 2));
         $this->assertSame(BookingStageEnum::REALIZATION, $this->workflow->stageOf(S::APPROVED, 1));
         $this->assertSame(BookingStageEnum::CLOSED, $this->workflow->stageOf(S::REJECTED, 1));
     }
 
-    public function test_the_skip_is_only_the_final_decision_and_only_for_the_approver_and_the_admin(): void
+    public function test_before_the_decision_nothing_of_the_stations_after_it_is_offered_and_the_control_officer_never_decides(): void
     {
-        foreach (['approver_1', 'admin_1'] as $permission) {
-            // Not the other moves of the approver's later stages: completing and canceling need an approved booking, the barber's mark too.
+        foreach (['vice_approver_1', 'approver_1', 'admin_1'] as $permission) {
+            // Completing and canceling need an approved booking, the barber's mark is of another type.
             $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::COMPLETED, [$permission], 1));
             $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_APPROVER, [$permission], 1), $permission . ': canceling is for an approved booking');
             $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED_BY_BARBER, [$permission], 1));
             $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_USER, [$permission], 1));
         }
 
-        // The supplier holds of a transportation stay with the stage's own role (and the approver at its stage): skipping is the decision only.
+        // Each of the three may also let a transportation wait for the supplier, from both stations.
         foreach ([S::PENDING_FILE, S::PENDING_PROCESSING, S::PENDING_APPROVED] as $hold) {
-            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $hold, ['approver_8'], 8), 'the approver does not put it on hold from the control officer stage');
+            foreach (['vice_approver_8', 'approver_8', 'admin_8'] as $permission) {
+                $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, $hold, [$permission], 8), "{$permission} {$hold->name}");
+                $this->assertTrue($this->workflow->canChangeTo(S::CONTROL_OFFICER_APPROVED, $hold, [$permission], 8), "{$permission} {$hold->name}");
+            }
         }
 
-        // The handlers have no final say: the vice approver decides the stage they own, the control officer the one before.
+        // The control officer has no final say, and the approver and the vice approver do not answer in the control officer's name.
         foreach ([S::APPROVED, S::REJECTED] as $decision) {
-            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $decision, ['vice_approver_1'], 1));
-            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $decision, ['vice_approver_8'], 8));
             $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $decision, ['transportation_control_officer_8'], 8));
-            $this->assertFalse($this->workflow->canChangeTo(S::CONTROL_OFFICER_APPROVED, $decision, ['vice_approver_8'], 8));
+        }
+
+        foreach ([S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED] as $answer) {
+            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $answer, ['vice_approver_8', 'approver_8'], 8));
+            $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, $answer, ['admin_8'], 8));
         }
 
         // Per booking type; nothing for a person without a role in it.
         $this->assertSame([], $this->targets(S::RECEIVED, ['approver_2', 'admin_2', 'user_1'], 1));
 
-        // No skip once the booking is past the stages below the approver: its own stage, then the realization, then nothing.
-        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['approver_1'], 1));
+        // After the decision the realization, then nothing.
         $this->assertSame([5, 7], $this->targets(S::APPROVED, ['approver_1'], 1));
         $this->assertSame([], $this->targets(S::COMPLETED, ['approver_1', 'admin_1'], 1));
         $this->assertSame([], $this->targets(S::REJECTED, ['approver_1', 'admin_1'], 1));
@@ -186,13 +225,12 @@ class WorkflowTest extends TestCase
 
     public function test_the_admin_holds_every_turn_of_the_type_they_administer(): void
     {
-        // The same moves as whoever's turn it is: vice approver, approver and (in transportation) control officer, then the final decision (3, 4)
-        // that skips the stages below the approver.
-        $this->assertSame([15, 16, 3, 4], $this->targets(S::RECEIVED, ['admin_1'], 1));
+        // The same moves as whoever's turn it is: the control officer's (in transportation) and the final decision (3, 4).
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['admin_1'], 1));
         $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, ['admin_1'], 1));
         $this->assertSame([5, 7], $this->targets(S::APPROVED, ['admin_1'], 1));
         $this->assertSame([17, 18, 8, 9, 10, 3, 4], $this->targets(S::RECEIVED, ['admin_8'], 8));
-        $this->assertSame([15, 16, 8, 9, 10, 3, 4], $this->targets(S::CONTROL_OFFICER_APPROVED, ['admin_8'], 8));
+        $this->assertSame([3, 4, 8, 9, 10], $this->targets(S::CONTROL_OFFICER_APPROVED, ['admin_8'], 8));
         $this->assertSame([3, 4, 8, 10], $this->targets(S::PENDING_PROCESSING, ['admin_8'], 8));
 
         // An appointment of the barber: the admin approves or cancels it, and may cancel it after the approval too.
@@ -202,8 +240,8 @@ class WorkflowTest extends TestCase
 
     public function test_the_admin_is_strongest_in_the_roles_but_cannot_act_for_the_requester_or_on_a_closed_booking(): void
     {
-        $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED, ['admin_1'], 1), 'may skip the vice approver');
-        $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, S::REJECTED, ['admin_1'], 1), 'and reject without waiting for the vice approver');
+        $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, S::APPROVED, ['admin_1'], 1), 'decides for the people of the domain');
+        $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, S::REJECTED, ['admin_1'], 1), 'and rejects too');
         $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, S::CANCELED_BY_USER, ['admin_1'], 1), 'the requester cancels in the app');
 
         foreach ([S::REJECTED, S::COMPLETED, S::CANCELED_BY_APPROVER, S::CANCELED_BY_USER] as $closed) {
@@ -215,50 +253,37 @@ class WorkflowTest extends TestCase
         $this->assertSame([], $this->targets(S::RECEIVED, ['admin_1'], 2));
     }
 
-    public function test_a_person_with_two_roles_on_one_type_acts_on_each_own_turn(): void
+    public function test_a_person_with_both_roles_on_one_type_gets_each_button_once(): void
     {
         $permissions = ['approver_1', 'vice_approver_1'];
 
-        // The turn's own buttons first, then the approver's final decision.
-        $this->assertSame([15, 16, 3, 4], $this->targets(S::RECEIVED, $permissions, 1));
-        $this->assertSame([3, 4], $this->targets(S::VICE_APPROVER_APPROVED, $permissions, 1));
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, $permissions, 1));
+        $this->assertSame([5, 7], $this->targets(S::APPROVED, $permissions, 1));
     }
 
     public function test_transportation_starts_at_the_control_officer_who_may_also_put_it_on_hold(): void
     {
         $this->assertSame([17, 18, 8, 9, 10], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8));
-        // At that stage the approver and the admin of the type may decide finally, the vice approver may take the booking over (own test below),
-        // and the control officer has no say on a car.
-        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['approver_8'], 8));
+        // The people of the decision do not have to wait for the control officer (own test below), who has no say on a car.
+        $this->assertSame([3, 4, 8, 9, 10], $this->targets(S::RECEIVED, ['approver_8'], 8));
         $this->assertSame([], $this->targets(S::RECEIVED, ['transportation_control_officer_1'], 1));
     }
 
-    public function test_the_vice_approver_takes_a_transportation_booking_over_from_the_control_officer(): void
+    public function test_the_people_of_the_decision_may_answer_a_transportation_before_the_control_officer(): void
     {
-        // Waiting at the control officer: the vice approver gets exactly the buttons of their own stage (answer, pass on, hold), skipping 17 / 18.
-        $this->assertSame([15, 16, 8, 9, 10], $this->targets(S::RECEIVED, ['vice_approver_8'], 8));
-        $this->assertSame(
-            $this->workflow->availableActions(S::CONTROL_OFFICER_APPROVED, ['vice_approver_8'], 8),
-            $this->workflow->availableActions(S::RECEIVED, ['vice_approver_8'], 8),
-            'the same buttons, with the same labels, as at their own stage'
-        );
+        foreach (['vice_approver_8', 'approver_8'] as $permission) {
+            // Waiting at the control officer: exactly the buttons of their own station, skipping 17 / 18.
+            $this->assertSame([3, 4, 8, 9, 10], $this->targets(S::RECEIVED, [$permission], 8), $permission);
+            $this->assertSame(
+                $this->workflow->availableActions(S::CONTROL_OFFICER_APPROVED, [$permission], 8),
+                $this->workflow->availableActions(S::RECEIVED, [$permission], 8),
+                "{$permission}: the same buttons, with the same labels, as at their own station"
+            );
 
-        foreach ([S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED] as $answer) {
-            $this->assertTrue($this->workflow->canChangeTo(S::RECEIVED, $answer, ['vice_approver_8'], 8));
+            // Correcting a date or a time stays with the control officer, whose turn it is.
+            $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, [$permission], 8), $permission);
         }
 
-        // Not the control officer's own answer, and not the final decision: that is the approver's.
-        foreach ([S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED, S::APPROVED, S::REJECTED] as $other) {
-            $this->assertFalse($this->workflow->canChangeTo(S::RECEIVED, $other, ['vice_approver_8'], 8), $other->name);
-        }
-
-        // Correcting a date or a time stays with the control officer, whose turn it is.
-        $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['vice_approver_8'], 8));
-
-        // Only where there is a control officer stage to take over, and never above their own stage.
-        $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1'], 1), 'a car: their own stage, nothing more');
-        $this->assertSame([], $this->targets(S::VICE_APPROVER_APPROVED, ['vice_approver_8'], 8));
-        $this->assertSame([], $this->targets(S::PENDING_FILE, ['vice_approver_8'], 8));
         $this->assertSame([], $this->targets(S::RECEIVED, ['vice_approver_1'], 8), 'the permission is per booking type');
 
         // The control officer does not reach above their stage either.
@@ -268,60 +293,69 @@ class WorkflowTest extends TestCase
 
     public function test_a_move_two_roles_offer_is_listed_once(): void
     {
-        // An admin who is also a vice approver: the holds are the control officer's and the vice approver's, the answers of both, the decision of the approver.
+        // An admin who is also a vice approver: the waits are offered by both stations, the answers of the control officer and the decision once each.
         $targets = $this->targets(S::RECEIVED, ['admin_8', 'vice_approver_8'], 8);
 
-        $this->assertSame([17, 18, 8, 9, 10, 15, 16, 3, 4], $targets);
+        $this->assertSame([17, 18, 8, 9, 10, 3, 4], $targets);
         $this->assertSame(array_values(array_unique($targets)), $targets);
-        $this->assertSame([17, 18, 8, 9, 10, 15, 16], $this->targets(S::RECEIVED, ['transportation_control_officer_8', 'vice_approver_8'], 8));
+        $this->assertSame([17, 18, 8, 9, 10, 3, 4], $this->targets(S::RECEIVED, ['transportation_control_officer_8', 'vice_approver_8'], 8));
     }
 
-    public function test_in_transportation_the_route_goes_control_officer_then_vice_approver_then_approver(): void
+    public function test_in_transportation_the_route_goes_control_officer_then_the_decision_then_the_realization(): void
     {
         $this->assertSame(BookingStageEnum::CONTROL_OFFICER, $this->workflow->stageOf(S::RECEIVED, 8));
-        $this->assertSame(BookingStageEnum::VICE_APPROVER, $this->workflow->stageOf(S::CONTROL_OFFICER_APPROVED, 8));
-        $this->assertSame(BookingStageEnum::VICE_APPROVER, $this->workflow->stageOf(S::CONTROL_OFFICER_REJECTED, 8));
-        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::VICE_APPROVER_APPROVED, 8));
 
-        $this->assertSame([15, 16, 8, 9, 10], $this->targets(S::CONTROL_OFFICER_APPROVED, ['vice_approver_8'], 8));
-        $this->assertSame([3, 4], $this->targets(S::CONTROL_OFFICER_APPROVED, ['approver_8'], 8), 'only by skipping the vice approver');
-        $this->assertContains(9, $this->targets(S::VICE_APPROVER_APPROVED, ['approver_8'], 8));
+        foreach ([S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED, S::VICE_APPROVER_APPROVED] as $status) {
+            $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf($status, 8), $status->name);
+            $this->assertSame([3, 4, 8, 9, 10], $this->targets($status, ['vice_approver_8'], 8), $status->name);
+            $this->assertSame([3, 4, 8, 9, 10], $this->targets($status, ['approver_8'], 8), $status->name);
+        }
 
-        // On every other type the route starts at the vice approver.
-        $this->assertSame(BookingStageEnum::VICE_APPROVER, $this->workflow->stageOf(S::RECEIVED, 11));
+        $this->assertSame(BookingStageEnum::REALIZATION, $this->workflow->stageOf(S::APPROVED, 8));
+
+        // On every other type the route starts at the decision.
+        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::RECEIVED, 11));
     }
 
-    public function test_only_the_approver_acts_while_transportation_waits_for_the_supplier(): void
+    public function test_the_waits_have_a_name_of_their_own_for_the_filter_and_the_people_of_the_decision_act_on_them(): void
     {
-        // A hold with nowhere recorded (from before the booking remembered where it was parked): its own supplier stage, the approver's.
+        $names = [[S::PENDING_FILE, BookingStageEnum::SUPPLIER_FILES], [S::PENDING_PROCESSING, BookingStageEnum::SUPPLIER_APPROVAL], [S::PENDING_APPROVED, BookingStageEnum::SUPPLIER_NUMBER], [S::WAITING_FOR_EXTERNAL_PARTY, BookingStageEnum::EXTERNAL_PARTY]];
+
+        foreach ($names as [$wait, $stage]) {
+            $this->assertSame($stage, $this->workflow->stageOf($wait, 8));
+            $this->assertTrue($stage->isWait());
+            $this->assertSame([], $this->targets($wait, ['transportation_control_officer_8'], 8), $wait->name);
+        }
+
         $this->assertSame([3, 4, 8, 10], $this->targets(S::PENDING_PROCESSING, ['approver_8'], 8));
-        $this->assertSame([], $this->targets(S::PENDING_PROCESSING, ['vice_approver_8', 'transportation_control_officer_8'], 8));
-        $this->assertSame([3, 4, 9, 10], $this->targets(S::PENDING_FILE, ['approver_8'], 8, hold: S::PENDING_FILE), 'the hold is its own position: the same');
-        $this->assertSame(BookingStageEnum::SUPPLIER_FILES, $this->workflow->stageOf(S::PENDING_FILE, 8));
+        $this->assertSame([3, 4, 8, 10], $this->targets(S::PENDING_PROCESSING, ['vice_approver_8'], 8));
+
+        foreach ([BookingStageEnum::CONTROL_OFFICER, BookingStageEnum::APPROVER, BookingStageEnum::REALIZATION, BookingStageEnum::CLOSED, BookingStageEnum::BARBER, BookingStageEnum::SERVICE_DESK_QUEUE] as $station) {
+            $this->assertFalse($station->isWait(), $station->value);
+        }
+
+        // A link or a saved filter from when the vice approver had a station of their own finds the one station both stand at now.
+        $this->assertSame(BookingStageEnum::APPROVER, BookingStageEnum::fromFilter('vice_approver'));
+        $this->assertSame(BookingStageEnum::APPROVER, BookingStageEnum::fromFilter('approver'));
+        $this->assertNull(BookingStageEnum::fromFilter('no_such_stage'));
     }
 
     public function test_a_hold_never_moves_a_transportation_booking_it_stays_with_the_stage_it_was_put_on_hold_from(): void
     {
         // Put on hold at the control officer's stage (parked at status 1): still the control officer's, with the other two holds and the same skips.
         $this->assertSame([17, 18, 9, 10], $this->targets(S::RECEIVED, ['transportation_control_officer_8'], 8, hold: S::PENDING_FILE));
-        $this->assertSame([15, 16, 9, 10], $this->targets(S::RECEIVED, ['vice_approver_8'], 8, hold: S::PENDING_FILE), 'the takeover goes on');
-        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['approver_8'], 8, hold: S::PENDING_FILE));
+        $this->assertSame([3, 4, 9, 10], $this->targets(S::RECEIVED, ['vice_approver_8'], 8, hold: S::PENDING_FILE));
+        $this->assertSame([3, 4, 9, 10], $this->targets(S::RECEIVED, ['approver_8'], 8, hold: S::PENDING_FILE));
         $this->assertSame([17, 18, 9, 10, 3, 4], $this->targets(S::RECEIVED, ['admin_8'], 8, hold: S::PENDING_FILE));
         $this->assertSame(BookingStageEnum::CONTROL_OFFICER, $this->workflow->stageOf(S::RECEIVED, 8));
 
-        // At the vice approver's stage (parked at what the control officer left, or at the old "in handling" status).
-        foreach ([S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED, S::PROCESSING_BY_CONTROL_OFFICER] as $parked) {
-            $this->assertSame([15, 16, 8, 10], $this->targets($parked, ['vice_approver_8'], 8, hold: S::PENDING_PROCESSING), $parked->name);
-            $this->assertSame([], $this->targets($parked, ['transportation_control_officer_8'], 8, hold: S::PENDING_PROCESSING), 'the control officer is done with it');
-            $this->assertSame([3, 4], $this->targets($parked, ['approver_8'], 8, hold: S::PENDING_PROCESSING));
-            $this->assertSame([15, 16, 8, 10, 3, 4], $this->targets($parked, ['admin_8'], 8, hold: S::PENDING_PROCESSING));
-        }
+        // At the station of the decision (parked at what the control officer left, at a status of the old route or at the old "in handling" ones).
+        foreach ([S::CONTROL_OFFICER_APPROVED, S::CONTROL_OFFICER_REJECTED, S::PROCESSING_BY_CONTROL_OFFICER, S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::PROCESSING] as $parked) {
+            foreach (['vice_approver_8', 'approver_8', 'admin_8'] as $permission) {
+                $this->assertSame([3, 4, 8, 10], $this->targets($parked, [$permission], 8, hold: S::PENDING_PROCESSING), "{$permission} at {$parked->name}");
+            }
 
-        // At the approver's stage.
-        foreach ([S::VICE_APPROVER_APPROVED, S::VICE_APPROVER_REJECTED, S::PROCESSING] as $parked) {
-            $this->assertSame([3, 4, 8, 9], $this->targets($parked, ['approver_8'], 8, hold: S::PENDING_APPROVED), $parked->name);
-            $this->assertSame([3, 4, 8, 9], $this->targets($parked, ['admin_8'], 8, hold: S::PENDING_APPROVED));
-            $this->assertSame([], $this->targets($parked, ['vice_approver_8', 'transportation_control_officer_8'], 8, hold: S::PENDING_APPROVED));
+            $this->assertSame([], $this->targets($parked, ['transportation_control_officer_8'], 8, hold: S::PENDING_PROCESSING), 'the control officer is done with it');
         }
     }
 
@@ -346,6 +380,7 @@ class WorkflowTest extends TestCase
         $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ['transportation_control_officer_8'], 8));
         $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['vice_approver_8'], 8));
         $this->assertTrue($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['vice_approver_8'], 8));
+        $this->assertTrue($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['approver_8'], 8));
         $this->assertFalse($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['transportation_control_officer_8'], 8));
         $this->assertTrue($this->workflow->canEditValues(S::VICE_APPROVER_APPROVED, ['approver_8'], 8));
     }
@@ -375,7 +410,7 @@ class WorkflowTest extends TestCase
         $cancel = [7, 'ביטול התור'];
 
         $this->assertSame(BookingStageEnum::BARBER, $this->workflow->stageOf(S::RECEIVED, 5));
-        $this->assertSame(RoleEnum::BARBER, BookingStageEnum::BARBER->actingRole());
+        $this->assertSame([RoleEnum::BARBER], BookingStageEnum::BARBER->actingRoles());
 
         $this->assertSame([$approve, [12, 'דחיית התור']], $this->appointmentButtons(S::RECEIVED, ['barber_5']));
         $this->assertSame([$approve, $cancel], $this->appointmentButtons(S::RECEIVED, ['approver_5']));
@@ -518,15 +553,15 @@ class WorkflowTest extends TestCase
         // Nobody holds the role for transportation in this setup: the route must not start at a stage no one can act in.
         $without = new Workflow(controlOfficerBookingTypeIds: [], transportationBookingTypeId: 8, barberBookingTypeId: 5);
 
-        $this->assertSame(BookingStageEnum::VICE_APPROVER, $without->stageOf(S::RECEIVED, 8));
-        $this->assertSame([15, 16, 8, 9, 10], $this->targets(S::RECEIVED, ['vice_approver_8'], 8, $without));
+        $this->assertSame(BookingStageEnum::APPROVER, $without->stageOf(S::RECEIVED, 8));
+        $this->assertSame([3, 4, 8, 9, 10], $this->targets(S::RECEIVED, ['vice_approver_8'], 8, $without));
     }
 
     public function test_the_stage_of_a_status(): void
     {
-        $this->assertSame(BookingStageEnum::VICE_APPROVER, $this->workflow->stageOf(S::RECEIVED, 1));
+        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::RECEIVED, 1));
         $this->assertSame(BookingStageEnum::CONTROL_OFFICER, $this->workflow->stageOf(S::RECEIVED, 8));
-        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::VICE_APPROVER_APPROVED, 1));
+        $this->assertSame(BookingStageEnum::APPROVER, $this->workflow->stageOf(S::CONTROL_OFFICER_APPROVED, 8));
         $this->assertSame('supplier', $this->workflow->stageOf(S::PENDING_PROCESSING, 8)->waitKind());
         $this->assertSame(BookingStageEnum::CLOSED, $this->workflow->stageOf(S::REJECTED, 1));
         $this->assertSame(BookingStageEnum::REALIZATION, $this->workflow->stageOf(S::APPROVED, 1));
@@ -536,7 +571,7 @@ class WorkflowTest extends TestCase
 
     public function test_values_are_corrected_by_whoever_has_the_turn_until_the_final_approval(): void
     {
-        $this->assertTrue($this->workflow->canEditValues(S::VICE_APPROVER_APPROVED, ['approver_1'], 1), 'the approver after the vice approver passed it on');
+        $this->assertTrue($this->workflow->canEditValues(S::VICE_APPROVER_APPROVED, ['approver_1'], 1), 'a request of the old route');
         $this->assertTrue($this->workflow->canEditValues(S::PENDING_PROCESSING, ['approver_8'], 8));
         $this->assertFalse($this->workflow->canEditValues(S::APPROVED, ['approver_1'], 1));
         $this->assertFalse($this->workflow->canEditValues(S::COMPLETED, ['approver_1'], 1));
@@ -544,11 +579,13 @@ class WorkflowTest extends TestCase
         $this->assertTrue($this->workflow->canEditValues(S::VICE_APPROVER_APPROVED, ['admin_1'], 1));
         $this->assertFalse($this->workflow->canEditValues(S::APPROVED, ['admin_1'], 1), 'not after the final approval, not even for the admin');
         $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['admin_2'], 1), 'the admin of another type');
-        $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['approver_1'], 1), 'not on the vice approver turn, even though the approver may skip it');
-        $this->assertFalse($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['approver_8'], 8));
-        $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ['vice_approver_1'], 1));
-        $this->assertFalse($this->workflow->canEditValues(S::VICE_APPROVER_APPROVED, ['vice_approver_1'], 1));
-        $this->assertTrue($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['vice_approver_8'], 8));
+
+        foreach (['vice_approver_', 'approver_'] as $role) {
+            $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ["{$role}1"], 1), "{$role}: one station, both correct");
+            $this->assertTrue($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ["{$role}8"], 8), $role);
+            $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ["{$role}8"], 8), "{$role}: not on the control officer's turn, even though they may decide before it");
+        }
+
         $this->assertTrue($this->workflow->canEditValues(S::RECEIVED, ['transportation_control_officer_8'], 8));
         $this->assertFalse($this->workflow->canEditValues(S::CONTROL_OFFICER_APPROVED, ['transportation_control_officer_8'], 8));
         $this->assertFalse($this->workflow->canEditValues(S::RECEIVED, ['user_1', 'approver_2'], 1));
@@ -661,8 +698,8 @@ class WorkflowTest extends TestCase
         $this->assertFalse($workflow->canEditValues(S::INTERVIEWED, ['infosec_officer_14'], 14));
         $this->assertFalse($workflow->canEditValues(S::INTERVIEW_ASSIGNMENT, ['department_security_officer_14'], 14));
 
-        // The generic types did not move: a car is still the approver chain.
-        $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1'], 1, $workflow));
+        // The generic types did not move: a car still waits for the people of its domain.
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['vice_approver_1'], 1, $workflow));
         $this->assertSame([5, 105], $workflow->completedStatusIds());
     }
 
@@ -723,7 +760,7 @@ class WorkflowTest extends TestCase
         $this->assertFalse($workflow->canEditValues(S::RECEIVED, ['vice_approver_20', 'admin_ict_20'], 20));
 
         // The generic types did not move, and the desk's success counts as done.
-        $this->assertSame([15, 16], $this->targets(S::RECEIVED, ['vice_approver_1'], 1, $workflow));
+        $this->assertSame([3, 4], $this->targets(S::RECEIVED, ['vice_approver_1'], 1, $workflow));
         $this->assertSame([5], $workflow->completedStatusIds());
     }
 }

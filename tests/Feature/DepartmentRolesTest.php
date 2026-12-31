@@ -385,7 +385,7 @@ class DepartmentRolesTest extends ManagementTestCase
 
         $data = $this->as(self::ADMIN)->getJson(self::ADMIN_BASE . "/get-approver-permissions/{$officer->uuid}")->assertOk()->json('data');
 
-        $this->assertSame(['is_transportation_control_officer', 'is_out_unit_food_control_officer'], $data['department_required_flags']);
+        $this->assertSame(['is_transportation_control_officer', 'is_out_unit_food_control_officer', 'is_control_officer'], $data['department_required_flags']);
         $this->assertSame(DepartmentEnum::BORDERS_AND_EXPOSURE->value, $data['user']['department_id']);
         $this->assertSame(DepartmentEnum::BORDERS_AND_EXPOSURE->displayName(), $data['user']['department_name']);
         $this->assertSame(1, $data['user']['unit_id']);

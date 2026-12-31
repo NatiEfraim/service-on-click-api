@@ -50,6 +50,11 @@ class DatabaseStructureTest extends ManagementTestCase
             $expected[$id] = ['admin_', 'approver_', 'vice_approver_', 'user_'];
         }
 
+        // רמ"ד תו"ב (2026-12-31): role 9 on the types where the officer only follows the department; 8 and 10 have their own role and stage.
+        foreach (array_diff(self::LEGACY_TYPE_IDS, [8, 10]) as $id) {
+            $expected[$id][] = 'control_officer_';
+        }
+
         $expected[5][] = 'barber_';
         $expected[8][] = 'transportation_control_officer_';
         $expected[10][] = 'out_unit_food_control_officer_';
@@ -76,7 +81,7 @@ class DatabaseStructureTest extends ManagementTestCase
     {
         $roles = DB::table('roles')->orderBy('id')->pluck('name', 'id')->all();
 
-        // Ids 1-8 are shared with the mobile app; each web system owns a role block: ביטחון מידע 101-149, תקשוב 151-199.
+        // Ids 1-9 are shared with the mobile app; each web system owns a role block: ביטחון מידע 101-149, תקשוב 151-199.
         $this->assertSame([
             RoleEnum::SUPER_ADMIN->value => 'super_admin',
             RoleEnum::ADMIN->value => 'admin',
@@ -86,6 +91,7 @@ class DatabaseStructureTest extends ManagementTestCase
             RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value => 'transportation_control_officer',
             RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value => 'out_unit_food_control_officer',
             RoleEnum::BARBER->value => 'barber',
+            RoleEnum::CONTROL_OFFICER->value => 'control_officer',
             RoleEnum::INFOSEC_OFFICER->value => 'infosec_officer',
             RoleEnum::ADMIN_INFOSEC->value => 'admin_infosec',
             RoleEnum::DEPARTMENT_SECURITY_OFFICER->value => 'department_security_officer',
@@ -96,6 +102,7 @@ class DatabaseStructureTest extends ManagementTestCase
 
         $this->assertSame(7, RoleEnum::OUT_UNIT_FOOD_CONTROL_OFFICER->value, 'shared with the mobile app - never renumber');
         $this->assertSame(8, RoleEnum::BARBER->value, 'shared with the mobile app - never renumber');
+        $this->assertSame(9, RoleEnum::CONTROL_OFFICER->value, 'shared with the mobile app - never renumber');
         $this->assertSame(101, RoleEnum::INFOSEC_OFFICER->value, 'the ביטחון מידע role block starts at 101');
         $this->assertSame(151, RoleEnum::ICT_HANDLER->value, 'the תקשוב role block starts at 151');
         $this->assertSame(152, RoleEnum::ADMIN_ICT->value, 'the ICT desk commander lives in the תקשוב block');
@@ -128,7 +135,9 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertNotContains('admin_14', $permissions, 'nothing of the approver chain on a route type');
         $this->assertNotContains('ict_handler_20', $permissions, 'the old single-handler role of the ICT types is gone');
         $this->assertNotContains('infosec_officer_20', $permissions, 'the officer gates only the two types that need them');
-        $this->assertSame(72, $count);
+        $this->assertNotContains('control_officer_8', $permissions, 'transportation has the role with a stage');
+        $this->assertNotContains('control_officer_10', $permissions, 'and so has the food of outside');
+        $this->assertSame(79, $count);
         $this->assertCount($count, $permissions);
     }
 
@@ -171,12 +180,12 @@ class DatabaseStructureTest extends ManagementTestCase
             ['booking_type_id' => 5, 'role_id' => RoleEnum::TRANSPORTATION_CONTROL_OFFICER->value, 'created_at' => now(), 'updated_at' => now()],
             ['booking_type_id' => 14, 'role_id' => RoleEnum::USER->value, 'created_at' => now(), 'updated_at' => now()],
         ]);
-        $this->assertSame(6, DB::table('booking_type_has_roles')->where('booking_type_id', 5)->count());
+        $this->assertSame(7, DB::table('booking_type_has_roles')->where('booking_type_id', 5)->count());
 
         $this->seed(BookingTypeHasRoleSeeder::class);
 
         $this->assertSame(
-            [RoleEnum::ADMIN->value, RoleEnum::APPROVER->value, RoleEnum::VICE_APPROVER->value, RoleEnum::USER->value, RoleEnum::BARBER->value],
+            [RoleEnum::ADMIN->value, RoleEnum::APPROVER->value, RoleEnum::VICE_APPROVER->value, RoleEnum::USER->value, RoleEnum::BARBER->value, RoleEnum::CONTROL_OFFICER->value],
             DB::table('booking_type_has_roles')->where('booking_type_id', 5)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all()
         );
         $this->assertSame(
@@ -185,8 +194,8 @@ class DatabaseStructureTest extends ManagementTestCase
         );
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 8)->count(), 'the other types keep their roles');
         $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 10)->count(), 'out-unit food has the control officer since the flow switch');
-        $this->assertSame(4, DB::table('booking_type_has_roles')->where('booking_type_id', 11)->count(), 'in-unit food is back on the standard roles');
-        $this->assertSame(72, DB::table('booking_type_has_roles')->count());
+        $this->assertSame(5, DB::table('booking_type_has_roles')->where('booking_type_id', 11)->count(), 'in-unit food has the officer who only follows');
+        $this->assertSame(79, DB::table('booking_type_has_roles')->count());
     }
 
     public function test_each_booking_type_can_reach_its_own_statuses(): void
@@ -299,10 +308,13 @@ class DatabaseStructureTest extends ManagementTestCase
             [106 => 'vice_approver_handler_out_unit_food_booking', 107 => 'vice_approver_handler_transportation_booking'],
             DB::table('form_fields')->whereIn('id', [106, 107])->orderBy('id')->pluck('field_name', 'id')->all()
         );
+        $this->assertSame(range(109, 115), DB::table('form_fields')->where('field_name', 'like', 'vice_approver_handler_%')->whereNotIn('id', [106, 107])->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all(), 'and since 2026-12-31 every camp type has one');
         $this->assertSame(
             range(351, 362),
             DB::table('option_fields')->whereIn('form_field_id', [106, 107])->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all()
         );
+
+        $this->assertSame('supply_address_in_unit_food_booking', DB::table('form_fields')->where('id', 108)->value('field_name'));
 
         // Every system's fields and options stay inside its own block (customs from 5001/50001 allowed anywhere).
         $blocks = [
@@ -333,9 +345,9 @@ class DatabaseStructureTest extends ManagementTestCase
         $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [101, 149])->whereNotIn('booking_type_id', [14, 15, 16, ...self::GATED_ICT_TYPE_IDS])->count());
         $this->assertSame(0, DB::table('booking_type_has_roles')->whereBetween('role_id', [151, 199])->whereNotIn('booking_type_id', self::ICT_TYPE_IDS)->count());
 
-        // The camp band itself is contiguous with the mobile seed (fields 1-107, options 1-366 today).
-        $this->assertSame(107, DB::table('form_fields')->where('id', '<=', 1000)->count());
-        $this->assertSame(366, DB::table('option_fields')->where('id', '<=', 10000)->count());
+        // The camp band itself is contiguous with the mobile seed (fields 1-115, options 1-368 today).
+        $this->assertSame(115, DB::table('form_fields')->where('id', '<=', 1000)->count());
+        $this->assertSame(368, DB::table('option_fields')->where('id', '<=', 10000)->count());
     }
 
     public function test_the_production_seeders_can_run_again_without_duplicating_anything(): void

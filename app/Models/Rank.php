@@ -13,6 +13,10 @@ class Rank extends Model
 
     public const CAR_BOOKING_NAMES = ['סגן', 'סרן'];
 
+    public const LEADING_VATICAN_ID = '21';
+
+    public const LEADING_NAME = 'אהצ';
+
     protected $fillable = [
         'vatican_id',
         'name',
@@ -46,6 +50,17 @@ class Rank extends Model
         }
 
         return blank($name) ? null : static::query()->where('name', $name)->first();
+    }
+
+    public static function isLeading(?array $given): bool
+    {
+        if ($given === null) {
+            return false;
+        }
+
+        return filled($given['vatican_id'] ?? null)
+            ? (string) $given['vatican_id'] === self::LEADING_VATICAN_ID
+            : self::plainName((string) ($given['name'] ?? '')) === self::LEADING_NAME;
     }
 
     public function grantsCarBooking(): bool

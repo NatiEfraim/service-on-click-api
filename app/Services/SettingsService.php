@@ -29,8 +29,10 @@ class SettingsService
 {
     use CancelsBookingsOnRestrictionDates;
 
-    public function __construct(private readonly AuditService $audit)
-    {
+    public function __construct(
+        private readonly AuditService $audit,
+        private readonly SupplierDetailService $supplierDetails,
+    ) {
     }
 
     private function canManageOptions(FormField $field): bool
@@ -118,12 +120,13 @@ class SettingsService
             'can_edit_attachments_required' => BookingSuperAdminManagementService::mayEditAttachmentsRequired($scope->user, $bookingTypeId),
             'attachments_note' => AttachmentGuidance::noteFor($bookingTypeId),
             'attachments_template_url' => AttachmentGuidance::templateUrlFor($bookingTypeId),
+            'supplier_details' => $this->supplierDetails->settings($unitId, $bookingTypeId),
+            'can_edit_supplier_details' => $this->supplierDetails->maySetRequired($scope, $unitId, $bookingTypeId),
             'sections' => FormSectionEnum::rows(),
-            'options' => OptionField::query()
+            'options' => OptionField::listed(OptionField::query()
                 ->whereIn('form_field_id', $fields->modelKeys())
                 ->where('is_active', true)
-                ->orderBy('id')
-                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender', 'code'])
+                ->get(['id', 'form_field_id', 'option_field_id', 'name', 'category_name', 'has_category', 'gender', 'code']))
                 ->map(fn (OptionField $option): array => [
                     'id' => $option->id,
                     'form_field_id' => $option->form_field_id,
@@ -190,7 +193,7 @@ class SettingsService
 
     private function managers(int $unitId, int $bookingTypeId, ?int $departmentId = null): array
     {
-        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER, PermissionEnum::BARBER];
+        $prefixes = [PermissionEnum::ADMIN, PermissionEnum::APPROVER, PermissionEnum::VICE_APPROVER, PermissionEnum::TRANSPORTATION_CONTROL_OFFICER, PermissionEnum::OUT_UNIT_FOOD_CONTROL_OFFICER, PermissionEnum::CONTROL_OFFICER, PermissionEnum::BARBER];
 
         foreach (app(Workflow::class)->routeFor($bookingTypeId)?->roles() ?? [] as $role) {
             $prefixes[] = $role->toPermissionEnum();

@@ -131,7 +131,7 @@ class GetSystemReferencesResource extends JsonResource
             'start_time' => 'שעת התחלה',
             'end_time' => 'שעת סיום',
             'contact_phone' => 'מספר טלפון',
-            'bookings_limit_time' => 'מספר שעות',
+            'bookings_limit_time' => 'מספר ימים שלא ניתן להזמין מראש',
             'limit_images' => 'מספר תמונות',
             'haircut_time' => 'זמן תספורת',
             'advance_month' => 'מספר חודשים',
@@ -144,7 +144,6 @@ class GetSystemReferencesResource extends JsonResource
             'clean_time' => 'זמן ניקוי וסידור המספרה',
             'count_businsday' => 'ימי עסקים',
             'cancellation_advance_days' => 'מספר ימים שאפשר לבטל מראש',
-            'minimum_advance_days' => 'מינימום ימי הזמנה מראש',
             'max_advance_days' => 'מקסימום ימים להזמנה מראש',
             default => $key,
         };

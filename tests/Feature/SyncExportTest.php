@@ -55,9 +55,16 @@ class SyncExportTest extends ImportJsonTestCase
         app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
-    private function viceApproverPassesItOn(int $version = 1): void
+    /** The final answer of the vice approver (3): the booking goes on to the realization. */
+    private function viceApproverApproves(int $version = 1): void
     {
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => $version])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => $version])->assertOk();
+    }
+
+    /** The vice approver puts it on the wait for an outside party (19): something to send, and the booking still waits for an answer. */
+    private function viceApproverPutsItOnWait(int $version = 1): void
+    {
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 19, 'version' => $version])->assertOk();
     }
 
     private function statusFile(): ?array
@@ -74,7 +81,7 @@ class SyncExportTest extends ImportJsonTestCase
         $booking = $this->importBooking();
         $this->assertTrue($booking->is_status_exported, 'an imported booking has nothing to send');
 
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         $this->assertFalse($booking->fresh()->is_status_exported);
 
         $result = app(BookingStatusExportService::class)->run();
@@ -84,7 +91,7 @@ class SyncExportTest extends ImportJsonTestCase
         $this->assertSame('SrvOnClick_r2b_booking_status_' . now()->toDateString() . '.json', $file['name']);
         $this->assertCount(1, $file['content']['bookings']);
         $this->assertSame(self::SERIAL, $file['content']['bookings'][0]['serial_number']);
-        $this->assertSame(15, $file['content']['bookings'][0]['status_id']);
+        $this->assertSame(3, $file['content']['bookings'][0]['status_id']);
         $this->assertSame('123456789', $file['content']['bookings'][0]['personal_id'], 'the ID number of whoever decided');
         $this->assertMatchesRegularExpression('/^\d+$/', $file['content']['bookings'][0]['updated_at']);
 
@@ -105,11 +112,11 @@ class SyncExportTest extends ImportJsonTestCase
     {
         $this->importBooking(5001);
         $this->importBooking(5002);
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         app(BookingStatusExportService::class)->run();
         $alone = $this->statusFile();
 
-        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 15, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 3, 'version' => 1])->assertOk();
         app(BookingStatusExportService::class)->run();
         $this->assertCount(2, $this->statusFile()['content']['bookings']);
 
@@ -125,10 +132,10 @@ class SyncExportTest extends ImportJsonTestCase
         $this->putBookingFile([$this->foodBooking(5002)], 'SrvOnClick_b2r_export_bookings_2026-10-31.json');
         app(ImportBookingService::class)->importFromBucket(sync: true);
 
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         app(BookingStatusExportService::class)->run();
 
-        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 15, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 3, 'version' => 1])->assertOk();
         app(BookingStatusExportService::class)->run();
 
         // The second run rewrote today's file: both decisions are in it.
@@ -140,21 +147,21 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_status_the_mobile_app_shows_back_confirms_the_decision_and_it_leaves_the_snapshot(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         app(BookingStatusExportService::class)->run();
 
         // The mobile app imported the file and now exports the same status.
-        $this->importChange(self::SERIAL, 15, time() + 60);
+        $this->importChange(self::SERIAL, 3, time() + 60);
 
         $booking = Booking::where('serial_number', self::SERIAL)->firstOrFail();
-        $this->assertSame(15, (int) $booking->ext_status_id);
+        $this->assertSame(3, (int) $booking->ext_status_id);
         $this->assertSame('external', $booking->status_source, 'nothing is waiting any more');
         $this->assertSame(0, SyncConflict::count());
 
         // A decision on another booking is still sent; this one is not in the file any more.
         $this->putBookingFile([$this->foodBooking(5002)], 'SrvOnClick_b2r_export_bookings_2026-10-31.json');
         app(ImportBookingService::class)->importFromBucket(sync: true);
-        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 15, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 3, 'version' => 1])->assertOk();
         app(BookingStatusExportService::class)->run();
 
         $this->assertSame([5002], collect($this->statusFile()['content']['bookings'])->pluck('serial_number')->all());
@@ -163,9 +170,9 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_value_correction_is_sent_as_its_own_file(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverPutsItOnWait();
 
-        // Field 9 is the supply date of an in-unit food booking; it is the approver's turn now.
+        // Field 9 is the supply date of an in-unit food booking; while it waits, whoever may answer it may correct it.
         $date = now()->addDays(9)->toDateString();
         $this->as(self::APPROVER)
             ->putJson('/api/bookings-approver-management/bookings/5001/values', ['values' => ['9' => $date], 'version' => 2])
@@ -185,7 +192,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_nothing_is_written_while_the_export_is_switched_off(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         config(['app.export_json.enabled' => false]);
 
@@ -197,7 +204,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_bucket_that_is_down_is_retried_with_a_back_off_and_a_person_can_send_the_file_again(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         config(['filesystems.storage_service' => 'no-such-disk']);
 
@@ -228,7 +235,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_the_command_sends_what_is_waiting(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         $this->artisan('exportBookingStatusJson:bucket', ['--sync' => true])->assertExitCode(0);
 
@@ -237,11 +244,11 @@ class SyncExportTest extends ImportJsonTestCase
 
     //----------------------------- Conflicts ---------------------------------//
 
-    /** A decision is waiting (status 15), and the mobile app moves the booking to a closing status (4) before it confirms it: both moved. */
+    /** A decision is waiting (status 3), and the mobile app moves the booking to a closing status (4) before it confirms it: both moved. */
     private function conflict(): SyncConflict
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         $this->importChange(self::SERIAL, 4, time() + 120);
 
         return SyncConflict::firstOrFail();
@@ -253,10 +260,10 @@ class SyncExportTest extends ImportJsonTestCase
         $booking = Booking::where('serial_number', self::SERIAL)->firstOrFail();
 
         $this->assertSame(SyncConflict::STATE_OPEN, $conflict->state);
-        $this->assertSame(15, (int) $conflict->internal_status_id);
+        $this->assertSame(3, (int) $conflict->internal_status_id);
         $this->assertSame(4, (int) $conflict->external_status_id);
         $this->assertSame(1, (int) $conflict->base_status_id);
-        $this->assertSame(15, (int) $booking->status_id, 'our decision still stands');
+        $this->assertSame(3, (int) $booking->status_id, 'our decision still stands');
         $this->assertSame(4, (int) $booking->ext_status_id);
 
         $this->assertDatabaseHas('audit_log', ['action' => 'sync.conflict.detected', 'booking_serial' => self::SERIAL]);
@@ -276,7 +283,7 @@ class SyncExportTest extends ImportJsonTestCase
         $conflict = $this->conflict();
 
         $this->as(self::APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])
+            ->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 2])
             ->assertStatus(409)
             ->assertJsonPath('message', 'קיימת התנגשות סנכרון פתוחה לקריאה זו. יש ליישב אותה לפני פעולה נוספת.');
 
@@ -325,13 +332,13 @@ class SyncExportTest extends ImportJsonTestCase
             ->assertUnprocessable();
 
         $this->assertSame(SyncConflict::STATE_OPEN, $conflict->fresh()->state);
-        $this->assertSame(15, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
+        $this->assertSame(3, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
     }
 
     public function test_the_super_admin_keeps_the_decision_made_here_and_it_is_sent_again(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         // The mobile app moved the booking to a technical status in the meantime (not the requester's own cancellation).
         $this->importChange(self::SERIAL, 4, time() + 120);
         $conflict = SyncConflict::firstOrFail();
@@ -341,7 +348,7 @@ class SyncExportTest extends ImportJsonTestCase
             ->assertOk();
 
         $booking = Booking::where('serial_number', self::SERIAL)->firstOrFail();
-        $this->assertSame(15, (int) $booking->status_id);
+        $this->assertSame(3, (int) $booking->status_id);
         $this->assertFalse($booking->is_status_exported, 'sent again');
 
         app(BookingStatusExportService::class)->run();
@@ -364,7 +371,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_the_requester_cancelling_while_a_decision_waits_is_applied_without_a_conflict(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         // The cancellation was made before our decision (its time is older): it stands all the same.
         $this->importChange(self::SERIAL, 6, time() - 3600);
@@ -388,8 +395,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_booking_approved_here_and_completed_in_the_app_is_not_a_conflict(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertOk();
+        $this->viceApproverApproves();
 
         $this->importChange(self::SERIAL, 5, time() + 300);
 
@@ -401,14 +407,14 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_an_approval_of_the_app_older_than_our_decision_is_a_conflict_and_not_dropped(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'אין מלאי'])->assertOk();
 
-        // The app says "approved" with a time before our decision: it is not a stale echo of the old status, somebody approved.
+        // The app says "approved" with a time before our rejection: it is not a stale echo of the old status, somebody approved.
         $this->importChange(self::SERIAL, 3, time() - 3600);
 
         $this->assertSame(1, SyncConflict::count());
         $this->assertSame(3, (int) SyncConflict::firstOrFail()->external_status_id);
-        $this->assertSame(15, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
+        $this->assertSame(4, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
     }
 
     public function test_a_conflict_closes_by_itself_when_the_app_comes_to_show_the_decision_made_here(): void
@@ -416,7 +422,7 @@ class SyncExportTest extends ImportJsonTestCase
         $conflict = $this->conflict();
 
         // The app takes our decision after all.
-        $this->importChange(self::SERIAL, 15, time() + 600);
+        $this->importChange(self::SERIAL, 3, time() + 600);
 
         $conflict->refresh();
         $this->assertSame(SyncConflict::STATE_RESOLVED, $conflict->state);
@@ -424,11 +430,11 @@ class SyncExportTest extends ImportJsonTestCase
         $this->assertDatabaseHas('audit_log', ['action' => 'sync.conflict.auto_resolve', 'booking_serial' => self::SERIAL]);
 
         $booking = Booking::where('serial_number', self::SERIAL)->firstOrFail();
-        $this->assertSame(15, (int) $booking->status_id);
+        $this->assertSame(3, (int) $booking->status_id);
         $this->assertSame('external', $booking->status_source);
 
-        // Nothing holds the booking any more: the approver can decide.
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => (int) $booking->version])->assertOk();
+        // Nothing holds the booking any more: the approver can close it.
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => (int) $booking->version])->assertOk();
     }
 
     public function test_a_newer_record_with_the_same_status_does_not_restart_the_stage(): void
@@ -447,16 +453,16 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_screen_that_is_out_of_date_gets_a_409_before_a_refusal_of_the_turn(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
-        // Another screen of the same person still shows version 1; the booking has gone on to the approver since.
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertStatus(409);
+        // Another screen of the same person still shows version 1; the booking has gone on to the realization since.
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertStatus(409);
         $this->as(self::VICE_APPROVER)
             ->putJson('/api/bookings-approver-management/bookings/5001/values', ['values' => ['9' => now()->addDays(9)->toDateString()], 'version' => 1])
             ->assertStatus(409);
 
-        // With the current version it is what it is: not their turn any more.
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 2])->assertNotFound();
+        // With the current version it is what it is: approved already, so not to be approved again.
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertForbidden();
     }
 
     //----------------------------- Values in the traffic ---------------------//
@@ -464,7 +470,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_correction_waiting_to_be_sent_is_not_taken_back_by_an_older_record_of_the_app(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverPutsItOnWait();
 
         $date = now()->addDays(9)->toDateString();
         $this->as(self::APPROVER)
@@ -472,7 +478,7 @@ class SyncExportTest extends ImportJsonTestCase
             ->assertOk();
 
         // A record the app wrote before it saw the correction still carries the old date.
-        $this->importChange(self::SERIAL, 15, time() + 60, [$this->node(9, null, 3, '2026-11-09')]);
+        $this->importChange(self::SERIAL, 19, time() + 60, [$this->node(9, null, 3, '2026-11-09')]);
 
         $bookingId = Booking::where('serial_number', self::SERIAL)->value('id');
         $this->assertSame($date, BookingValue::where('booking_id', $bookingId)->where('form_field_id', 9)->firstOrFail()->value);
@@ -494,7 +500,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_decision_still_waiting_the_next_day_is_written_again_under_that_days_name(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         $this->assertTrue(app(BookingStatusExportService::class)->run()['status']['sent']);
 
@@ -518,7 +524,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_snapshot_that_failed_before_midnight_is_replaced_by_the_next_days_file(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         config(['filesystems.storage_service' => 'no-such-disk']);
         $this->assertFalse(app(BookingStatusExportService::class)->run()['status']['sent']);
@@ -536,7 +542,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_a_later_correction_of_a_booking_never_goes_out_before_an_earlier_one_that_failed(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverPutsItOnWait();
 
         $url = '/api/bookings-approver-management/bookings/5001/values';
         $this->as(self::APPROVER)->putJson($url, ['values' => ['9' => now()->addDays(9)->toDateString()], 'version' => 2])->assertOk();
@@ -563,7 +569,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_the_overview_shows_the_health_the_files_the_conflicts_and_the_decisions_waiting(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
 
         $before = $this->as(self::SUPER_ADMIN)->getJson(self::SYNC)->assertOk()->json('data');
         $this->assertSame(1, $before['health']['pending_decisions']);
@@ -587,7 +593,7 @@ class SyncExportTest extends ImportJsonTestCase
     public function test_the_audit_log_does_not_show_the_transfer_events(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn();
+        $this->viceApproverApproves();
         app(BookingStatusExportService::class)->run();
 
         $this->assertGreaterThan(0, AuditLog::where('action', 'like', 'sync.%')->count(), 'kept in the log');

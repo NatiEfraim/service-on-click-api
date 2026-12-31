@@ -87,6 +87,7 @@ class UserController extends Controller
     {
         $result = $this->userService->store($request->only([
             'personal_number',
+            'personal_id',
             'full_name',
             'phone',
             'unit_id',
@@ -100,6 +101,9 @@ class UserController extends Controller
             };
         }
 
-        return response()->json(['data' => $result], Response::HTTP_CREATED);
+        return response()->json([
+            'data' => $result,
+            ...($request->returningPerson() === null ? [] : ['message' => 'המשתמש חזר לפעילות כמשתמש רגיל']),
+        ], Response::HTTP_CREATED);
     }
 }

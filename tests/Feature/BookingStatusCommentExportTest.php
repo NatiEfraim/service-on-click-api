@@ -46,11 +46,11 @@ class BookingStatusCommentExportTest extends HatchTestCase
         return Booking::where('serial_number', $serial)->firstOrFail();
     }
 
-    /** The vice approver passes the booking on to the approver (15), with the comment they wrote for the move. */
-    private function viceApproverPassesItOn(?string $comment = null, int $version = 1): \Illuminate\Testing\TestResponse
+    /** The final approval of the vice approver (3), with the comment they wrote for the move. */
+    private function viceApproverApproves(?string $comment = null, int $version = 1): \Illuminate\Testing\TestResponse
     {
         return $this->as(self::VICE_APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => $version] + ($comment === null ? [] : ['comment' => $comment]));
+            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => $version] + ($comment === null ? [] : ['comment' => $comment]));
     }
 
     /** The row of a booking in the file that went to the bucket. @return array<string, mixed> */
@@ -88,26 +88,27 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_the_comment_of_the_role_that_decided_travels_with_its_decision(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn('אושר בכפוף לאישור סופי')->assertOk();
+        $this->viceApproverApproves('אושר בכפוף להגעה בזמן')->assertOk();
 
         $row = $this->exportedRow();
 
-        $this->assertSame(15, $row['status_id']);
+        $this->assertSame(3, $row['status_id']);
         $this->assertSame('123456789', $row['personal_id'], 'the ID number of whoever decided');
-        $this->assertSame('אושר בכפוף לאישור סופי', $row['comment'], 'their comment goes with it');
+        $this->assertSame('אושר בכפוף להגעה בזמן', $row['comment'], 'their comment goes with it');
     }
 
     public function test_a_final_rejection_sends_the_comment_it_demands(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
 
-        // The approver rejects finally (4) - a move that cannot be made without a comment.
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 2])
-            ->assertStatus(422)
-            ->assertJsonFragment(['message' => 'יש לצרף הערה לביצוע פעולה זו']);
+        // Rejecting finally (4) is a move that cannot be made without a comment, for the vice approver and for the approver alike.
+        foreach ([self::VICE_APPROVER, self::APPROVER] as $personalNumber) {
+            $this->as($personalNumber)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1])
+                ->assertStatus(422)
+                ->assertJsonFragment(['message' => 'יש לצרף הערה לביצוע פעולה זו']);
+        }
 
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 2, 'comment' => 'דחייה סופית'])->assertOk();
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'דחייה סופית'])->assertOk();
 
         $row = $this->exportedRow();
 
@@ -119,7 +120,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_decision_with_no_comment_still_carries_the_key(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
 
         $row = $this->exportedRow();
 
@@ -131,23 +132,23 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_the_comment_of_an_earlier_decision_does_not_travel_with_a_later_one(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn('מעביר לאישור הגורם המוסמך')->assertOk();
+        $this->viceApproverApproves('מאושר, נא להגיע עם אישור כניסה')->assertOk();
 
-        $this->assertSame('מעביר לאישור הגורם המוסמך', $this->exportedRow()['comment']);
+        $this->assertSame('מאושר, נא להגיע עם אישור כניסה', $this->exportedRow()['comment']);
 
-        // The approver approves without writing anything: the vice approver's comment belongs to the move before, not to this one.
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertOk();
+        // The approver closes it without writing anything: the vice approver's comment belongs to the move before, not to this one.
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 2])->assertOk();
 
         $row = $this->exportedRow();
 
-        $this->assertSame(3, $row['status_id']);
+        $this->assertSame(5, $row['status_id']);
         $this->assertNull($row['comment']);
     }
 
     public function test_a_comment_somebody_else_wrote_does_not_travel(): void
     {
         $booking = $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
 
         // A comment of another person on the same booking (a b2r file brings these): not the decider's, so not the decision's.
         $this->writeComment($booking, self::APPROVER, 'הערה של גורם אחר');
@@ -160,7 +161,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
         $booking = $this->importBooking();
         $this->writeComment($booking, self::VICE_APPROVER, 'הערה שנכתבה לפני ההחלטה', -600);
 
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
 
         $this->assertNull($this->exportedRow()['comment'], 'only what was written WITH the decision');
     }
@@ -170,7 +171,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_the_api_takes_the_characters_of_the_whitelist(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn('Rejected 12 times! Call @ 03-1234567 (room #4), 50$.')->assertOk();
+        $this->viceApproverApproves('Rejected 12 times! Call @ 03-1234567 (room #4), 50$.')->assertOk();
 
         $this->assertSame('Rejected 12 times! Call @ 03-1234567 (room #4), 50$.', $this->exportedRow()['comment']);
     }
@@ -179,7 +180,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     {
         $this->importBooking();
 
-        $this->viceApproverPassesItOn('<script>alert(1)</script>')
+        $this->viceApproverApproves('<script>alert(1)</script>')
             ->assertStatus(422)
             ->assertJsonFragment(['message' => Workflow::COMMENT_CHARACTERS_ERROR]);
 
@@ -190,7 +191,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_line_break_becomes_a_space_instead_of_a_refusal(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn("שורה ראשונה\nשורה שנייה")->assertOk();
+        $this->viceApproverApproves("שורה ראשונה\nשורה שנייה")->assertOk();
 
         $this->assertSame('שורה ראשונה שורה שנייה', $this->exportedRow()['comment']);
     }
@@ -198,7 +199,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_comment_that_came_in_some_other_way_is_cleaned_before_it_leaves(): void
     {
         $booking = $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
 
         // Nothing stops a row like this from reaching the table (a b2r import, a version before the whitelist).
         $this->writeComment($booking, self::VICE_APPROVER, "רכב <b>שיתופי</b> נדחה ע\"י גורם טכני {100%}");
@@ -210,7 +211,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_comment_of_nothing_but_refused_characters_leaves_as_null(): void
     {
         $booking = $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
         $this->writeComment($booking, self::VICE_APPROVER, '<<< *** >>>');
 
         $this->assertNull($this->exportedRow()['comment']);
@@ -219,7 +220,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_a_comment_longer_than_the_limit_is_cut_to_the_limit(): void
     {
         $booking = $this->importBooking();
-        $this->viceApproverPassesItOn()->assertOk();
+        $this->viceApproverApproves()->assertOk();
         $this->writeComment($booking, self::VICE_APPROVER, str_repeat('א', 250));
 
         $comment = $this->exportedRow()['comment'];
@@ -236,18 +237,18 @@ class BookingStatusCommentExportTest extends HatchTestCase
         Department::query()->create(['unit_id' => 1, 'name' => 'מחלקה פנימית בלבד', 'is_active' => true]);
 
         $first = $this->importBooking();
-        $this->viceApproverPassesItOn('ההחלטה של מפקדת המחנה הגדולה')->assertOk();
+        $this->viceApproverApproves('ההחלטה של מפקדת המחנה הגדולה')->assertOk();
 
         $second = $this->importBooking(5002);
         // The guard reads whole words only, so the name stands on its own here (a Hebrew prefix glued to it - "למחלקה" - is not a match).
-        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 15, 'version' => 1, 'comment' => 'הועבר אל מחלקה פנימית בלבד'])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson('/api/bookings-approver-management/bookings/5002/status', ['status_id' => 3, 'version' => 1, 'comment' => 'הועבר אל מחלקה פנימית בלבד'])->assertOk();
 
         $this->assertNull($this->exportedRow(5001)['comment'], 'a unit name never crosses');
         $this->assertNull($this->exportedRow(5002)['comment'], 'a department that the mobile app does not share never crosses');
 
         // The decisions themselves go out: only the comments are left behind.
-        $this->assertSame(15, $this->exportedRow(5001)['status_id']);
-        $this->assertSame(15, $this->exportedRow(5002)['status_id']);
+        $this->assertSame(3, $this->exportedRow(5001)['status_id']);
+        $this->assertSame(3, $this->exportedRow(5002)['status_id']);
         $this->assertSame(2, app(BookingStatusSnapshotService::class)->export()['marked']);
         $this->assertTrue($first->fresh()->is_status_exported);
         $this->assertTrue($second->fresh()->is_status_exported);
@@ -258,7 +259,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
     public function test_the_ftp_channel_sends_the_very_same_row(): void
     {
         $this->importBooking();
-        $this->viceApproverPassesItOn('נדחה בשל חוסר במלאי')->assertOk();
+        $this->viceApproverApproves('אושר חלקית בשל חוסר במלאי')->assertOk();
 
         $result = app(BookingStatusSnapshotService::class)->export();
 
@@ -268,9 +269,9 @@ class BookingStatusCommentExportTest extends HatchTestCase
 
         $this->assertSame([[
             'serial_number' => self::SERIAL,
-            'status_id' => 15,
+            'status_id' => 3,
             'personal_id' => '123456789',
-            'comment' => 'נדחה בשל חוסר במלאי',
+            'comment' => 'אושר חלקית בשל חוסר במלאי',
             'updated_at' => (string) Booking::where('serial_number', self::SERIAL)->firstOrFail()->statusSince()->getTimestamp(),
         ]], $sent);
     }
@@ -283,7 +284,7 @@ class BookingStatusCommentExportTest extends HatchTestCase
         ], JSON_UNESCAPED_UNICODE));
 
         $this->importBooking();
-        $this->viceApproverPassesItOn('הערה חדשה')->assertOk();
+        $this->viceApproverApproves('הערה חדשה')->assertOk();
 
         app(BookingStatusSnapshotService::class)->export();
 

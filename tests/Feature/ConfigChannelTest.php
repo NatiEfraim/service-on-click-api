@@ -211,28 +211,39 @@ class ConfigChannelTest extends ImportJsonTestCase
         $this->assertCount(2, Storage::disk('minio')->allFiles(self::FOLDER));
     }
 
-    public function test_the_command_sends_the_configuration_and_fails_only_when_a_file_needs_somebody(): void
+    public function test_the_command_sends_the_configuration_and_a_file_that_cannot_go_says_why(): void
     {
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('Configuration files sent: 0.')->assertExitCode(0);
+        $run = fn () => $this->artisan('exportBookingStatusJson:bucket', ['--sync' => true])->assertExitCode(0)->run();
+        $last = fn (): SyncFile => SyncFile::where('kind', SyncFile::KIND_SYSTEM_CONFIG)->orderByDesc('id')->firstOrFail();
+
+        $run();
+        $this->assertSame([], Storage::disk('minio')->allFiles(self::FOLDER));
 
         $this->statement('הצהרה לפקודה');
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('Configuration files sent: 1.')->assertExitCode(0);
+        $run();
+        $this->assertSame(SyncFile::STATE_SENT, $last()->state);
         $this->assertCount(1, Storage::disk('minio')->allFiles(self::FOLDER));
 
-        // Waiting out a back-off is not a failure of the run ...
+        // A bucket that fails: the file waits for its next try, and another run does not try before it is time.
         $this->statement('הצהרה שנכשלת');
         config(['filesystems.storage_service' => 'no-such-disk']);
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('failed')->assertExitCode(1);
+        $run();
         config(['filesystems.storage_service' => 'minio']);
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('waiting_to_retry')->assertExitCode(0);
+        $run();
+        $this->assertSame([SyncFile::STATE_FAILED, 1], [$last()->state, (int) $last()->attempts]);
+        $this->assertNotEmpty($last()->last_error);
 
-        // ... a file that holds a name of a unit is: somebody has to look.
         $this->travel(10)->minutes();
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('Configuration files sent: 1.')->assertExitCode(0);
+        $run();
+        $this->assertSame(SyncFile::STATE_SENT, $last()->state);
+        $this->assertCount(2, Storage::disk('minio')->allFiles(self::FOLDER));
 
+        // A file that holds the name of a unit never goes out.
         $this->statement('לכולם יש להגיע');
         Unit::findOrFail(2)->update(['internal_name' => 'לכולם']);
-        $this->artisan('exportBookingStatusJson:mysql')->expectsOutputToContain('blocked')->assertExitCode(1);
+        $run();
+        $this->assertSame(SyncFile::STATE_BLOCKED, SyncFile::where('kind', SyncFile::KIND_SYSTEM_CONFIG)->where('state', '!=', SyncFile::STATE_SENT)->orderBy('id')->firstOrFail()->state);
+        $this->assertCount(2, Storage::disk('minio')->allFiles(self::FOLDER));
     }
 
     public function test_with_the_channel_off_the_changes_are_kept_and_go_out_when_it_is_switched_on(): void

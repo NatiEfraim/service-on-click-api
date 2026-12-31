@@ -15,7 +15,7 @@ class ResetUsersCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const SEEDED_USER = '99810738'; // an admin in the UserSeeder
+    private const SEEDED_USER = '6999168'; // the admin in the UserSeeder
 
     protected function setUp(): void
     {
@@ -43,7 +43,7 @@ class ResetUsersCommandTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $user = $user->fresh();
 
-        $this->assertSame(['admin'], $user->getRoleNames()->all());
+        $this->assertEqualsCanonicalizing(['admin', 'user'], $user->getRoleNames()->all());
         $this->assertFalse($user->hasDirectPermission('approver_1'));
         $this->assertTrue($user->hasDirectPermission('admin_1'));
         $this->assertSame(0, DB::table('role_has_permissions')->count());
@@ -52,7 +52,7 @@ class ResetUsersCommandTest extends TestCase
 
     public function test_every_management_role_also_holds_the_plain_user_grants_of_its_types(): void
     {
-        $admin = User::where('personal_number', '99807387')->firstOrFail(); // an admin in the UserSeeder
+        $admin = User::where('personal_number', self::SEEDED_USER)->firstOrFail();
 
         // Alongside admin_{id} the person holds user_{id} for every type of the role that takes a plain user.
         $this->assertTrue($admin->hasRole('user'), 'whoever manages a type can also open its requests');

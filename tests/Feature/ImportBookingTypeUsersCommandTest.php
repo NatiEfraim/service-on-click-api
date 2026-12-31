@@ -47,10 +47,10 @@ class ImportBookingTypeUsersCommandTest extends TestCase
     /** @return array<int, string> the two רמ"ד תו"ב permissions (transportation_control_officer_8, out_unit_food_control_officer_10) */
     private function controlOfficerPermissionNames(): array
     {
-        return array_map(
-            fn (RoleEnum $role): string => (string) $role->toPermissionEnum()->keyForBooking($role->controlOfficerBookingType()),
-            RoleEnum::controlOfficerRoles()
-        );
+        return array_merge(...array_map(
+            fn (RoleEnum $role): array => array_map($role->toPermissionEnum()->keyForId(...), $role->controlOfficerBookingTypeIds()),
+            RoleEnum::controlOfficerRolesWithStage()
+        ));
     }
 
     /** The real header row of users.xlsx. */

@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\FormField;
+use App\Models\OptionField;
 use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -119,10 +120,11 @@ class RequesterFormResource extends JsonResource
 
     public static function optionTree(Collection $options, ?int $parentId = null): array
     {
-        return $options
+        $level = $options
             ->where('is_active', true)
-            ->filter(fn ($opt) => ($opt->option_field_id === null ? null : (int) $opt->option_field_id) === $parentId)
-            ->sortBy('id')
+            ->filter(fn ($opt) => ($opt->option_field_id === null ? null : (int) $opt->option_field_id) === $parentId);
+
+        return OptionField::listed($level)
             ->map(function ($opt) use ($options) {
                 $children = self::optionTree($options, (int) $opt->id);
 

@@ -33,9 +33,10 @@ class ImportFileTest extends ImportJsonTestCase
         parent::tearDown();
     }
 
-    private function importFiles(): array
+    private function importFiles(): void
     {
-        return app(ImportFileService::class)->importFromBucket();
+        $this->forgetLogged();
+        app(ImportFileService::class)->importFromBucket();
     }
 
     /** The two bookings of the real export: an equipment booking with a file and a construction booking with two images. */
@@ -60,14 +61,9 @@ class ImportFileTest extends ImportJsonTestCase
         $this->putBookings();
         $this->receiveAll();
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame([], $result['errors']);
-        $this->assertSame(3, $result['in_bucket']);
-        $this->assertSame(3, $result['moved']);
-        $this->assertSame(3, $result['linked']);
-        $this->assertSame(0, $result['unclaimed']);
-        $this->assertSame(0, $result['waiting']);
+        $this->assertLogged('Import of the files: 3 received, 3 saved and moved, 3 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
 
         // The rows know their bytes: the copy in files, extension included.
         $this->assertSame('files/' . self::PDF . '.pdf', File::where('name', self::PDF)->value('path'));
@@ -122,17 +118,14 @@ class ImportFileTest extends ImportJsonTestCase
         $this->importFiles();
 
         // Nothing is waiting: nothing changes.
-        $again = $this->importFiles();
-        $this->assertSame(0, $again['in_bucket']);
-        $this->assertSame(0, $again['moved']);
-        $this->assertSame(3, $again['already_linked']);
+        $this->importFiles();
+        $this->assertLogged('Import of the files: 0 received, 0 saved and moved, 0 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
 
         // The mobile side delivers the same file again: the copy in files is replaced, the backup keeps both.
         $this->receiveFile(self::PDF, 'pdf', 'NEW BYTES');
-        $third = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(1, $third['moved']);
-        $this->assertSame(0, $third['linked'], 'the row already pointed there');
+        $this->assertLogged('Import of the files: 1 received, 1 saved and moved, 0 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertSame('NEW BYTES', Storage::disk('minio')->get('files/' . self::PDF . '.pdf'));
         $this->assertSame('%PDF-1.4 the form', Storage::disk('minio')->get('loaded-files/' . self::PDF . '.pdf'));
         $this->assertSame('NEW BYTES', Storage::disk('minio')->get('loaded-files/' . self::PDF . '_2026-11-02_16-12-00.pdf'));
@@ -143,19 +136,16 @@ class ImportFileTest extends ImportJsonTestCase
     {
         $this->receiveAll();
 
-        $first = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(3, $first['in_bucket']);
-        $this->assertSame(0, $first['moved']);
-        $this->assertSame(3, $first['unclaimed']);
+        $this->assertLogged('Import of the files: 3 received, 0 saved and moved, 0 rows linked now, 0 rows waiting for their bytes, 3 received files no booking names yet.');
         $this->assertCount(3, Storage::disk('minio')->files('import-files'));
         $this->assertSame([], Storage::disk('minio')->files('files'));
 
         $this->putBookings();
-        $second = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(3, $second['moved']);
-        $this->assertSame(0, $second['unclaimed']);
+        $this->assertLogged('Import of the files: 3 received, 3 saved and moved, 3 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertSame([], Storage::disk('minio')->files('import-files'));
     }
 
@@ -164,13 +154,12 @@ class ImportFileTest extends ImportJsonTestCase
         $this->putBookings();
         $this->receiveFile(self::PNG_1, 'png');
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(1, $result['moved']);
-        $this->assertSame(2, $result['waiting']);
-        $this->assertEqualsCanonicalizing([self::PDF, self::PNG_2], $result['waiting_names']);
+        $this->assertLogged('Import of the files: 1 received, 1 saved and moved, 1 rows linked now, 2 rows waiting for their bytes, 0 received files no booking names yet.');
         // The key it will have, without an extension until the bytes come.
         $this->assertSame('files/' . self::PDF, File::where('name', self::PDF)->value('path'));
+        $this->assertSame('files/' . self::PNG_2, Image::where('name', self::PNG_2)->value('path'));
     }
 
     public function test_an_image_does_not_take_a_pdf_and_that_file_stays_in_the_inbox(): void
@@ -178,11 +167,9 @@ class ImportFileTest extends ImportJsonTestCase
         $this->putBookings();
         $this->receiveFile(self::PNG_1, 'pdf', 'not a picture');
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(0, $result['moved']);
-        $this->assertSame(1, $result['unclaimed']);
-        $this->assertSame([self::PNG_1 . '.pdf'], $result['unclaimed_names']);
+        $this->assertLogged('Import of the files: 1 received, 0 saved and moved, 0 rows linked now, 3 rows waiting for their bytes, 1 received files no booking names yet.');
         $this->assertSame('files/' . self::PNG_1, Image::where('name', self::PNG_1)->value('path'));
         $this->assertSame(['import-files/' . self::PNG_1 . '.pdf'], Storage::disk('minio')->files('import-files'));
     }
@@ -198,10 +185,9 @@ class ImportFileTest extends ImportJsonTestCase
         Storage::disk('minio')->put('import-files/' . self::PDF . '.exe', 'MZ');
         Storage::disk('minio')->put('import-files/SrvOnClickFiles_with space.pdf', 'x');
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(3, $result['in_bucket'], 'the others are not even counted');
-        $this->assertSame(3, $result['moved']);
+        $this->assertLogged('Import of the files: 3 received, 3 saved and moved, 3 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertEqualsCanonicalizing(
             ['import-files/Other_abc.pdf', 'import-files/srvonclickfiles_abc.pdf', 'import-files/notes.txt', 'import-files/' . self::PDF . '.exe', 'import-files/SrvOnClickFiles_with space.pdf'],
             Storage::disk('minio')->files('import-files'),
@@ -216,10 +202,9 @@ class ImportFileTest extends ImportJsonTestCase
         File::where('name', self::PDF)->update(['path' => 'import-files/' . self::PDF . '.pdf', 'file_name' => self::PDF . '.pdf']);
         $this->receiveFile(self::PDF, 'pdf', 'OLD PLACE');
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(1, $result['moved']);
-        $this->assertSame(1, $result['linked']);
+        $this->assertLogged('Import of the files: 1 received, 1 saved and moved, 1 rows linked now, 2 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertSame('files/' . self::PDF . '.pdf', File::where('name', self::PDF)->value('path'));
         $this->assertSame('OLD PLACE', Storage::disk('minio')->get('files/' . self::PDF . '.pdf'));
     }
@@ -233,11 +218,10 @@ class ImportFileTest extends ImportJsonTestCase
             $mock->shouldReceive('copyBucketFile')->andThrow(new \RuntimeException('bucket full'));
         });
 
-        $result = app(ImportFileService::class)->importFromBucket();
+        $this->assertStringContainsString('3 received files could not be saved', $this->failureOf(fn () => $this->importFiles()));
 
-        $this->assertSame(0, $result['moved']);
-        $this->assertCount(3, $result['errors']);
-        $this->assertStringContainsString('bucket full', $result['errors'][0]);
+        $this->assertLogged('ImportFileService: ' . self::PDF . '.pdf failed: bucket full');
+        $this->assertLogged('Import of the files: 3 received, 0 saved and moved, 0 rows linked now, 3 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertSame('files/' . self::PDF, File::where('name', self::PDF)->value('path'), 'the row does not point at bytes that are not there');
         $this->assertCount(3, Storage::disk('minio')->files('import-files'));
         $this->assertSame(0, DigitalHatchFetchedFile::where('stream', 'attachments')->count(), 'nothing was saved, so nothing is noted');
@@ -260,9 +244,9 @@ class ImportFileTest extends ImportJsonTestCase
         app(ImportBookingService::class)->importFromBucket(sync: true);
         Storage::disk('minio')->put('srvonclick-bucket/inbox-x/' . self::PDF . '.pdf', 'bytes');
 
-        $result = $this->importFiles();
+        $this->importFiles();
 
-        $this->assertSame(1, $result['moved']);
+        $this->assertLogged('Import of the files: 1 received, 1 saved and moved, 1 rows linked now, 0 rows waiting for their bytes, 0 received files no booking names yet.');
         $this->assertSame('srvonclick-bucket/live-x/' . self::PDF . '.pdf', File::where('name', self::PDF)->value('path'));
         Storage::disk('minio')->assertExists('srvonclick-bucket/live-x/' . self::PDF . '.pdf');
         Storage::disk('minio')->assertExists('srvonclick-bucket/done-x/' . self::PDF . '.pdf');

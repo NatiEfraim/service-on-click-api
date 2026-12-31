@@ -2,23 +2,24 @@
 
 namespace App\Services;
 
+use App\Enums\FieldTypeEnum;
 use App\Exceptions\DomainError;
 use App\Models\Booking;
+use App\Models\BookingType;
+use App\Models\BookingValue;
+use App\Models\FormField;
+use App\Models\Status;
 use App\Models\Unit;
 use App\Support\AccessScope;
+use App\Support\BookingAnswers;
+use App\Support\BookingSearch;
+use App\Support\ExcelWorkbook;
+use App\Support\PhoneNumber;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
-use OpenSpout\Common\Entity\Cell;
-use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\CellAlignment;
-use OpenSpout\Common\Entity\Style\Color;
-use OpenSpout\Common\Entity\Style\Style;
-use OpenSpout\Writer\AutoFilter;
-use OpenSpout\Writer\XLSX\Entity\SheetView;
-use OpenSpout\Writer\XLSX\Options;
-use OpenSpout\Writer\XLSX\Writer;
 
 class BookingReportService
 {
@@ -30,11 +31,9 @@ class BookingReportService
 
     private const SHEET_NAME = 'קריאות';
 
-    private const DATE_FORMAT = 'yyyy-mm-dd hh:mm';
-
     private const SELECT = ['id', 'uuid', 'serial_number', 'unit_id', 'booking_type_id', 'user_id', 'status_id', 'status_changed_at', 'created_at', 'updated_at'];
 
-    private const RELATIONS = ['user:id,full_name,personal_id,personal_number', 'bookingType:id,display_name', 'status:id,display_name'];
+    private const RELATIONS = ['user:id,full_name,personal_id,personal_number,phone', 'bookingType:id,display_name', 'status:id,display_name'];
 
     private const COLUMNS = [
         'serial_number' => ['מספר קריאה', 16],
@@ -43,9 +42,44 @@ class BookingReportService
         'owner_name' => ['שם המבקש', 26],
         'owner_personal_id' => ['תעודת זהות', 16],
         'owner_personal_number' => ['מספר אישי', 14],
+        'owner_phone' => ['טלפון', 14],
         'unit_name' => ['יחידה', 12],
         'created_at' => ['נוצרה', 18],
         'status_changed_at' => ['סטטוס עודכן', 18],
+        'details' => ['פרטי הקריאה', 110, true],
+    ];
+
+    private const DETAILS_ONLY = ['owner_phone' => true, 'details' => true];
+
+    private const ANSWER = 'answer:';
+
+    private const DETAILS_SHEET = 'פרטי הקריאה';
+
+    private const HISTORY_SHEET = 'היסטוריית סטטוסים';
+
+    private const COMMENTS_SHEET = 'הערות';
+
+    private const SECTIONS = [
+        'הקריאה' => ['booking_type_label', 'status_label', 'unit_name', 'department_name', 'created_at', 'status_changed_at', 'attachments'],
+        'המבקש' => ['owner_name', 'owner_personal_number', 'owner_personal_id', 'owner_phone'],
+    ];
+
+    private const ANSWERS_SECTION = 'התשובות בטופס';
+
+    private const OTHER_LABELS = ['department_name' => 'מחלקה', 'attachments' => 'קבצים מצורפים'];
+
+    private const HISTORY_COLUMNS = [
+        'at' => ['תאריך ושעה', 18],
+        'status' => ['סטטוס', 36],
+        'action' => ['פעולה', 34],
+        'actor' => ['בוצע על ידי', 26],
+        'hours' => ['שעות בסטטוס', 16],
+    ];
+
+    private const COMMENT_COLUMNS = [
+        'at' => ['תאריך ושעה', 18],
+        'author' => ['נכתבה על ידי', 26],
+        'comment' => ['הערה', 90, true],
     ];
 
     public function __construct(
@@ -84,7 +118,32 @@ class BookingReportService
     {
         $this->assertMayReport($scope, 'report.export');
 
-        $timezone = $this->timezone();
+        return $this->send(
+            $scope,
+            $this->withDetails($filters) ? 'bookings_with_details' : 'bookings',
+            fn (string $path): int => $this->writeWorkbook($scope, $filters, $path),
+            ['booking_type_id' => $filters['booking_type_id'] ?? null, 'after' => ['filters' => $this->reportFilters($filters)]],
+        );
+    }
+
+    public function exportBooking(AccessScope $scope, string $key): array
+    {
+        $this->assertMayReport($scope, 'report.export');
+
+        $booking = $this->query($scope, [])
+            ->where(ctype_digit($key) ? 'serial_number' : 'uuid', $key)
+            ->first() ?? throw new DomainError('הקריאה לא נמצאה', 404);
+
+        return $this->send(
+            $scope,
+            "booking_{$booking->serial_number}",
+            fn (string $path): int => $this->writeBooking($booking, $path),
+            ['booking_serial' => $booking->serial_number, 'booking_type_id' => $booking->booking_type_id, 'unit_id' => $booking->unit_id, 'after' => []],
+        );
+    }
+
+    private function send(AccessScope $scope, string $name, \Closure $write, array $event): array
+    {
         $path = tempnam(sys_get_temp_dir(), 'bookings_');
 
         if ($path === false) {
@@ -92,16 +151,16 @@ class BookingReportService
         }
 
         try {
-            $rows = $this->writeWorkbook($scope, $filters, $path, $timezone);
-            $key = $this->keepCopy($scope, $path, self::fileName(now($timezone)), $filters);
+            $rows = $write($path);
+            $key = $this->keepCopy($scope, $path, $name . '_' . now($this->timezone())->format('Y-m-d_H-i-s') . '.xlsx', $event);
             $fileName = basename($key);
 
             $this->audit->record([
+                ...$event,
                 'action' => 'report.export',
                 'entity_type' => 'report',
                 'entity_id' => $fileName,
-                'booking_type_id' => $filters['booking_type_id'] ?? null,
-                'after' => ['file' => $fileName, 'key' => $key, 'rows' => $rows, 'filters' => $this->reportFilters($filters)],
+                'after' => ['file' => $fileName, 'key' => $key, 'rows' => $rows, ...$event['after']],
             ], $scope->user);
         } catch (\Throwable $e) {
             @unlink($path);
@@ -109,12 +168,7 @@ class BookingReportService
             throw $e;
         }
 
-        return ['path' => $path, 'file_name' => $fileName, 'key' => $key, 'rows' => $rows];
-    }
-
-    public static function fileName(\DateTimeInterface $at): string
-    {
-        return 'bookings_' . $at->format('Y-m-d_H-i-s') . '.xlsx';
+        return ['path' => $path, 'file_name' => $fileName];
     }
 
     private function query(AccessScope $scope, array $filters): Builder
@@ -122,7 +176,11 @@ class BookingReportService
         $query = $scope->applyToBookings(Booking::query());
 
         if (!$scope->isSuperAdmin()) {
-            $query->whereIn('booking_type_id', $scope->dashboardBookingTypeIds() ?: [-1]);
+            $query->whereIn('booking_type_id', $scope->reportBookingTypeIds());
+        }
+
+        if (filled($filters['q'] ?? null)) {
+            BookingSearch::apply($query, (string) $filters['q']);
         }
 
         if (filled($filters['booking_type_id'] ?? null)) {
@@ -154,91 +212,194 @@ class BookingReportService
             $this->audit->denied($auditAction, 'report', null, 'no_permission', $scope->user);
         }
 
-        throw new DomainError('דוח הקריאות זמין למנהל מערכת ולמפקד מחנה', 403);
+        throw new DomainError('דוח הקריאות זמין למנהל מערכת, למפקד מחנה ולמפקד תחום', 403);
     }
 
-    private function writeWorkbook(AccessScope $scope, array $filters, string $path, \DateTimeZone $timezone): int
+    private function writeWorkbook(AccessScope $scope, array $filters, string $path): int
     {
-        $options = new Options();
-
-        foreach (array_values(self::COLUMNS) as $index => [, $width]) {
-            $options->setColumnWidth($width, $index + 1);
-        }
-
-        $writer = new Writer($options);
-        $writer->openToFile($path);
+        $typeOf = $this->query($scope, $filters)->orderByDesc('created_at')->orderByDesc('id')->pluck('booking_type_id', 'id');
+        $columns = array_diff_key(self::COLUMNS, self::DETAILS_ONLY);
+        $answers = $this->withDetails($filters) ? new BookingAnswers($typeOf->unique()->values()->all()) : null;
+        $workbook = new ExcelWorkbook($path, $this->timezone());
+        $rows = 0;
 
         try {
-            $sheet = $writer->getCurrentSheet();
-            $sheet->setName(self::SHEET_NAME);
-            $sheet->setSheetView(new SheetView(rightToLeft: true, freezeRow: 2));
+            $workbook->addSheet(self::SHEET_NAME, self::SHEET_NAME, $answers === null ? $columns : self::COLUMNS);
 
-            $writer->addRow($this->headingRow());
-
+            $questions = $answers === null ? [] : $this->addDomainSheets($workbook, $answers, $typeOf, $this->query($scope, $filters));
             $units = $this->unitNames();
-            $dateStyle = new Style(fontSize: Options::DEFAULT_FONT_SIZE, fontName: Options::DEFAULT_FONT_NAME, format: self::DATE_FORMAT);
-            $rows = 0;
-            $ids = $this->query($scope, $filters)->orderByDesc('created_at')->orderByDesc('id')->pluck('id');
 
-            foreach ($ids->chunk(self::CHUNK) as $chunk) {
-                $chunkIds = $chunk->values()->all();
-                $bookings = Booking::query()->select(self::SELECT)->with(self::RELATIONS)->whereIn('id', $chunkIds)->get()->keyBy('id');
+            foreach ($typeOf->keys()->chunk(self::CHUNK) as $chunk) {
+                $ids = $chunk->values()->all();
+                $bookings = Booking::query()->select(self::SELECT)->with(self::RELATIONS)->whereIn('id', $ids)->get()->keyBy('id');
+                $values = $answers === null ? new Collection() : BookingValue::query()->whereIn('booking_id', $ids)->orderBy('id')->get()->groupBy('booking_id');
 
-                foreach ($chunkIds as $id) {
+                foreach ($ids as $id) {
                     if (($booking = $bookings->get($id)) === null) {
                         continue;
                     }
 
-                    $writer->addRow($this->sheetRow($this->record($booking, $units), $timezone, $dateStyle));
+                    $record = $this->record($booking, $units);
+
+                    if ($answers !== null) {
+                        $given = $answers->of((int) $booking->booking_type_id, $values->get($id, []));
+                        $record['owner_phone'] = PhoneNumber::display($booking->user?->phone);
+                        $record['details'] = $this->detailsLine($questions[$booking->booking_type_id], $given);
+
+                        $workbook->addRow((int) $booking->booking_type_id, $record + $this->answerCells($given));
+                    }
+
+                    $workbook->addRow(self::SHEET_NAME, $record);
                     $rows++;
                 }
             }
-
-            $sheet->setAutoFilter(new AutoFilter(0, 1, count(self::COLUMNS) - 1, $rows + 1));
         } finally {
-            $writer->close();
+            $workbook->close();
         }
 
         return $rows;
     }
 
-    private function headingRow(): Row
+    private function addDomainSheets(ExcelWorkbook $workbook, BookingAnswers $answers, Collection $typeOf, Builder $bookings): array
     {
-        $style = new Style(
-            fontBold: true,
-            fontSize: Options::DEFAULT_FONT_SIZE,
-            fontColor: Color::WHITE,
-            fontName: Options::DEFAULT_FONT_NAME,
-            cellAlignment: CellAlignment::CENTER,
-            shouldWrapText: true,
-            backgroundColor: '1F4E78'
-        );
+        $answered = BookingValue::query()->whereIn('booking_id', $bookings->select('id'))->distinct()->pluck('form_field_id')->all();
+        $columns = array_diff_key(self::COLUMNS, ['details' => true]);
+        $questions = [];
 
-        return new Row(
-            array_map(fn (array $column): Cell => new Cell\StringCell($column[0], $style), array_values(self::COLUMNS)),
-            height: 22
-        );
-    }
+        foreach (BookingType::query()->whereIn('id', $typeOf->unique())->orderBy('id')->get(['id', 'display_name']) as $type) {
+            $questions[$type->id] = $answers->questions($type->id, $answered);
+            $details = array_map(fn (FormField $field): array => [$field->field_display_name, $this->widthOf($field)], $questions[$type->id]);
 
-    private function sheetRow(array $record, \DateTimeZone $timezone, Style $dateStyle): Row
-    {
-        $cells = [];
-
-        foreach (array_keys(self::COLUMNS) as $key) {
-            $value = $record[$key];
-
-            $cells[] = match (true) {
-                $value instanceof CarbonInterface => new Cell\DateTimeCell($value->toImmutable()->setTimezone($timezone), $dateStyle),
-                is_int($value) => new Cell\NumericCell($value),
-                $value === null || $value === '' => new Cell\EmptyCell(null),
-                default => new Cell\StringCell((string) $value),
-            };
+            $workbook->addSheet($type->id, $type->display_name, $columns + $this->answerCells($details), keepFirstColumn: true);
         }
 
-        return new Row($cells);
+        return $questions;
     }
 
-    private function keepCopy(AccessScope $scope, string $path, string $fileName, array $filters): string
+    private function answerCells(array $byQuestion): array
+    {
+        return array_combine(array_map(fn (string $name): string => self::ANSWER . $name, array_keys($byQuestion)), array_values($byQuestion));
+    }
+
+    private function detailsLine(array $questions, array $given): string
+    {
+        $parts = [];
+
+        foreach (array_intersect_key($questions, $given) as $name => $field) {
+            $parts[] = $field->field_display_name . ': ' . BookingAnswers::asText($given[$name]);
+        }
+
+        return implode(' | ', $parts);
+    }
+
+    private function widthOf(FormField $field): int
+    {
+        $usual = match ((int) $field->field_type_id) {
+            FieldTypeEnum::NUMBER->value, FieldTypeEnum::DATE->value, FieldTypeEnum::TIME->value, FieldTypeEnum::TEL->value => 14,
+            FieldTypeEnum::TEXT_AREA->value => 44,
+            default => 24,
+        };
+
+        return max($usual, min(44, mb_strlen($field->field_display_name) + 4));
+    }
+
+    private function writeBooking(Booking $booking, string $path): int
+    {
+        $record = [
+            ...$this->record($booking, $this->unitNames()),
+            'owner_phone' => PhoneNumber::display($booking->user?->phone),
+            'department_name' => $booking->department?->name,
+            'attachments' => ($booking->files()->count() + $booking->images()->count()) ?: null,
+        ];
+        $workbook = new ExcelWorkbook($path, $this->timezone());
+
+        try {
+            $workbook->addSheet(self::DETAILS_SHEET, self::DETAILS_SHEET, ['label' => [self::COLUMNS['serial_number'][0], 30], 'value' => [(string) $record['serial_number'], 90, true]], isForm: true);
+
+            foreach (self::SECTIONS as $title => $names) {
+                $this->addLines($workbook, $title, array_map(fn (string $name): array => [self::OTHER_LABELS[$name] ?? self::COLUMNS[$name][0], $record[$name]], $names));
+            }
+
+            $this->addLines($workbook, self::ANSWERS_SECTION, $this->answerLines($booking));
+            $this->addHistory($workbook, $booking);
+            $this->addComments($workbook, $booking);
+        } finally {
+            $workbook->close();
+        }
+
+        return 1;
+    }
+
+    private function addLines(ExcelWorkbook $workbook, string $title, array $lines): void
+    {
+        $lines = array_filter($lines, fn (array $line): bool => filled($line[1]));
+
+        if ($lines === []) {
+            return;
+        }
+
+        $workbook->addSection(self::DETAILS_SHEET, $title);
+
+        foreach ($lines as [$label, $value]) {
+            $workbook->addRow(self::DETAILS_SHEET, ['label' => $label, 'value' => $value]);
+        }
+    }
+
+    private function answerLines(Booking $booking): array
+    {
+        $bookingTypeId = (int) $booking->booking_type_id;
+        $values = BookingValue::query()->where('booking_id', $booking->id)->orderBy('id')->get();
+        $answers = new BookingAnswers([$bookingTypeId]);
+        $given = $answers->of($bookingTypeId, $values);
+        $lines = [];
+
+        foreach (array_intersect_key($answers->questions($bookingTypeId, $values->pluck('form_field_id')->all()), $given) as $name => $field) {
+            $lines[] = [$field->field_display_name, $given[$name]];
+        }
+
+        return $lines;
+    }
+
+    private function addHistory(ExcelWorkbook $workbook, Booking $booking): void
+    {
+        $logs = $booking->applicationLog()->with(['actionType:id,display_type', 'user:id,full_name'])->orderBy('created_at')->orderBy('id')->get();
+        $statuses = Status::query()->pluck('display_name', 'id');
+
+        $workbook->addSheet(self::HISTORY_SHEET, self::HISTORY_SHEET, self::HISTORY_COLUMNS);
+
+        foreach ($logs as $index => $log) {
+            $next = $logs->get($index + 1);
+
+            $workbook->addRow(self::HISTORY_SHEET, [
+                'at' => $log->created_at,
+                'status' => $statuses[$log->status_id] ?? null,
+                'action' => $log->actionType?->display_type,
+                'actor' => $log->user?->full_name ?? ($log->source === 'system' ? 'המערכת' : null),
+                'hours' => $next === null ? null : round($log->created_at->diffInMinutes($next->created_at) / 60, 1),
+            ]);
+        }
+    }
+
+    private function addComments(ExcelWorkbook $workbook, Booking $booking): void
+    {
+        $comments = $booking->comments()->with('user:id,full_name,personal_id')->orderBy('created_at')->orderBy('id')->get();
+
+        if ($comments->isEmpty()) {
+            return;
+        }
+
+        $workbook->addSheet(self::COMMENTS_SHEET, self::COMMENTS_SHEET, self::COMMENT_COLUMNS);
+
+        foreach ($comments as $comment) {
+            $workbook->addRow(self::COMMENTS_SHEET, [
+                'at' => CarbonImmutable::parse($comment->getRawOriginal('created_at')),
+                'author' => $comment->user?->full_name ?? $comment->user?->personal_id ?? 'מבקש',
+                'comment' => $comment->comment,
+            ]);
+        }
+    }
+
+    private function keepCopy(AccessScope $scope, string $path, string $fileName, array $event): string
     {
         try {
             return $this->storage->putLocalFileToBucket($path, $fileName, (string) config('filesystems.folder_name.export_report'));
@@ -247,9 +408,9 @@ class BookingReportService
 
             Log::error("BookingReportService: could not keep {$fileName} in the bucket: {$error}");
             $this->audit->denied('report.export', 'report', $fileName, $error, $scope->user, [
+                ...$event,
                 'result' => 'failed',
-                'booking_type_id' => $filters['booking_type_id'] ?? null,
-                'after' => ['file' => $fileName, 'filters' => $this->reportFilters($filters)],
+                'after' => ['file' => $fileName, ...$event['after']],
             ]);
 
             throw new DomainError('שמירת הדוח בגיבוי באחסון הקבצים נכשלה, ולכן הקובץ לא נשלח. נסו שוב בעוד כמה דקות.', 503);
@@ -283,9 +444,14 @@ class BookingReportService
     private function reportFilters(array $filters): array
     {
         return array_filter(
-            array_intersect_key($filters, array_flip(['booking_type_id', 'status_id', 'from_created_at', 'to_created_at'])),
-            fn (mixed $value): bool => filled($value)
+            array_intersect_key($filters, array_flip(['q', 'booking_type_id', 'status_id', 'from_created_at', 'to_created_at', 'with_details'])),
+            fn (mixed $value): bool => filled($value) && $value !== false
         );
+    }
+
+    private function withDetails(array $filters): bool
+    {
+        return filter_var($filters['with_details'] ?? false, FILTER_VALIDATE_BOOL);
     }
 
     private function dayStart(string $day, int $plusDays = 0): string

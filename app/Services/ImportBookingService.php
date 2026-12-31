@@ -360,6 +360,7 @@ class ImportBookingService
         }
 
         $rows = [];
+        $officers = [];
         $skipped = 0;
 
         $skip = function (string $reason) use (&$skipped, $serialNumber): void {
@@ -424,12 +425,18 @@ class ImportBookingService
                         continue;
                     }
 
-                    $rows["{$optionFormField->id}|{$optionId}"] = [
+                    $key = "{$optionFormField->id}|{$optionId}";
+                    $value = $option['value'] ?? null;
+
+                    if ($formField->isMobileOwned()) {
+                        $officers[$key][] = $this->chosenOfficers($option, $optionField);
+                        $value = implode(', ', array_unique(array_filter($officers[$key]))) ?: null;
+                    }
+
+                    $rows[$key] = [
                         'form_field_id' => (int) $optionFormField->id,
                         'option_field_id' => $optionId,
-                        'value' => $this->encodeValue($formField->isMobileOwned()
-                            ? $this->chosenOfficers($option, $optionField)
-                            : ($option['value'] ?? null)),
+                        'value' => $this->encodeValue($value),
                     ];
                 }
 
@@ -675,17 +682,22 @@ class ImportBookingService
     {
         $storedAt = $booking->statusSince();
         $asksToCancel = $statusId === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value;
+        $isAppointment = (int) $booking->booking_type_id === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId();
 
         $decisionWaiting = $booking->status_source !== 'external'
             && $booking->ext_status_id !== null
             && ($asksToCancel || (int) $booking->ext_status_id !== (int) $booking->status_id);
 
         $outcome = $decisionWaiting
-            ? StatusConflictResolver::resolve((int) $booking->ext_status_id, (int) $booking->status_id, $statusId, $updatedAt->getTimestamp(), $storedAt->getTimestamp(), (string) $booking->status_source, (int) $booking->booking_type_id === BookingTypeEnum::BARBER_BOOKING->getBookingTypeId())
+            ? StatusConflictResolver::resolve((int) $booking->ext_status_id, (int) $booking->status_id, $statusId, $updatedAt->getTimestamp(), $storedAt->getTimestamp(), (string) $booking->status_source, $isAppointment)
             : StatusConflictResolver::APPLY;
 
         if ($outcome === StatusConflictResolver::KEEP) {
-            app(RetiredBookingConflictService::class)->keepDecision($booking, $statusId, $asksToCancel ? RetiredBookingConflictService::CLOSED_HERE_REASON : RetiredBookingConflictService::APPOINTMENT_CANCELED_REASON);
+            app(RetiredBookingConflictService::class)->keepDecision($booking, $statusId, match (true) {
+                $asksToCancel => RetiredBookingConflictService::CLOSED_HERE_REASON,
+                $isAppointment => RetiredBookingConflictService::APPOINTMENT_CANCELED_REASON,
+                default => RetiredBookingConflictService::DECIDED_HERE_REASON,
+            });
 
             return false;
         }
@@ -743,8 +755,9 @@ class ImportBookingService
             'version' => (int) $booking->version + 1,
         ])->save();
 
+        $booking->keepFurtherStation();
+
         if ($statusId === StatusBookingEnum::WAITING_FOR_CANCELLATION_APPROVAL->value) {
-            $booking->keepFurtherStatusBeforeCancellation();
             $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'המזמין ביקש לבטל את ההזמנה, והבקשה ממתינה לאישור מפקד התחום', $statusId);
         } elseif ($decisionWaiting) {
             $this->settleOpenConflict($booking, SyncConflict::SUPERSEDED_BY_MOBILE, 'הסטטוס שהגיע מהאפליקציה גובר על ההחלטה שנעשתה כאן', $statusId, $internalStatusId);

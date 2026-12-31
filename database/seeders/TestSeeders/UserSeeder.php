@@ -87,17 +87,20 @@ class UserSeeder extends Seeder
 
             foreach (RoleEnum::controlOfficerRoles() as $controlOfficerRole) {
                 $user->assignRole($controlOfficerRole->value);
-                $user->givePermissionTo($controlOfficerRole->toPermissionEnum()->keyForBooking($controlOfficerRole->controlOfficerBookingType()));
+                $user->givePermissionTo(array_map(
+                    fn (int $bookingTypeId): string => $controlOfficerRole->toPermissionEnum()->keyForId($bookingTypeId),
+                    $controlOfficerRole->controlOfficerBookingTypeIds(),
+                ));
             }
 
             if ($inUnitFoodPermission !== null) {
                 $user->givePermissionTo($inUnitFoodPermission);
             }
 
-            foreach (RoleEnum::controlOfficerRoles() as $controlOfficerRole) {
-                $leftover = RoleEnum::VICE_APPROVER->toPermissionEnum()->keyForBooking($controlOfficerRole->controlOfficerBookingType());
+            foreach (BookingTypeEnum::controlOfficerBookingTypeIds() as $bookingTypeId) {
+                $leftover = RoleEnum::VICE_APPROVER->toPermissionEnum()->keyForId($bookingTypeId);
 
-                if ($leftover !== null && $user->hasDirectPermission($leftover)) {
+                if ($user->hasDirectPermission($leftover)) {
                     $user->revokePermissionTo($leftover);
                 }
             }

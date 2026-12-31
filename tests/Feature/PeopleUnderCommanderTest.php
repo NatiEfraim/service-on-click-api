@@ -150,14 +150,15 @@ class PeopleUnderCommanderTest extends ManagementTestCase
     public function test_a_commander_changes_exactly_the_people_under_them(string $commander, array $under, array $notUnder): void
     {
         $department = Department::query()->where('unit_id', 1)->orderBy('id')->firstOrFail();
+        $isCampCommander = $commander === self::ADMIN;
 
         foreach ($under as $personalNumber) {
             $uuid = $this->uuidOf($personalNumber);
             $this->as($commander)->getJson(self::ADMIN_BASE . "/get-approver-permissions/{$uuid}")->assertOk();
-            // Their roles, yes; their department and details are the super admin's alone (2026-12-22).
-            $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertForbidden();
+            // Their roles, and since 2026-12-30 the camp commander their department too; the phone and the rank are the super admin's alone.
+            $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/department", ['department_id' => $department->id])->assertStatus($isCampCommander ? 200 : 403);
             $this->as($commander)->putJson(self::ADMIN_BASE . "/users/{$uuid}/details", ['phone' => '0501234567'])->assertForbidden();
-            $this->assertNull(User::where('uuid', $uuid)->value('department_id'));
+            $this->assertSame($isCampCommander ? (int) $department->id : null, User::where('uuid', $uuid)->value('department_id'));
         }
 
         // A role on a type the commander does lead, so it is the person that is refused and not the type.

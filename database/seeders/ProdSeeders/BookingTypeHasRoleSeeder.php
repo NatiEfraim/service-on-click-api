@@ -24,6 +24,7 @@ class BookingTypeHasRoleSeeder extends Seeder
         RoleEnum::VICE_APPROVER->value,
         RoleEnum::USER->value,
         RoleEnum::BARBER->value,
+        RoleEnum::CONTROL_OFFICER->value,
     ];
 
     public function run(): void

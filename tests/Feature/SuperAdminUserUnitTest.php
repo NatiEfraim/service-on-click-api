@@ -10,6 +10,7 @@ use App\Models\Booking;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\OpenBookingCancellationService;
+use App\Services\UserService;
 use Spatie\Permission\PermissionRegistrar;
 
 class SuperAdminUserUnitTest extends ManagementTestCase
@@ -112,6 +113,21 @@ class SuperAdminUserUnitTest extends ManagementTestCase
             ->assertOk()->assertJsonPath('data.canceled_bookings', 0);
 
         $this->assertSame([1, 1], [(int) $request->fresh()->status_id, (int) $theirs->fresh()->status_id]);
+    }
+
+    /** 2026-12-30: with another unit, and also with the first one, a person may open requests in the domains of that unit. */
+    public function test_the_first_unit_gives_the_right_to_open_requests(): void
+    {
+        $newcomer = User::factory()->create(['personal_number' => '7900002', 'unit_id' => null]);
+        $rights = fn (): array => $newcomer->fresh()->getAllPermissions()->pluck('name')->all();
+        $this->assertSame([], $rights());
+
+        $this->as(self::SUPER_ADMIN)->putJson(self::SUPER . "/users/{$newcomer->uuid}/unit", ['unit_id' => UnitEnum::H->value, 'department_id' => null])->assertOk();
+
+        $this->assertEqualsCanonicalizing(
+            array_map(fn (int $id): string => "user_{$id}", app(UserService::class)->requesterBookingTypeIdsOfUnit(UnitEnum::H->value)),
+            $rights(),
+        );
     }
 
     public function test_the_department_must_belong_to_the_chosen_unit(): void

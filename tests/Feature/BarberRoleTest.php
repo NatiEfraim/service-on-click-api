@@ -268,7 +268,7 @@ class BarberRoleTest extends ManagementTestCase
         $migration->down();
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $this->assertSame([2, 3, 5], $this->stored()[1]);
+        $this->assertSame([2, 3, 5, 9], $this->stored()[1]);
         $this->assertSame([], DB::table('permissions')->whereIn('name', ['barber_5', 'vice_approver_5'])->pluck('name')->all());
         $this->assertDatabaseMissing('roles', ['name' => 'barber']);
         $this->assertSame(['vice_approver_1'], $barber->fresh()->getDirectPermissions()->pluck('name')->all(), 'the other roles stay');

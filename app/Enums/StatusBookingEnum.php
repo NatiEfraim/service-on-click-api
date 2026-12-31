@@ -140,14 +140,28 @@ enum StatusBookingEnum: int
         };
     }
 
-    public function isWaitingForViceApprover(): bool
+    public function isWaitingForDecision(): bool
     {
-        return in_array($this, [self::PROCESSING_BY_CONTROL_OFFICER, self::CONTROL_OFFICER_APPROVED, self::CONTROL_OFFICER_REJECTED], true);
+        return in_array($this, [
+            self::PROCESSING_BY_CONTROL_OFFICER,
+            self::CONTROL_OFFICER_APPROVED,
+            self::CONTROL_OFFICER_REJECTED,
+            self::PROCESSING,
+            self::VICE_APPROVER_APPROVED,
+            self::VICE_APPROVER_REJECTED,
+        ], true);
     }
 
-    public function isWaitingForApprover(): bool
+    public function isAnswerOfViceApprover(): bool
     {
-        return in_array($this, [self::PROCESSING, self::VICE_APPROVER_APPROVED, self::VICE_APPROVER_REJECTED], true);
+        return in_array($this, [
+            self::APPROVED,
+            self::REJECTED,
+            self::VICE_APPROVER_APPROVED,
+            self::VICE_APPROVER_REJECTED,
+            self::APPROVED_BY_BARBER,
+            self::CANCELED_BY_BARBER,
+        ], true);
     }
 
     public function isPendingForSupplier(): bool
@@ -165,7 +179,15 @@ enum StatusBookingEnum: int
 
     public function canBeParked(): bool
     {
-        return $this === self::RECEIVED || $this->isWaitingForViceApprover() || $this->isWaitingForApprover();
+        return $this === self::RECEIVED || $this->isWaitingForDecision();
+    }
+
+    public static function parkableIds(): array
+    {
+        return array_values(array_map(
+            fn (self $status): int => $status->value,
+            array_filter(self::cases(), fn (self $status): bool => $status->canBeParked())
+        ));
     }
 
     public function canBeCanceledByUser(): bool
@@ -173,8 +195,7 @@ enum StatusBookingEnum: int
         return $this === self::RECEIVED
             || $this === self::APPROVED
             || $this === self::APPROVED_BY_BARBER
-            || $this->isWaitingForViceApprover()
-            || $this->isWaitingForApprover();
+            || $this->isWaitingForDecision();
     }
 
     public static function cancelableByUserIds(): array
@@ -282,11 +303,11 @@ enum StatusBookingEnum: int
         return match ($this) {
             self::RECEIVED => 'הזמנות שהתקבלו',
             self::PROCESSING => 'טופלו על ידי גורם מטפל',
-            self::APPROVED => 'אושרו על ידי מפקד תחום',
-            self::REJECTED => 'נדחו ע"י מפקד תחום',
+            self::APPROVED => 'אושרו סופית',
+            self::REJECTED => 'נדחו סופית',
             self::COMPLETED => 'הזמנות שהסתיימו',
             self::CANCELED_BY_USER => 'בוטלו ע"י משתמש',
-            self::CANCELED_BY_APPROVER => 'בוטלו ע"י מפקד תחום',
+            self::CANCELED_BY_APPROVER => 'בוטלו ע"י גורם מאשר',
             self::PENDING_FILE => 'ממתין לקבצים מהלקוח',
             self::PENDING_PROCESSING => 'ממתין לאישור ספק',
             self::PENDING_APPROVED => 'ממתין למספר ספק',
@@ -335,9 +356,9 @@ enum StatusBookingEnum: int
             self::APPROVED_BY_BARBER => 'אושרה ע"י הספר',
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
-            self::PROCESSING_BY_CONTROL_OFFICER,
+            self::PROCESSING_BY_CONTROL_OFFICER => 'ההזמנה בטיפול רמ"ד תו"ב',
             self::CONTROL_OFFICER_APPROVED,
-            self::CONTROL_OFFICER_REJECTED => 'ההזמנה בטיפול רמ"ד תו"ב',
+            self::CONTROL_OFFICER_REJECTED => 'ממתינה לאישור סופי',
             self::WAITING_FOR_EXTERNAL_PARTY => 'ממתינה לגורם חיצוני',
             self::WAITING_FOR_CANCELLATION_APPROVAL => 'ממתינה לאישור מפקד תחום לביטול',
             default => null,
@@ -362,9 +383,9 @@ enum StatusBookingEnum: int
             self::APPROVED_BY_BARBER => 'אושרה ע"י הספר',
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
-            self::PROCESSING_BY_CONTROL_OFFICER,
+            self::PROCESSING_BY_CONTROL_OFFICER => 'בקשה בטיפול רמ"ד תו"ב',
             self::CONTROL_OFFICER_APPROVED,
-            self::CONTROL_OFFICER_REJECTED => 'בקשה בטיפול רמ"ד תו"ב',
+            self::CONTROL_OFFICER_REJECTED => 'בקשה ממתינה לאישור סופי',
             self::WAITING_FOR_EXTERNAL_PARTY => 'בקשה ממתינה לגורם חיצוני',
             self::WAITING_FOR_CANCELLATION_APPROVAL => 'בקשה ממתינה לאישור ביטול',
             default => null,
@@ -396,8 +417,8 @@ enum StatusBookingEnum: int
             self::CANCELED_BY_BARBER => 'בוטלה ע"י הספר',
             self::CANCELED_BY_CHANGING_TIME => 'בוטלה עכב שינויי זמנים במספרה',
             self::PROCESSING_BY_CONTROL_OFFICER => 'בקשה בטיפול רמ"ד תו"ב',
-            self::CONTROL_OFFICER_APPROVED => 'הבקשה אושרה ע"י רמ"ד תו"ב וממתינה למפקד',
-            self::CONTROL_OFFICER_REJECTED => 'הבקשה הועברה לביטול ע"י רמ"ד תו"ב וממתינה למפקד',
+            self::CONTROL_OFFICER_APPROVED => 'הבקשה אושרה ע"י רמ"ד תו"ב וממתינה לאישור סופי',
+            self::CONTROL_OFFICER_REJECTED => 'הבקשה הועברה לביטול ע"י רמ"ד תו"ב וממתינה לאישור סופי',
             self::WAITING_FOR_EXTERNAL_PARTY => 'הבקשה ממתינה לתשובת גורם חיצוני',
             self::WAITING_FOR_CANCELLATION_APPROVAL => 'בקשת הביטול ממתינה לאישור מפקד התחום',
             default => null,

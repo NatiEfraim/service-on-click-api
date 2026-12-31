@@ -79,7 +79,7 @@ final class AccessScope
     public function managedBookingTypeIds(): array
     {
         return $this->managed ??= array_values(array_unique([
-            ...$this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'barber_']),
+            ...$this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'control_officer_', 'barber_']),
             ...$this->officerBookingTypeIds(),
             ...$this->routeBookingTypeIds(),
         ]));
@@ -91,6 +91,23 @@ final class AccessScope
             $this->bookingTypeIdsOf([PermissionEnum::INFOSEC_OFFICER->value, PermissionEnum::ADMIN_INFOSEC->value]),
             fn (int $bookingTypeId): bool => !$this->isRouteType($bookingTypeId),
         ));
+    }
+
+    public function viewedBookingTypeIds(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return [];
+        }
+
+        return array_values(array_diff(
+            $this->bookingTypeIdsOf([PermissionEnum::CONTROL_OFFICER->value]),
+            $this->bookingTypeIdsOf([...PermissionEnum::commanderPrefixes(), 'approver_', 'vice_approver_', 'barber_']),
+        ));
+    }
+
+    public function onlyViews(int $bookingTypeId): bool
+    {
+        return in_array($bookingTypeId, $this->viewedBookingTypeIds(), true);
     }
 
     public function commandedBookingTypeIds(): array
@@ -126,6 +143,19 @@ final class AccessScope
     public function approverOfBookingTypeIds(): array
     {
         return $this->bookingTypeIdsOf(['approver_']);
+    }
+
+    public function reportBookingTypeIds(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return $this->allManageableBookingTypeIds();
+        }
+
+        $ids = array_values(array_unique([...$this->commandedBookingTypeIds(), ...$this->approverOfBookingTypeIds()]));
+
+        sort($ids);
+
+        return $ids;
     }
 
     public function routeBookingTypeIds(): array
@@ -203,7 +233,8 @@ final class AccessScope
     {
         return $this->isHandlerOnlyFor($bookingTypeId)
             && !$this->isRouteType($bookingTypeId)
-            && !$this->workflow()->isBarberBooking($bookingTypeId);
+            && !$this->workflow()->isBarberBooking($bookingTypeId)
+            && !$this->onlyViews($bookingTypeId);
     }
 
     public function dashboardBookingTypeIds(): array
@@ -214,7 +245,7 @@ final class AccessScope
 
         $ids = array_values(array_unique([
             ...$this->commandedBookingTypeIds(),
-            ...$this->bookingTypeIdsOf(['approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'barber_']),
+            ...$this->bookingTypeIdsOf(['approver_', 'vice_approver_', 'transportation_control_officer_', 'out_unit_food_control_officer_', 'control_officer_', 'barber_']),
             ...$this->routeOwnerBookingTypeIds(),
             ...$this->officerBookingTypeIds(),
         ]));
@@ -254,7 +285,8 @@ final class AccessScope
     {
         return match ($capability) {
             'audit.view', 'sync.view', 'sync.operate', 'sla.manage', 'config.global' => $this->isSuperAdmin(),
-            'users.manage', 'reports.view', 'targets.manage' => $this->isSuperAdmin() || $this->isCommander(),
+            'users.manage', 'targets.manage' => $this->isSuperAdmin() || $this->isCommander(),
+            'reports.view' => $this->reportBookingTypeIds() !== [],
             'dashboard.view' => $this->isSuperAdmin() || $this->isCommander() || $this->dashboardBookingTypeIds() !== [],
             default => false,
         };
@@ -300,6 +332,12 @@ final class AccessScope
             });
         }
 
+        if ($this->viewAs === null && ($viewed = $this->viewedBookingTypeIds()) !== []) {
+            $query->where(fn (Builder $where) => $where
+                ->whereNotIn('booking_type_id', $viewed)
+                ->orWhere('department_id', $this->user->department_id ?? 0));
+        }
+
         if (($gateOnly = $this->infosecGateOnlyBookingTypeIds()) !== []) {
             $query->where(fn (Builder $where) => $where
                 ->whereNotIn('booking_type_id', $gateOnly)
@@ -336,6 +374,10 @@ final class AccessScope
             return false;
         }
 
+        if ($this->viewAs === null && $this->onlyViews($bookingTypeId)) {
+            return $departmentId !== null && $departmentId === (int) $this->user->department_id;
+        }
+
         if ($departmentId !== null
             && $this->user->isDepartmentScopedControlOfficer($bookingTypeId)
             && $departmentId !== (int) $this->user->department_id) {
@@ -355,6 +397,7 @@ final class AccessScope
     {
         return $this->isSuperAdmin()
             || ($this->managesBooking($unitId, $bookingTypeId)
+                && !$this->onlyViews($bookingTypeId)
                 && (!$this->isHandlerOnlyFor($bookingTypeId) || $this->isCampViceApproverOf($bookingTypeId) || $this->workflow()->isBarberBooking($bookingTypeId)));
     }
 

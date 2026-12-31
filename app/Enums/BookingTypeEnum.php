@@ -432,10 +432,7 @@ enum BookingTypeEnum
 
     public static function controlOfficerCases(): array
     {
-        return array_values(array_filter(array_map(
-            fn (RoleEnum $role): ?self => $role->controlOfficerBookingType(),
-            RoleEnum::controlOfficerRoles()
-        )));
+        return array_merge(...array_map(fn (RoleEnum $role): array => $role->controlOfficerBookingTypes(), RoleEnum::controlOfficerRolesWithStage()));
     }
 
     public static function controlOfficerBookingTypeIds(): array
@@ -458,11 +455,6 @@ enum BookingTypeEnum
     public static function waitingForExternalPartyBookingTypeIds(): array
     {
         return array_values(array_filter(array_map(fn (self $type): ?int => $type->getBookingTypeId(), self::waitingForExternalPartyCases())));
-    }
-
-    public static function externalPartyWaitKeepsStageBookingTypeIds(): array
-    {
-        return self::controlOfficerBookingTypeIds();
     }
 
     public static function cancellationApprovalCases(): array

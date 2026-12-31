@@ -259,7 +259,7 @@ class BarberBookingRouteTest extends ManagementTestCase
 
     public function test_the_barber_type_has_the_roles_of_the_camp_types_and_the_barber(): void
     {
-        $this->assertSame([2, 3, 4, 5, 8], DB::table('booking_type_has_roles')->where('booking_type_id', self::BARBER_TYPE)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([2, 3, 4, 5, 8, 9], DB::table('booking_type_has_roles')->where('booking_type_id', self::BARBER_TYPE)->orderBy('role_id')->pluck('role_id')->map(fn ($id): int => (int) $id)->all());
 
         $type = DB::table('booking_types')->where('id', self::BARBER_TYPE)->value('display_name');
         $this->assertDatabaseHas('roles', ['id' => 8, 'name' => 'barber', 'display_name' => 'ספר']);
@@ -398,9 +398,9 @@ class BarberBookingRouteTest extends ManagementTestCase
         $this->as(self::VICE_APPROVER)
             ->getJson($this->bookingUrl(800000031))
             ->assertOk()
-            ->assertJsonPath('data.stage', 'vice_approver')
-            ->assertJsonPath('data.actions.0.status_id', 15)
-            ->assertJsonPath('data.actions.1.status_id', 16);
+            ->assertJsonPath('data.stage', 'approver')
+            ->assertJsonPath('data.actions.0.status_id', 3)
+            ->assertJsonPath('data.actions.1.status_id', 4);
 
         foreach ([11, 12] as $barberStatus) {
             $this->as(self::ADMIN)

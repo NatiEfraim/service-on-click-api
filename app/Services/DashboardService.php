@@ -9,8 +9,8 @@ use App\Exceptions\DomainError;
 use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\SlaTarget;
-use App\Models\SyncConflict;
 use App\Support\AccessScope;
+use Illuminate\Database\Eloquent\Builder;
 
 class DashboardService
 {
@@ -18,6 +18,9 @@ class DashboardService
         private readonly BookingQueryService $bookings,
         private readonly StatusTimelineService $timeline,
         private readonly DomainActivityService $activity,
+        private readonly TargetClockService $targetClock,
+        private readonly SlaTargetService $targets,
+        private readonly WorkflowCountService $workflowCounts,
     ) {
     }
 
@@ -28,10 +31,11 @@ class DashboardService
         }
 
         $typeIds = $scope->dashboardBookingTypeIds();
-        $targets = $this->targets();
+        $targets = $this->wholeWayTargets();
         $terminal = StatusBookingEnum::terminalIds();
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
+        $late = $this->lateByType($base);
 
         $totals = (clone $base)->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->pluck('total', 'booking_type_id');
         $openByStatus = (clone $base)
@@ -44,9 +48,7 @@ class DashboardService
         $groups = BookingType::query()->whereIn('id', $typeIds)->with('groupBookingTypes:id,name,display_name')->get()
             ->mapWithKeys(fn (BookingType $type): array => [$type->id => $type->groupBookingTypes->first()?->display_name]);
 
-        $domains = collect($typeIds)->map(function (int $typeId) use ($base, $openByStatus, $totals, $types, $groups, $targets, $terminal): array {
-            $target = $targets[$typeId]['target_hours'] ?? null;
-
+        $domains = collect($typeIds)->map(function (int $typeId) use ($openByStatus, $totals, $types, $groups, $targets, $late): array {
             return [
                 'booking_type_id' => $typeId,
                 'name' => $types[$typeId]->display_name ?? '',
@@ -54,12 +56,8 @@ class DashboardService
                 'group' => $groups[$typeId] ?? null,
                 'open' => (int) $openByStatus->where('booking_type_id', $typeId)->sum('total'),
                 'total' => (int) ($totals[$typeId] ?? 0),
-                'target_hours' => $target,
-                'overdue' => $target ? (clone $base)
-                    ->where('booking_type_id', $typeId)
-                    ->whereNotIn('status_id', $terminal)
-                    ->where('created_at', '<', now()->subSeconds((int) round($target * 3600)))
-                    ->count() : null,
+                'target_hours' => $targets[$typeId]['target_hours'] ?? null,
+                'overdue' => $this->overdueOf($typeId, $late),
             ];
         })->values()->all();
 
@@ -80,7 +78,6 @@ class DashboardService
         }
 
         $typeIds = $scope->dashboardBookingTypeIds();
-        $targets = $this->targets();
         $terminal = StatusBookingEnum::terminalIds();
         $names = BookingType::query()->whereIn('id', $typeIds)->pluck('display_name', 'id');
 
@@ -93,11 +90,9 @@ class DashboardService
             ->get()
             ->groupBy('booking_type_id');
 
-        $lateQuery = clone $base;
-        $this->bookings->limitToOverdue($lateQuery, true);
-        $late = $lateQuery->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->toBase()->pluck('total', 'booking_type_id');
+        $late = $this->lateByType($base);
 
-        $types = array_map(function (int $typeId) use ($scope, $counted, $late, $targets, $terminal, $names): array {
+        $types = array_map(function (int $typeId) use ($scope, $counted, $late, $terminal, $names): array {
             $open = 0;
             $total = 0;
             $byStage = [];
@@ -125,7 +120,7 @@ class DashboardService
                 'total' => $total,
                 'open' => $open,
                 'closed' => $total - $open,
-                'overdue' => isset($targets[$typeId]) ? (int) ($late[$typeId] ?? 0) : null,
+                'overdue' => $this->overdueOf($typeId, $late),
                 'by_stage' => (object) $byStage,
                 'by_status' => (object) $byStatus,
             ];
@@ -162,7 +157,6 @@ class DashboardService
         $days = max(1, min(365, $days));
         $from = now()->subDays($days);
         $terminal = StatusBookingEnum::terminalIds();
-        $targets = $this->targets();
 
         $base = $scope->applyToBookings(Booking::query())->whereIn('booking_type_id', $typeIds);
 
@@ -183,17 +177,10 @@ class DashboardService
             ->values()
             ->all();
 
-        $conflicts = SyncConflict::query()
-            ->whereIn('booking_id', (clone $base)->whereNotIn('status_id', $terminal)->select('id'))
-            ->where('state', SyncConflict::STATE_OPEN)
-            ->pluck('booking_id')
-            ->mapWithKeys(fn ($id): array => [(int) $id => true])
-            ->all();
-
-        $rows = $open->map(fn (Booking $booking): array => $this->bookings->row($booking, $scope, $conflicts));
+        $rows = $this->bookings->rows($open, $scope);
         $waiting = $rows->reject(fn (array $row): bool => $row['stage'] === BookingStageEnum::CLOSED->value);
 
-        $stages = (new BottleneckAnalyzer($scope->workflow(), array_intersect_key($targets, array_flip($typeIds))))
+        $stages = (new BottleneckAnalyzer($scope->workflow(), $this->targetClock->stageTargets($typeIds), $this->targetClock->statesBySerial($open)))
             ->analyze($this->timeline->intervals($all, $from->getTimestamp()), time());
 
         $trend = [];
@@ -215,7 +202,8 @@ class DashboardService
         return [
             'booking_type_ids' => $typeIds,
             'window_days' => $days,
-            'target' => count($typeIds) === 1 ? ($targets[$typeIds[0]] ?? null) : null,
+            'target' => count($typeIds) === 1 ? ($this->wholeWayTargets()[$typeIds[0]] ?? null) : null,
+            'targets' => $this->targets->of($typeIds),
             'last_activity' => count($typeIds) === 1 ? $this->activity->lastActivity($scope, $typeIds[0]) : null,
             'totals' => [
                 'open' => $open->count(),
@@ -231,6 +219,7 @@ class DashboardService
                 'avg_hours' => $handlingHours ? round(array_sum($handlingHours) / count($handlingHours), 1) : null,
             ],
             'by_stage' => $rows->countBy('stage')->all(),
+            'workflow' => $this->workflowCounts->of($scope, $typeIds, $days),
             'stages' => $stages,
             'rates' => [
                 'closed' => $closedInWindow->count(),
@@ -241,14 +230,27 @@ class DashboardService
             ],
             'oldest' => $waiting->sortByDesc('total_age_hours')->take(6)->values()->all(),
             'trend' => $trend,
-            'definitions' => 'יעד טיפול = זמן כולל מפתיחת הקריאה ועד סגירתה, אחד לכל תחום. קריאה חורגת כשגילה עובר את היעד. בניתוח השלבים נספרות הקריאות החורגות לפי השלב שבו הן נמצאות עכשיו; זמני שלב מחושבים מיומן הפעולות.',
+            'definitions' => 'יעד טיפול = הזמן המותר משלב ועד שלב במסלול של התחום; ליעד של תת-בחירה יש קדימות על היעד של כל התחום. קריאה חורגת כשהזמן שעבר מתחילת היעד ארוך ממנו. בניתוח השלבים נספרות הקריאות החורגות לפי השלב שבו הן נמצאות עכשיו; זמני שלב מחושבים מיומן הפעולות.',
         ];
     }
 
-    private function targets(): array
+    private function lateByType(Builder $bookings): array
+    {
+        $late = clone $bookings;
+        $this->targetClock->limitToOverdue($late, true);
+
+        return $late->selectRaw('booking_type_id, COUNT(*) AS total')->groupBy('booking_type_id')->toBase()->pluck('total', 'booking_type_id')->all();
+    }
+
+    private function overdueOf(int $bookingTypeId, array $late): ?int
+    {
+        return $this->targetClock->rulesOf($bookingTypeId) === [] ? null : (int) ($late[$bookingTypeId] ?? 0);
+    }
+
+    private function wholeWayTargets(): array
     {
         return SlaTarget::query()
-            ->where('stage', SlaTarget::STAGE_TOTAL)
+            ->wholeWay()
             ->get()
             ->mapWithKeys(fn (SlaTarget $target): array => [(int) $target->booking_type_id => ['target_hours' => (float) $target->target_hours, 'warn_ratio' => (float) $target->warn_ratio]])
             ->all();

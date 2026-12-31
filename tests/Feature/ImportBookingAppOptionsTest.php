@@ -21,8 +21,8 @@ class ImportBookingAppOptionsTest extends ImportJsonTestCase
     private const AC_FIELD = 91;
     private const OTHER_AC_FAULT = 365;
 
-    /** The first id the app gives an option it adds: 1-366 are seeded on both sides. */
-    private const ADDED_ID = 367;
+    /** The first id the app gives an option it adds: 1-368 are seeded on both sides. */
+    private const ADDED_ID = 369;
 
     /** Imports one file with these bookings; answers with what was counted. */
     private function import(array ...$bookings): array
@@ -132,16 +132,16 @@ class ImportBookingAppOptionsTest extends ImportJsonTestCase
     /** The web reads a file minutes after the app wrote it, so its own clock says nothing about which name is the newest. */
     public function test_a_rename_is_followed_also_when_the_web_reads_both_files_later(): void
     {
-        $names = fn (): array => OptionField::whereIn('id', [226, self::ADDED_ID, 368])->orderBy('id')->pluck('name')->all();
+        $names = fn (): array => OptionField::whereIn('id', [226, self::ADDED_ID, 370])->orderBy('id')->pluck('name')->all();
         $this->travel(2)->hours();
 
         $this->import(
             $this->faultBooking(5116, $this->namedOption(self::ADDED_ID, 'רעש חזק'), $this->sentIn(-60)),
-            $this->faultBooking(5117, [$this->namedOption(226, 'מזגן לא מחמם'), $this->namedOption(368, 'במצב אוטומטי', 226)], $this->sentIn(-60)),
+            $this->faultBooking(5117, [$this->namedOption(226, 'מזגן לא מחמם'), $this->namedOption(370, 'במצב אוטומטי', 226)], $this->sentIn(-60)),
         );
         $this->import(
             $this->faultBooking(5118, $this->namedOption(self::ADDED_ID, 'רעש ורטט'), $this->sentIn(-50)),
-            $this->faultBooking(5119, [$this->namedOption(226, 'אין חימום'), $this->namedOption(368, 'במצב חורף', 226)], $this->sentIn(-50)),
+            $this->faultBooking(5119, [$this->namedOption(226, 'אין חימום'), $this->namedOption(370, 'במצב חורף', 226)], $this->sentIn(-50)),
         );
 
         $this->assertSame(['אין חימום', 'רעש ורטט', 'במצב חורף'], $names(), 'an added option, a parent that just got a sub-option, and the sub-option');
@@ -160,12 +160,12 @@ class ImportBookingAppOptionsTest extends ImportJsonTestCase
     {
         $this->import(
             $this->faultBooking(5107, [$this->namedOption(226, 'מזגן לא מחמם'), $this->namedOption(self::ADDED_ID, 'במצב אוטומטי', 226)]),
-            $this->faultBooking(5108, [$this->namedOption(370, 'רעש'), $this->namedOption(371, 'צפצוף', 370)]),
+            $this->faultBooking(5108, [$this->namedOption(372, 'רעש'), $this->namedOption(373, 'צפצוף', 372)]),
         );
 
-        $this->assertSame([self::ADDED_ID, 371], [$this->chosenOptionId(5107), $this->chosenOptionId(5108)], 'only the end of the path is the answer');
-        $this->assertSame([226, 370], [(int) OptionField::findOrFail(self::ADDED_ID)->option_field_id, (int) OptionField::findOrFail(371)->option_field_id]);
-        $this->assertSame([true, true, false], [OptionField::findOrFail(226)->has_category, OptionField::findOrFail(370)->has_category, OptionField::findOrFail(371)->has_category]);
+        $this->assertSame([self::ADDED_ID, 373], [$this->chosenOptionId(5107), $this->chosenOptionId(5108)], 'only the end of the path is the answer');
+        $this->assertSame([226, 372], [(int) OptionField::findOrFail(self::ADDED_ID)->option_field_id, (int) OptionField::findOrFail(373)->option_field_id]);
+        $this->assertSame([true, true, false], [OptionField::findOrFail(226)->has_category, OptionField::findOrFail(372)->has_category, OptionField::findOrFail(373)->has_category]);
         $this->assertSame(['סוג תקלה', 'מיזוג', 'מזגן לא מחמם', 'במצב אוטומטי'], $this->shownFault(5107));
         $this->assertSame(['סוג תקלה', 'מיזוג', 'רעש', 'צפצוף'], $this->shownFault(5108));
     }

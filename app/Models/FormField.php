@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BookingTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\SystemDomainEnum;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,6 +61,23 @@ class FormField extends Model
 
     public const MOBILE_OWNED_PREFIX = 'vice_approver_handler_';
 
+    public const OFFICER_FIELDS_WITH_DEPARTMENTS = [
+        106 => BookingTypeEnum::OUT_UNIT_FOOD_BOOKING,
+        107 => BookingTypeEnum::TRANSPORTATION_BOOKING,
+    ];
+
+    public const OFFICER_FIELDS_WITH_NAMES = [
+        109 => BookingTypeEnum::CAR_BOOKING,
+        110 => BookingTypeEnum::CAR_MAINTENANCE_BOOKING,
+        111 => BookingTypeEnum::EQUIPMENT_BOOKING_MALE,
+        112 => BookingTypeEnum::EQUIPMENT_BOOKING_FEMALE,
+        113 => BookingTypeEnum::BARBER_BOOKING,
+        114 => BookingTypeEnum::IN_UNIT_FOOD_BOOKING,
+        115 => BookingTypeEnum::CONSTRUCTION_BOOKING,
+    ];
+
+    public const IN_UNIT_SUPPLY_ADDRESS_ID = 108;
+
     public const MOBILE_SHARED_MAX = 1000;
     public const WEB_CREATED_FLOOR = 5001;
 
@@ -81,9 +99,37 @@ class FormField extends Model
         return max(self::WEB_CREATED_FLOOR, 1 + (int) self::query()->max('id'));
     }
 
+    public function placeAfter(self $previous): void
+    {
+        $order = self::query()
+            ->where('unit_id', $this->unit_id)
+            ->where('booking_type_id', $this->booking_type_id)
+            ->whereKeyNot($this->id)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        array_splice($order, array_search($previous->id, $order) + 1, 0, [$this->id]);
+
+        foreach ($order as $index => $fieldId) {
+            self::query()->whereKey($fieldId)->toBase()->update(['position' => ($index + 1) * 10]);
+        }
+
+        $this->refresh();
+    }
+
     public function isCustom(): bool
     {
         return str_starts_with((string) $this->field_name, self::CUSTOM_PREFIX);
+    }
+
+    public static function officerFieldNames(): array
+    {
+        return array_map(
+            fn (BookingTypeEnum $type): string => self::MOBILE_OWNED_PREFIX . $type->getBookingTypeName(),
+            self::OFFICER_FIELDS_WITH_DEPARTMENTS + self::OFFICER_FIELDS_WITH_NAMES,
+        );
     }
 
     public function isMobileOwned(): bool

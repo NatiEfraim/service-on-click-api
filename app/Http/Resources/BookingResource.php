@@ -133,8 +133,8 @@ class BookingResource extends JsonResource
 
     private function getViceApprover(): ?array
     {
-        $vice = $this->viceApprovers->first();
-        return $vice && !$vice->is_deleted ? [
+        $vice = $this->resource->lastViceApprover();
+        return $vice ? [
             'uuid' => $vice->user->uuid,
             'full_name' => $vice->user->full_name,
             'personal_id' => $vice->user->personal_id,

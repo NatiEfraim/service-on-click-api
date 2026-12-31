@@ -47,26 +47,26 @@ class BookingWorkflowTest extends ManagementTestCase
         return $this->actingAsPersonalNumber($personalNumber);
     }
 
-    public function test_the_vice_approver_passes_a_received_booking_on_and_it_is_queued_for_the_mobile_app(): void
+    public function test_the_vice_approver_approves_a_received_booking_finally_and_it_is_queued_for_the_mobile_app(): void
     {
         $this->booking();
 
         $this->as(self::VICE_APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])
+            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])
             ->assertOk()
-            ->assertJsonPath('data.status_id', 15)
+            ->assertJsonPath('data.status_id', 3)
             ->assertJsonPath('data.version', 2)
             ->assertJsonPath('data.sync_state', 'pending');
 
         $booking = Booking::where('serial_number', self::SERIAL)->firstOrFail();
-        $this->assertSame(15, (int) $booking->status_id);
+        $this->assertSame(3, (int) $booking->status_id);
         $this->assertSame(2, $booking->version);
         $this->assertSame('internal', $booking->status_source);
         $this->assertFalse($booking->is_status_exported, 'the decision is waiting to be sent back');
         $this->assertSame(1, (int) $booking->ext_status_id, 'what the mobile app has is untouched');
 
         $log = ApplicationLog::where('booking_id', $booking->id)->firstOrFail();
-        $this->assertSame(15, (int) $log->status_id);
+        $this->assertSame(3, (int) $log->status_id);
         $this->assertSame('internal', $log->source);
         $this->assertFalse($log->is_exported);
         $this->assertSame(User::where('personal_number', self::VICE_APPROVER)->value('id'), $log->user_id);
@@ -78,28 +78,53 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->assertSame($log->correlation_id, $audit->correlation_id);
 
         $this->assertDatabaseHas('vice_approver_has_bookings', ['booking_id' => $booking->id, 'approved_by_vice_approver' => true]);
+
+        // They close it too, once it was carried out.
+        $this->as(self::VICE_APPROVER)
+            ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'realization')
+            ->assertJsonPath('data.actions.*.status_id', [5, 7])
+            ->assertJsonPath('data.vice_approver.full_name', User::where('personal_number', self::VICE_APPROVER)->value('full_name'));
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 2])->assertOk()->assertJsonPath('data.status_id', 5);
     }
 
-    public function test_the_vice_approver_cannot_approve_finally_and_the_refusal_is_audited(): void
+    public function test_the_vice_approver_cancels_an_approved_booking_and_says_why(): void
+    {
+        $booking = $this->booking(['status_id' => 3]);
+
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 7, 'version' => 1])->assertUnprocessable();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 7, 'version' => 1, 'comment' => 'הרכב בתיקון'])->assertOk()->assertJsonPath('data.status_id', 7);
+
+        $this->assertSame('הרכב בתיקון', Comment::where('booking_id', $booking->id)->value('comment'));
+        $this->assertDatabaseMissing('vice_approver_has_bookings', ['booking_id' => $booking->id]);
+    }
+
+    public function test_nobody_passes_a_booking_on_to_a_second_answer_any_more_and_the_refusal_is_audited(): void
     {
         $this->booking();
 
-        $this->as(self::VICE_APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])
-            ->assertForbidden()
-            ->assertJsonPath('message', HttpStatusCodeEnum::DENIED_MESSAGE);
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN, self::SUPER_ADMIN] as $person) {
+            foreach ([15, 16] as $old) {
+                $this->as($person)
+                    ->postJson(self::STATUS_URL, ['status_id' => $old, 'version' => 1, 'comment' => 'חסר מידע'])
+                    ->assertForbidden()
+                    ->assertJsonPath('message', HttpStatusCodeEnum::DENIED_MESSAGE);
+            }
+        }
 
         $this->assertSame(1, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
-
-        $denied = AuditLog::where('action', 'booking.status_change')->where('result', 'denied')->firstOrFail();
-        $this->assertSame('transition 1->3 not allowed', $denied->reason);
+        $this->assertSame(
+            ['transition 1->15 not allowed', 'transition 1->16 not allowed'],
+            AuditLog::where('action', 'booking.status_change')->where('result', 'denied')->distinct()->orderBy('reason')->pluck('reason')->all()
+        );
     }
 
-    public function test_the_approver_may_skip_the_vice_approver_and_approve_finally(): void
+    public function test_the_approver_approves_finally_and_is_not_written_down_as_the_vice_approver(): void
     {
         $booking = $this->booking();
 
-        // The vice approver has not answered, yet the approver is offered the final decision: the approval, and the rejection that needs a comment.
+        // One station for both: the approver is offered the final decision, the approval, and the rejection that needs a comment.
         $this->as(self::APPROVER)
             ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
             ->assertOk()
@@ -111,12 +136,12 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertJsonPath('data.actions.1.label', 'דחייה סופית')
             ->assertJsonPath('data.actions.1.comment_required', true);
 
-        // Only the decision is skipped: a booking that is not approved yet cannot be completed or canceled.
+        // A booking that is not approved yet cannot be completed or canceled.
         $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 1])->assertForbidden();
         $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 7, 'version' => 1, 'comment' => 'ביטול'])->assertForbidden();
         $this->assertSame(1, (int) $booking->fresh()->status_id);
 
-        // Straight to the realization stage: one timeline row, nothing of the vice approver in between.
+        // Straight to the realization: one timeline row, nothing of the vice approver.
         $this->as(self::APPROVER)
             ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])
             ->assertOk()
@@ -137,7 +162,7 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertJsonPath('data.actions.0.status_id', 5);
     }
 
-    public function test_the_approver_may_skip_the_vice_approver_and_reject_finally(): void
+    public function test_the_approver_rejects_finally(): void
     {
         $booking = $this->booking();
 
@@ -148,7 +173,7 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertJsonPath('message', 'יש לצרף הערה לביצוע פעולה זו');
         $this->assertSame(1, (int) $booking->fresh()->status_id);
 
-        // Straight to rejected: one timeline row, nothing of the vice approver in between, and the reason is kept as a comment.
+        // Straight to rejected: one timeline row, nothing of the vice approver, and the reason is kept as a comment.
         $this->as(self::APPROVER)
             ->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'חסר מידע'])
             ->assertOk()
@@ -174,57 +199,56 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertForbidden();
     }
 
-    public function test_the_approver_does_not_correct_the_values_of_a_stage_they_skip(): void
+    public function test_an_answer_before_the_control_officer_does_not_give_the_right_to_correct_the_values(): void
     {
-        $this->bookingWithDateAndTime();
-        Booking::where('serial_number', self::SERIAL)->update(['status_id' => 1]);
+        $this->booking(['booking_type_id' => 8]);
+        $this->booking(['serial_number' => 800000002, 'booking_type_id' => 8, 'status_id' => 17]);
 
-        // The shortcut is there, the vice approver's turn to correct a date or a time is not.
-        $this->as(self::APPROVER)
-            ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
-            ->assertOk()
-            ->assertJsonPath('data.actions.0.status_id', 3);
+        foreach ([self::VICE_APPROVER, self::APPROVER] as $person) {
+            // The final answer is there already, the control officer's turn to correct a date or a time is not.
+            $this->as($person)
+                ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
+                ->assertOk()
+                ->assertJsonPath('data.actions.0.status_id', 3);
 
-        $this->assertFalse($this->mayEditValues(self::APPROVER, self::SERIAL));
+            $this->assertFalse($this->mayEditValues($person, self::SERIAL), $person);
+            $this->assertTrue($this->mayEditValues($person, 800000002), "{$person}: at their own station");
+        }
     }
 
-    public function test_the_admin_takes_every_turn_and_may_skip_ahead(): void
+    public function test_the_admin_takes_every_turn_and_may_answer_ahead(): void
     {
-        $booking = $this->booking();
+        $booking = $this->booking(['booking_type_id' => 8]);
         $admin = User::where('personal_number', self::ADMIN)->firstOrFail();
 
-        // Received is the vice approver's turn: the admin sees the same buttons, then the final decision that skips it.
+        // Received is the control officer's turn: the admin sees the same buttons, then the final decision.
         $this->as(self::ADMIN)
             ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
             ->assertOk()
-            ->assertJsonCount(4, 'data.actions')
-            ->assertJsonPath('data.actions.0.status_id', 15)
-            ->assertJsonPath('data.actions.1.status_id', 16)
-            ->assertJsonPath('data.actions.2.status_id', 3)
-            ->assertJsonPath('data.actions.3.status_id', 4);
+            ->assertJsonPath('data.actions.*.status_id', [17, 18, 8, 9, 10, 19, 3, 4]);
 
-        // Skipping is only the final decision: never the requester's own cancellation, and no completing a booking that is not approved.
+        // Never the requester's own cancellation, and no completing a booking that is not approved.
         $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 6, 'version' => 1])->assertForbidden();
         $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 1])->assertForbidden();
         $this->assertSame(1, (int) $booking->fresh()->status_id);
 
-        // The whole route, one turn after the other: vice approver, approver, approver again.
-        $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 15);
+        // The whole route, one turn after the other: the control officer's, the decision, the closing.
+        $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 17, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 17);
         $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertOk()->assertJsonPath('data.status_id', 3);
         $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 3])->assertOk()->assertJsonPath('data.status_id', 5);
 
         // Closed: nothing more to do, not even for the admin.
         $this->as(self::ADMIN)->postJson(self::STATUS_URL, ['status_id' => 7, 'version' => 4, 'comment' => 'ביטול'])->assertForbidden();
 
-        $this->assertSame([15, 3, 5], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([17, 3, 5], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
         $this->assertSame([$admin->id], ApplicationLog::where('booking_id', $booking->id)->pluck('user_id')->unique()->values()->all(), 'the timeline names the admin');
         $this->assertSame(3, AuditLog::where('action', 'booking.status_change')->where('result', 'success')->where('actor_id', self::ADMIN)->count());
-        $this->assertDatabaseHas('vice_approver_has_bookings', ['booking_id' => $booking->id, 'user_id' => $admin->id]);
+        $this->assertDatabaseMissing('vice_approver_has_bookings', ['booking_id' => $booking->id]);
     }
 
-    public function test_the_admin_and_the_super_admin_may_reject_finally_from_every_stage_below_the_approver(): void
+    public function test_the_admin_and_the_super_admin_may_reject_finally_from_every_status_before_the_decision(): void
     {
-        // The vice approver's stage on a car, what the control officer passed on and the control officer's own stage on a transportation.
+        // The decision on a car, what the control officer passed on and the control officer's own station on a transportation.
         $stages = [[1, 1], [8, 17], [8, 1], [8, 18], [8, 14]];
 
         foreach ([[self::ADMIN, 800000100], [self::SUPER_ADMIN, 800000200]] as [$person, $firstSerial]) {
@@ -255,7 +279,7 @@ class BookingWorkflowTest extends ManagementTestCase
         $otherType->givePermissionTo('admin_2');
 
         foreach (['1000098', '1000097'] as $stranger) {
-            $this->as($stranger)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertNotFound();
+            $this->as($stranger)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertNotFound();
         }
 
         $this->assertSame(1, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
@@ -267,41 +291,38 @@ class BookingWorkflowTest extends ManagementTestCase
         $url = '/api/bookings-approver-management/bookings?ids=' . self::SERIAL . '&mine=1';
 
         // The super admin holds no per-type permission, yet the buttons are there and the "mine" tab lists the booking.
-        $this->as(self::SUPER_ADMIN)->getJson($url)->assertOk()->assertJsonPath('data.0.actions.0.status_id', 15);
+        $this->as(self::SUPER_ADMIN)->getJson($url)->assertOk()->assertJsonPath('data.0.actions.*.status_id', [3, 4]);
         $this->as(self::SUPER_ADMIN)->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)->assertOk();
         $this->assertTrue($this->mayEditValues(self::SUPER_ADMIN, self::SERIAL));
 
-        // As the admin of the type, the super admin may also skip the vice approver with the final approval.
         $this->as(self::SUPER_ADMIN)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk();
 
         $this->assertSame(3, (int) Booking::where('serial_number', self::SERIAL)->value('status_id'));
     }
 
-    public function test_the_awaiting_me_queue_holds_the_bookings_still_with_the_stages_below_the_approver(): void
+    public function test_the_awaiting_me_queue_holds_every_booking_the_person_may_answer(): void
     {
-        $this->booking(['serial_number' => 800000001, 'status_id' => 1]);                            // the vice approver's stage
+        $this->booking(['serial_number' => 800000001, 'status_id' => 1]);                            // the decision
         $this->booking(['serial_number' => 800000002, 'status_id' => 17, 'booking_type_id' => 8]);   // transport: the control officer passed it on
-        $this->booking(['serial_number' => 800000003, 'status_id' => 1, 'booking_type_id' => 8]);    // transport: the control officer's stage
-        $this->booking(['serial_number' => 800000004, 'status_id' => 15]);                           // the approver's own stage
+        $this->booking(['serial_number' => 800000003, 'status_id' => 1, 'booking_type_id' => 8]);    // transport: the control officer's station
+        $this->booking(['serial_number' => 800000004, 'status_id' => 15]);                           // left at a status of the old route
         $this->booking(['serial_number' => 800000005, 'status_id' => 5]);                            // closed
         $url = '/api/bookings-approver-management/bookings?mine=1&sort=serial_number&dir=asc&ids=800000001,800000002,800000003,800000004,800000005';
 
-        // Everything open is on the approver's list, each with the final decision: the approval and the rejection
-        // (and on a type that knows the external wait, parking at 19).
-        $rows = $this->as(self::APPROVER)->getJson($url)->assertOk()->json('data');
-        $this->assertSame([800000001, 800000002, 800000003, 800000004], array_column($rows, 'serial_number'));
-        $this->assertSame([[3, 4], [3, 4, 19], [3, 4, 19], [3, 4]], array_map(fn (array $row): array => array_column($row['actions'], 'status_id'), $rows));
-        $this->assertSame(['vice_approver', 'vice_approver', 'control_officer', 'approver'], array_column($rows, 'stage'));
+        // Everything open is on the list of both people of the decision, with the same buttons: the approval, the rejection and the waits of the type.
+        foreach ([self::APPROVER, self::VICE_APPROVER] as $person) {
+            $rows = $this->as($person)->getJson($url)->assertOk()->json('data');
+            $this->assertSame([800000001, 800000002, 800000003, 800000004], array_column($rows, 'serial_number'), $person);
+            $this->assertSame([[3, 4], [3, 4, 8, 9, 10, 19], [3, 4, 8, 9, 10, 19], [3, 4]], array_map(fn (array $row): array => array_column($row['actions'], 'status_id'), $rows), $person);
+            $this->assertSame(['approver', 'approver', 'control_officer', 'approver'], array_column($rows, 'stage'), $person);
+        }
 
         foreach ([self::ADMIN, self::SUPER_ADMIN] as $person) {
             $this->assertSame([800000001, 800000002, 800000003, 800000004], $this->as($person)->getJson($url)->assertOk()->json('data.*.serial_number'), $person);
         }
 
-        // The handlers keep below the approver's stage: the vice approver has their own two and the transportation booking still waiting for the
-        // control officer, which they may take over - with the same buttons - but not the one waiting for the approver.
-        $rows = $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->json('data');
-        $this->assertSame([800000001, 800000002, 800000003], array_column($rows, 'serial_number'));
-        $this->assertSame([[15, 16], [15, 16, 8, 9, 10, 19], [15, 16, 8, 9, 10, 19]], array_map(fn (array $row): array => array_column($row['actions'], 'status_id'), $rows));
+        // The control officer has the one that stands at their station.
+        $this->assertSame([800000003], $this->as($this->controlOfficer())->getJson($url)->assertOk()->json('data.*.serial_number'));
     }
 
     /** A person who is only the control officer of the transportation type, as the seeded system has them: the role and that type's permission. */
@@ -314,13 +335,13 @@ class BookingWorkflowTest extends ManagementTestCase
         return '1000008';
     }
 
-    public function test_a_transportation_booking_goes_from_the_control_officer_to_the_vice_approver_to_the_approver(): void
+    public function test_a_transportation_booking_goes_from_the_control_officer_to_the_decision_to_the_realization(): void
     {
         $officer = $this->controlOfficer();
         $booking = $this->booking(['booking_type_id' => 8]);
         $url = '/api/bookings-approver-management/bookings/' . self::SERIAL;
 
-        // Received: the control officer's turn. The vice approver sees it (they may take it over, see the next tests) but the control officer's
+        // Received: the control officer's turn. The vice approver sees it (they may answer already, see the next tests) but the control officer's
         // own answer is not theirs.
         $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'control_officer');
         $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 17, 'version' => 1])->assertForbidden();
@@ -331,22 +352,24 @@ class BookingWorkflowTest extends ManagementTestCase
             ->assertJsonPath('data.stage', 'control_officer')
             ->assertJsonPath('data.actions.0.status_id', 17)
             ->assertJsonPath('data.actions.1.status_id', 18);
-        $this->as($officer)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertForbidden();
+        $this->as($officer)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertForbidden();
         $this->as($officer)->postJson(self::STATUS_URL, ['status_id' => 17, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 17);
 
-        // Passed on: the vice approver's turn - the control officer is done with it.
+        // Passed on: the control officer is done with it, the vice approver and the approver stand at one station.
         $this->as($officer)->getJson($url)->assertNotFound();
-        $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'vice_approver');
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 2])->assertOk();
-
-        // And last the approver.
         $this->as(self::APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'approver')->assertJsonPath('data.actions.0.status_id', 3);
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 3])->assertOk();
+        $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'approver')->assertJsonPath('data.actions.0.status_id', 3);
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertOk();
 
-        $this->assertSame([17, 15, 3], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
+        // The answer of the first one is final: nothing is left to decide for the other, only to close or to cancel.
+        $this->as(self::APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'realization')->assertJsonPath('data.actions.*.status_id', [5, 7]);
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 3, 'comment' => 'חסר מידע'])->assertForbidden();
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 3])->assertOk();
+
+        $this->assertSame([17, 3, 5], ApplicationLog::where('booking_id', $booking->id)->orderBy('id')->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
     }
 
-    public function test_the_vice_approver_takes_a_transportation_booking_over_from_the_control_officer(): void
+    public function test_the_vice_approver_answers_a_transportation_booking_before_the_control_officer(): void
     {
         $booking = $this->booking(['booking_type_id' => 8]);
         $url = '/api/bookings-approver-management/bookings/' . self::SERIAL;
@@ -355,18 +378,18 @@ class BookingWorkflowTest extends ManagementTestCase
         // Waiting at the control officer and nobody has answered: the booking is on the vice approver's own list, with their buttons and the holds.
         $row = $this->as(self::VICE_APPROVER)->getJson('/api/bookings-approver-management/bookings?mine=1&ids=' . self::SERIAL)->assertOk()->json('data.0');
         $this->assertSame('control_officer', $row['stage']);
-        $this->assertSame([15, 16, 8, 9, 10, 19], array_column($row['actions'], 'status_id'));
+        $this->assertSame([3, 4, 8, 9, 10, 19], array_column($row['actions'], 'status_id'));
         $this->assertSame([false, true, false, false, false, false], array_column($row['actions'], 'comment_required'));
 
         // The values stay with the control officer, whose turn it is.
         $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'control_officer');
         $this->assertFalse($this->mayEditValues(self::VICE_APPROVER, self::SERIAL));
 
-        // The control officer's own answer and the final decision are not theirs, and passing it on needs no comment but a rejection does.
-        foreach ([17, 18, 3, 4] as $notTheirs) {
+        // The control officer's own answer is not theirs, and an approval needs no comment but a rejection does.
+        foreach ([17, 18] as $notTheirs) {
             $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => $notTheirs, 'version' => 1, 'comment' => 'חסר מידע'])->assertForbidden();
         }
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 16, 'version' => 1])->assertUnprocessable();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1])->assertUnprocessable();
         $this->assertSame(1, (int) $booking->fresh()->status_id);
 
         // A vice approver of another booking type has no say here.
@@ -375,35 +398,37 @@ class BookingWorkflowTest extends ManagementTestCase
         $other->givePermissionTo('vice_approver_1');
         $this->as('1000096')->getJson($url)->assertNotFound();
 
-        // They pass it on to the approver: one timeline row, no answer of the control officer in between, and they are tied to the booking.
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 15);
+        // They approve: one timeline row, no answer of the control officer in between, and they are tied to the booking.
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 3);
 
-        $this->assertSame([15], ApplicationLog::where('booking_id', $booking->id)->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([3], ApplicationLog::where('booking_id', $booking->id)->pluck('status_id')->map(fn ($id): int => (int) $id)->all());
         $this->assertDatabaseHas('vice_approver_has_bookings', ['booking_id' => $booking->id, 'user_id' => $vice->id, 'approved_by_vice_approver' => true]);
 
-        // Now it is the approver's turn, and the vice approver no longer sees it.
-        $this->as(self::VICE_APPROVER)->getJson($url)->assertNotFound();
-        $this->as(self::APPROVER)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'approver')->assertJsonPath('data.actions.0.status_id', 3);
+        // The realization is theirs too, together with the approver.
+        foreach ([self::VICE_APPROVER, self::APPROVER] as $person) {
+            $this->as($person)->getJson($url)->assertOk()->assertJsonPath('data.stage', 'realization')->assertJsonPath('data.actions.0.status_id', 5);
+        }
     }
 
-    public function test_the_vice_approver_may_recommend_rejecting_a_transportation_booking_waiting_at_the_control_officer(): void
+    public function test_the_vice_approver_rejects_a_transportation_booking_waiting_at_the_control_officer_and_it_is_closed(): void
     {
         $booking = $this->booking(['booking_type_id' => 8]);
 
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 16, 'version' => 1, 'comment' => 'חסר מידע'])->assertOk()->assertJsonPath('data.status_id', 16);
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'חסר מידע'])->assertOk()->assertJsonPath('data.status_id', 4);
 
-        $this->assertSame(16, (int) $booking->fresh()->status_id);
+        $this->assertSame(4, (int) $booking->fresh()->status_id);
         $this->assertDatabaseHas('vice_approver_has_bookings', ['booking_id' => $booking->id, 'approved_by_vice_approver' => false]);
 
-        // The final word stays with the approver.
+        // Their word is final: the approver sees a closed booking, with who rejected it, and has no button.
         $this->as(self::APPROVER)
             ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
             ->assertOk()
-            ->assertJsonPath('data.stage', 'approver')
-            ->assertJsonPath('data.actions.1.status_id', 4);
+            ->assertJsonPath('data.stage', 'closed')
+            ->assertJsonPath('data.vice_approver.full_name', User::where('personal_number', self::VICE_APPROVER)->value('full_name'))
+            ->assertJsonCount(0, 'data.actions');
     }
 
-    public function test_the_approver_skips_the_control_officer_and_the_vice_approver_of_a_transportation_booking(): void
+    public function test_the_approver_answers_a_transportation_booking_before_the_control_officer(): void
     {
         $booking = $this->booking(['booking_type_id' => 8]);
 
@@ -411,13 +436,7 @@ class BookingWorkflowTest extends ManagementTestCase
             ->getJson('/api/bookings-approver-management/bookings/' . self::SERIAL)
             ->assertOk()
             ->assertJsonPath('data.stage', 'control_officer')
-            ->assertJsonCount(3, 'data.actions')
-            ->assertJsonPath('data.actions.0.status_id', 3)
-            ->assertJsonPath('data.actions.1.status_id', 4)
-            ->assertJsonPath('data.actions.2.status_id', 19);
-
-        // Not the supplier holds: from the stages below, the approver decides.
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 8, 'version' => 1])->assertForbidden();
+            ->assertJsonPath('data.actions.*.status_id', [3, 4, 8, 9, 10, 19]);
 
         $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk()->assertJsonPath('data.status_id', 3);
 
@@ -443,7 +462,7 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->as($officer)->postJson(self::STATUS_URL, ['status_id' => 17, 'version' => 1])->assertNotFound();
     }
 
-    public function test_the_approver_decides_once_the_vice_approver_has_passed_the_booking_on(): void
+    public function test_a_booking_left_at_a_status_of_the_old_route_is_decided_and_closed(): void
     {
         $this->booking(['status_id' => 15]);
 
@@ -510,7 +529,7 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->booking();
 
         $this->as(self::VICE_APPROVER)
-            ->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 7])
+            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 7])
             ->assertStatus(409)
             ->assertJsonPath('message', 'הקריאה עודכנה בינתיים (ייתכן שבאפליקציה). יש לרענן ולבדוק את המצב העדכני.');
 
@@ -523,24 +542,24 @@ class BookingWorkflowTest extends ManagementTestCase
 
         $first = $this->as(self::VICE_APPROVER)
             ->withHeader('Idempotency-Key', 'key-1')
-            ->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])
+            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])
             ->assertOk()
             ->json('data');
 
         $second = $this->as(self::VICE_APPROVER)
             ->withHeader('Idempotency-Key', 'key-1')
-            ->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])
+            ->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])
             ->assertOk()
             ->json('data');
 
         $this->assertSame($first, $second);
-        $this->assertSame(1, ApplicationLog::where('status_id', 15)->count());
+        $this->assertSame(1, ApplicationLog::where('status_id', 3)->count());
         $this->assertSame(2, Booking::where('serial_number', self::SERIAL)->value('version'));
 
         // The key belongs to that request: using it for another one is refused, not answered with the wrong response.
         $this->as(self::VICE_APPROVER)
             ->withHeader('Idempotency-Key', 'key-1')
-            ->postJson(self::STATUS_URL, ['status_id' => 16, 'version' => 1, 'comment' => 'חסר מידע'])
+            ->postJson(self::STATUS_URL, ['status_id' => 4, 'version' => 1, 'comment' => 'חסר מידע'])
             ->assertUnprocessable();
     }
 
@@ -565,24 +584,18 @@ class BookingWorkflowTest extends ManagementTestCase
     {
         $this->booking(['serial_number' => 800000001, 'status_id' => 1]);
         $this->booking(['serial_number' => 800000002, 'status_id' => 15]);
+        $this->booking(['serial_number' => 800000003, 'status_id' => 3]);
+        $this->booking(['serial_number' => 800000004, 'status_id' => 5]);
+        $url = '/api/bookings-approver-management/bookings?ids=800000001,800000002,800000003,800000004&sort=serial_number&dir=asc';
 
-        $serials = $this->as(self::VICE_APPROVER)
-            ->getJson('/api/bookings-approver-management/bookings?ids=800000001,800000002')
-            ->assertOk()
-            ->json('data.*.serial_number');
-
-        $this->assertSame([800000001], $serials, 'the booking at the approver stage is not for the vice approver');
-
-        $this->as(self::VICE_APPROVER)
-            ->getJson('/api/bookings-approver-management/bookings/800000002')
-            ->assertNotFound();
+        // The vice approver decides and closes, so everything open is theirs; a closed booking is not.
+        $this->assertSame([800000001, 800000002, 800000003], $this->as(self::VICE_APPROVER)->getJson($url)->assertOk()->json('data.*.serial_number'));
+        $this->as(self::VICE_APPROVER)->getJson('/api/bookings-approver-management/bookings/800000004')->assertNotFound();
 
         // The approver (a domain commander) sees the whole domain, and the super admin everything.
-        $this->as(self::APPROVER)
-            ->getJson('/api/bookings-approver-management/bookings?ids=800000001,800000002&sort=serial_number&dir=asc')
-            ->assertOk()
-            ->assertJsonPath('data.0.serial_number', 800000001)
-            ->assertJsonPath('data.1.serial_number', 800000002);
+        foreach ([self::APPROVER, self::SUPER_ADMIN] as $person) {
+            $this->assertSame([800000001, 800000002, 800000003, 800000004], $this->as($person)->getJson($url)->assertOk()->json('data.*.serial_number'), $person);
+        }
     }
 
     public function test_creating_a_booking_is_refused_and_audited(): void
@@ -698,14 +711,19 @@ class BookingWorkflowTest extends ManagementTestCase
         $this->bookingWithDateAndTime();
         $url = '/api/bookings-approver-management/bookings/800000001/values';
 
-        // The booking is at the approver's stage: the vice approver (a handler) does not even see it, and the admin holds the turn.
-        $this->as(self::VICE_APPROVER)->putJson($url, ['values' => ['3' => '12:00'], 'version' => 1])->assertNotFound();
-        $this->as(self::ADMIN)->putJson($url, ['values' => ['3' => '12:00'], 'version' => 1])->assertOk();
-
-        // Back at the vice approver's stage: the approver sees the booking but has no turn; the vice approver has.
         Booking::where('serial_number', self::SERIAL)->update(['status_id' => 1]);
-        $this->as(self::APPROVER)->putJson($url, ['values' => ['3' => '13:00'], 'version' => 2])->assertForbidden();
-        $this->as(self::VICE_APPROVER)->putJson($url, ['values' => ['3' => '13:00'], 'version' => 2])->assertOk();
+
+        // One station: the vice approver, the approver and the admin have the turn alike.
+        $this->as(self::VICE_APPROVER)->putJson($url, ['values' => ['3' => '12:00'], 'version' => 1])->assertOk();
+        $this->as(self::APPROVER)->putJson($url, ['values' => ['3' => '13:00'], 'version' => 2])->assertOk();
+        $this->as(self::ADMIN)->putJson($url, ['values' => ['3' => '14:00'], 'version' => 3])->assertOk();
+
+        // After the final answer nobody corrects them.
+        Booking::where('serial_number', self::SERIAL)->update(['status_id' => 3]);
+
+        foreach ([self::VICE_APPROVER, self::APPROVER, self::ADMIN] as $person) {
+            $this->as($person)->putJson($url, ['values' => ['3' => '15:00'], 'version' => 4])->assertForbidden();
+        }
     }
 
     //----------------------------- Audit -------------------------------------//
@@ -713,8 +731,8 @@ class BookingWorkflowTest extends ManagementTestCase
     public function test_the_audit_chain_is_valid_and_a_changed_row_breaks_it(): void
     {
         $this->booking();
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertOk();
-        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 2])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk();
+        $this->as(self::APPROVER)->postJson(self::STATUS_URL, ['status_id' => 5, 'version' => 2])->assertOk();
 
         $this->assertTrue(app(AuditService::class)->verify()['valid']);
         $this->assertGreaterThanOrEqual(2, AuditLog::count());
@@ -734,7 +752,7 @@ class BookingWorkflowTest extends ManagementTestCase
     public function test_a_row_changed_behind_the_triggers_back_is_found_by_the_chain(): void
     {
         $this->booking();
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk();
 
         DB::unprepared('DROP TRIGGER audit_log_no_update');
         DB::table('audit_log')->where('action', 'booking.status_change')->update(['reason' => 'rewritten']);
@@ -748,7 +766,7 @@ class BookingWorkflowTest extends ManagementTestCase
     public function test_rows_removed_from_the_end_of_the_log_are_found_too(): void
     {
         $this->booking();
-        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 15, 'version' => 1])->assertOk();
+        $this->as(self::VICE_APPROVER)->postJson(self::STATUS_URL, ['status_id' => 3, 'version' => 1])->assertOk();
 
         DB::unprepared('DROP TRIGGER audit_log_no_delete');
         DB::table('audit_log')->orderByDesc('id')->limit(1)->delete();

@@ -7,9 +7,9 @@ use App\Domain\Workflow\Transition;
 use App\Domain\Workflow\Workflow;
 use App\Enums\BookingStageEnum;
 use App\Enums\BookingTypeEnum;
-use App\Enums\FieldTypeEnum;
 use App\Enums\FormSectionEnum;
 use App\Enums\StatusBookingEnum;
+use App\Enums\SupplierDetailEnum;
 use App\Http\Resources\BookingResource;
 use App\Models\AuditLog;
 use App\Models\Booking;
@@ -17,11 +17,12 @@ use App\Models\BookingType;
 use App\Models\BookingValue;
 use App\Models\Department;
 use App\Models\FormField;
-use App\Models\SlaTarget;
 use App\Models\Status;
 use App\Models\SyncConflict;
 use App\Support\AccessScope;
+use App\Support\BookingSearch;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class BookingQueryService
@@ -30,13 +31,18 @@ class BookingQueryService
 
     private const MAX_PER_PAGE = 100;
 
-    private ?array $targets = null;
+    private const CHUNK = 1000;
 
     private array $handlerFieldIds = [];
 
-    private ?array $personFieldIds = null;
-
     private ?array $departmentNames = null;
+
+    public function __construct(
+        private readonly TargetClockService $targetClock,
+        private readonly BookingViewService $views,
+        private readonly SupplierDetailService $supplierDetails,
+    ) {
+    }
 
     public function list(AccessScope $scope, array $filters): array
     {
@@ -45,19 +51,7 @@ class BookingQueryService
             ->withCount(['files', 'images']);
 
         if (filled($filters['q'] ?? null)) {
-            $term = trim((string) $filters['q']);
-            $like = '%' . addcslashes($term, '%_\\') . '%';
-            $personFieldIds = $this->personFieldIds();
-
-            $query->where(fn (Builder $where) => $where
-                ->where('serial_number', 'like', $like)
-                ->orWhereHas('user', fn (Builder $user) => $user
-                    ->where('personal_id', 'like', addcslashes($term, '%_\\') . '%')
-                    ->orWhere('personal_number', 'like', addcslashes($term, '%_\\') . '%')
-                    ->orWhere('full_name', 'like', $like))
-                ->when($personFieldIds !== [], fn (Builder $q) => $q->orWhereHas('bookingValue', fn (Builder $values) => $values
-                    ->whereIn('form_field_id', $personFieldIds)
-                    ->whereRaw('CAST(value AS CHAR) LIKE ?', [$like]))));
+            BookingSearch::apply($query, (string) $filters['q']);
         }
 
         foreach (['status_id' => 'statuses', 'booking_type_id' => 'types', 'unit_id' => 'units'] as $column => $key) {
@@ -71,7 +65,7 @@ class BookingQueryService
         }
 
         if (filled($filters['stage'] ?? null)) {
-            $this->limitToStage($query, $scope->workflow(), BookingStageEnum::tryFrom((string) $filters['stage']));
+            $this->limitToStage($query, $scope->workflow(), BookingStageEnum::fromFilter((string) $filters['stage']));
         }
 
         if (filled($filters['from'] ?? null)) {
@@ -135,10 +129,9 @@ class BookingQueryService
         }
 
         $paginator = $query->paginate($perPage, ['*'], 'page', $page);
-        $conflicts = $this->openConflictIds(array_map(fn (Booking $booking): int => $booking->id, $paginator->items()));
 
         return [
-            'data' => array_map(fn (Booking $booking): array => $this->row($booking, $scope, $conflicts), $paginator->items()),
+            'data' => $this->rows($paginator->getCollection(), $scope)->all(),
             'meta' => ['total' => $paginator->total(), 'page' => $paginator->currentPage(), 'last_page' => $paginator->lastPage(), 'per_page' => $perPage],
         ];
     }
@@ -155,8 +148,8 @@ class BookingQueryService
         }
 
         $display = (new BookingResource($booking))->resolve();
-        $conflicts = $this->openConflictIds([$booking->id]);
-        $openConflict = isset($conflicts[$booking->id]) ? SyncConflict::query()->where('booking_id', $booking->id)->where('state', SyncConflict::STATE_OPEN)->first() : null;
+        $row = $this->rows($booking->newCollection([$booking]), $scope)->first();
+        $openConflict = $row['has_conflict'] ? SyncConflict::query()->where('booking_id', $booking->id)->where('state', SyncConflict::STATE_OPEN)->first() : null;
         $statusLabels = Status::query()->pluck('display_name', 'id');
         $bookingTypeId = (int) $booking->booking_type_id;
         $route = $scope->workflow()->routeFor($bookingTypeId);
@@ -164,7 +157,7 @@ class BookingQueryService
         $inAssignmentStage = $assignment !== null && in_array((int) $booking->status_id, $assignment['statuses'], true);
 
         return [
-            ...$this->row($booking, $scope, $conflicts),
+            ...$row,
             'booking_owner' => $display['booking_owner'] ?? null,
             'vice_approver' => $display['vice_approver'] ?? null,
             'booking_values' => $display['booking_values'] ?? [],
@@ -190,7 +183,9 @@ class BookingQueryService
             'can_take' => $route !== null && $inAssignmentStage && $booking->handler_user_id === null
                 && $scope->workflow()->holdsRouteRole($scope->actingPermissions, $assignment['self'], $bookingTypeId),
             'progress' => app(ProgressService::class)->progress($booking),
+            'passed_stations' => $booking->passedStations(),
             'handler_fields' => $route === null ? [] : $this->handlerFields($booking, $scope),
+            'supplier_details' => $this->supplierDetails->forManager($scope, $booking),
             'sync' => [
                 'ext_status_id' => $booking->ext_status_id,
                 'ext_status_label' => $booking->ext_status_id ? ($statusLabels[$booking->ext_status_id] ?? null) : null,
@@ -211,19 +206,33 @@ class BookingQueryService
         return $this->departmentNames[$id] ?? null;
     }
 
-    public function row(Booking $booking, AccessScope $scope, array $openConflictIds = []): array
+    public function rows(Collection $bookings, AccessScope $scope): Collection
+    {
+        $conflicts = $this->openConflictIds($bookings->modelKeys());
+        $targets = $this->targetClock->states($bookings);
+        $seen = $this->views->seenIds($scope->user, $bookings->modelKeys());
+        $missingDetails = $this->supplierDetails->missingToClose($bookings);
+
+        return $bookings->toBase()->map(fn (Booking $booking): array => $this->row(
+            $booking,
+            $scope,
+            hasConflict: isset($conflicts[$booking->id]),
+            target: $targets[$booking->id] ?? null,
+            isSeen: isset($seen[$booking->id]),
+            missingDetails: $missingDetails[$booking->id] ?? [],
+        ))->values();
+    }
+
+    private function row(Booking $booking, AccessScope $scope, bool $hasConflict, ?array $target, bool $isSeen, array $missingDetails): array
     {
         $status = $booking->statusEnum();
         $bookingTypeId = (int) $booking->booking_type_id;
         $position = $booking->positionStatus();
         $stage = $scope->workflow()->stageOf($position, $bookingTypeId);
-        $closed = $stage === BookingStageEnum::CLOSED;
         $webOnly = BookingTypeEnum::isWebOnlyId($bookingTypeId);
 
         $stageAgeHours = now()->diffInMinutes($booking->statusSince(), true) / 60;
         $totalAgeHours = now()->diffInMinutes($booking->openedAt(), true) / 60;
-        $target = $closed ? null : ($this->targets()[$bookingTypeId] ?? null);
-        $hasConflict = isset($openConflictIds[$booking->id]);
 
         return [
             'uuid' => $booking->uuid,
@@ -243,8 +252,17 @@ class BookingQueryService
             'stage_label' => $stage->label(),
             'stage_age_hours' => round($stageAgeHours, 1),
             'total_age_hours' => round($totalAgeHours, 1),
-            'target_hours' => $target,
-            'overdue' => $target !== null && $totalAgeHours > $target,
+            'target_hours' => $target['target_hours'] ?? null,
+            'overdue' => $target['overdue'] ?? false,
+            'target' => $target === null ? null : [
+                'from_stage' => $target['from_stage'],
+                'to_stage' => $target['to_stage'],
+                'choice_label' => $target['choice_label'],
+                'target_hours' => $target['target_hours'],
+                'warn_ratio' => $target['warn_ratio'],
+                'elapsed_hours' => round($target['elapsed_hours'], 1),
+            ],
+            'has_targets' => $this->targetClock->rulesOf($bookingTypeId) !== [],
             'status_source' => $booking->status_source,
             'version' => (int) $booking->version,
             'attachments_count' => $booking->relationLoaded('files') && $booking->relationLoaded('images')
@@ -257,12 +275,14 @@ class BookingQueryService
             'stage_due_at' => $booking->stage_due_at?->toIso8601String(),
             'sync_state' => $webOnly ? null : ($hasConflict ? 'conflict' : ($booking->isSentToApplication() ? 'synced' : 'pending')),
             'has_conflict' => $hasConflict,
-            'actions' => $status->isTerminal() ? [] : $this->actions($booking, $scope, $position, $bookingTypeId),
+            'is_seen' => $isSeen,
+            'actions' => $status->isTerminal() ? [] : $this->actions($booking, $scope, $position, $bookingTypeId, $missingDetails),
         ];
     }
 
-    private function actions(Booking $booking, AccessScope $scope, StatusBookingEnum $position, int $bookingTypeId): array
+    private function actions(Booking $booking, AccessScope $scope, StatusBookingEnum $position, int $bookingTypeId, array $missingDetails): array
     {
+        $fillsDetails = $this->supplierDetails->mayFill($scope, $booking);
         $fieldIds = $scope->workflow()->hasRoute($bookingTypeId) ? $this->handlerFieldIds($bookingTypeId, (int) $booking->unit_id) : [];
         $rows = [];
 
@@ -276,6 +296,13 @@ class BookingQueryService
                 $disabledReason = 'יש להקצות מטפל לפני קביעת מועד התחקיר';
             }
 
+            $missing = $action['status'] === StatusBookingEnum::COMPLETED ? $missingDetails : [];
+
+            if ($missing !== [] && !$fillsDetails) {
+                $enabled = false;
+                $disabledReason = SupplierDetailService::waitingText($missing);
+            }
+
             $rows[] = [
                 'status_id' => $action['status']->value,
                 'label' => $action['label'],
@@ -284,6 +311,8 @@ class BookingQueryService
                 'direction' => $transition?->direction ?? $action['direction'] ?? $this->genericDirection($action['status']),
                 'required_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->requiredFields))),
                 'clears_fields' => $transition === null ? [] : array_values(array_filter(array_map(fn (string $name): ?int => $fieldIds[$name] ?? null, $transition->clearsFields))),
+                'fills_supplier_details' => $fillsDetails && SupplierDetailService::goWithMove($booking, $action['status']),
+                'missing_supplier_details' => array_map(fn (SupplierDetailEnum $detail): string => $detail->label(), $missing),
                 'enabled' => $enabled,
                 'disabled_reason' => $disabledReason,
             ];
@@ -362,23 +391,6 @@ class BookingQueryService
             ->all();
     }
 
-    private function personFieldIds(): array
-    {
-        if ($this->personFieldIds !== null) {
-            return $this->personFieldIds;
-        }
-
-        $routeTypeIds = app(Workflow::class)->routeTypeIds();
-
-        return $this->personFieldIds = $routeTypeIds === [] ? [] : FormField::query()
-            ->whereIn('booking_type_id', $routeTypeIds)
-            ->whereIn('field_name', ['personal_id', 'personal_number'])
-            ->whereIn('field_type_id', [FieldTypeEnum::TEXT->value, FieldTypeEnum::NUMBER->value])
-            ->pluck('id')
-            ->map(fn ($id): int => (int) $id)
-            ->all();
-    }
-
     public function limitToActionable(Builder $query, AccessScope $scope): void
     {
         $query->whereNotIn('status_id', StatusBookingEnum::terminalIds())->where(function (Builder $where) use ($scope): void {
@@ -392,20 +404,7 @@ class BookingQueryService
 
     public function limitToOverdue(Builder $query, bool $overdue): void
     {
-        $terminal = StatusBookingEnum::terminalIds();
-
-        $isOverdue = function (Builder $where) use ($terminal): void {
-            $where->whereRaw('1 = 0');
-
-            foreach ($this->targets() as $bookingTypeId => $hours) {
-                $where->orWhere(fn (Builder $type) => $type
-                    ->where('booking_type_id', $bookingTypeId)
-                    ->whereNotIn('status_id', $terminal)
-                    ->where('created_at', '<', now()->subSeconds((int) round($hours * 3600))));
-            }
-        };
-
-        $overdue ? $query->where($isOverdue) : $query->whereNot($isOverdue);
+        $this->targetClock->limitToOverdue($query, $overdue);
     }
 
     public function limitToMinimumAge(Builder $query, float $days): void
@@ -446,7 +445,9 @@ class BookingQueryService
                 }
 
                 if ($statusIds !== []) {
-                    $where->orWhere(fn (Builder $type) => $type->where('booking_type_id', $bookingTypeId)->atPosition($statusIds));
+                    $where->orWhere(fn (Builder $type) => $stage->isWait()
+                        ? $type->where('booking_type_id', $bookingTypeId)->whereIn('status_id', $statusIds)
+                        : $type->where('booking_type_id', $bookingTypeId)->atPosition($statusIds));
                 }
             }
         });
@@ -471,25 +472,15 @@ class BookingQueryService
 
     private function openConflictIds(array $bookingIds): array
     {
-        if ($bookingIds === []) {
-            return [];
+        $open = [];
+
+        foreach (array_chunk($bookingIds, self::CHUNK) as $chunk) {
+            foreach (SyncConflict::query()->whereIn('booking_id', $chunk)->where('state', SyncConflict::STATE_OPEN)->pluck('booking_id') as $bookingId) {
+                $open[(int) $bookingId] = true;
+            }
         }
 
-        return SyncConflict::query()
-            ->whereIn('booking_id', $bookingIds)
-            ->where('state', SyncConflict::STATE_OPEN)
-            ->pluck('booking_id')
-            ->mapWithKeys(fn ($id): array => [(int) $id => true])
-            ->all();
-    }
-
-    private function targets(): array
-    {
-        return $this->targets ??= SlaTarget::query()
-            ->where('stage', SlaTarget::STAGE_TOTAL)
-            ->get(['booking_type_id', 'target_hours'])
-            ->mapWithKeys(fn (SlaTarget $target): array => [(int) $target->booking_type_id => (float) $target->target_hours])
-            ->all();
+        return $open;
     }
 
     private function detailRelations(): array
@@ -499,6 +490,7 @@ class BookingQueryService
             'status',
             'user',
             'handler:id,uuid,full_name',
+            'supplierDetails.user:id,full_name',
             'comments.user',
             'viceApprovers.user',
             'files',

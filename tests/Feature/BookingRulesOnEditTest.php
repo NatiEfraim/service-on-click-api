@@ -76,13 +76,13 @@ class BookingRulesOnEditTest extends ManagementTestCase
             ->putJson('/api/bookings-approver-management/bookings/' . self::SERIAL . '/values', ['values' => $values, 'version' => $version]);
     }
 
-    /** The advance notice the type asks for, read where the application reads it. */
+    /** The advance notice the type asks for, in hours, read where the application reads it. The setting itself is in days. */
     private function advanceHours(int $bookingTypeId, SystemReferenceEnum $reference): int
     {
-        return (int) (SystemReferenceEnum::getSystemReferenceValue(
+        return $reference->noticeHours(SystemReferenceEnum::getSystemReferenceValue(
             bookingTypeId: $bookingTypeId,
             systemReferenceId: $reference->getSystemReferenceId(),
-        )['bookings_limit_time'] ?? 0);
+        )) ?? 0;
     }
 
     /** @return array{0: string, 1: string} The hours the cars go out and come back, as "HH:MM". */
@@ -113,7 +113,7 @@ class BookingRulesOnEditTest extends ManagementTestCase
         // Today is not a date that has passed, so the check that has always been here lets it through.
         $this->correct([self::CAR_START_DATE => now()->toDateString()])
             ->assertUnprocessable()
-            ->assertJsonPath('message', "יש להזמין רכב לפחות {$hours} שעות מראש");
+            ->assertJsonPath('message', 'יש להזמין רכב לפחות 2 ימים מראש');
 
         $this->assertSame($far, $this->storedValue($booking->id, 2), 'the date stayed');
         $this->assertSame(1, Booking::where('serial_number', self::SERIAL)->value('version'), 'and so did the booking');
@@ -138,7 +138,7 @@ class BookingRulesOnEditTest extends ManagementTestCase
 
         $this->correct([self::CAR_START_DATE => $day, self::CAR_START_TIME => $tooEarly])
             ->assertUnprocessable()
-            ->assertJsonPath('message', "יש להזמין רכב לפחות {$hours} שעות מראש");
+            ->assertJsonPath('message', 'יש להזמין רכב לפחות 2 ימים מראש');
 
         // An hour later - the moment the rule allows - the very same correction goes through.
         $this->correct([self::CAR_START_DATE => $day, self::CAR_START_TIME => $onTime])->assertOk();
@@ -151,7 +151,7 @@ class BookingRulesOnEditTest extends ManagementTestCase
 
         $this->correct([self::FOOD_DATE => now()->toDateString()])
             ->assertUnprocessable()
-            ->assertJsonPath('message', "יש להזמין מראש לפחות {$hours} שעות");
+            ->assertJsonPath('message', 'יש להזמין מראש לפחות 2 ימים');
     }
 
     //----------------------------- The service hours -------------------------//

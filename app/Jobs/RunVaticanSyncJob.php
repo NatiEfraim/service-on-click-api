@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Domain\Org\RankRoleGroups;
 use App\Models\Unit;
+use App\Models\User;
 use App\Models\VaticanSyncRun;
 use App\Services\VaticanSyncService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -100,7 +102,8 @@ class RunVaticanSyncJob implements ShouldQueue
         $part = $parts[$this->step - 1];
 
         if ($run->kind === 'users') {
-            $sync->applySlice($run->kind, $part, $counts, $unit);
+            $startedBy = $run->started_by === null ? null : User::query()->find($run->started_by);
+            $sync->applySlice($run->kind, $part, $counts, $unit, RankRoleGroups::of($run->role_groups), $startedBy);
         } else {
             DB::transaction(function () use ($sync, $run, $part, &$counts): void {
                 $sync->applySlice($run->kind, $part, $counts);

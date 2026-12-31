@@ -21,7 +21,7 @@ class ReportService
     public function rows(AccessScope $scope, array $filters): array
     {
         if (!$scope->can('reports.view')) {
-            throw new DomainError('מחולל הדוחות זמין למנהל מערכת ולמפקד מחנה', 403);
+            throw new DomainError('מחולל הדוחות זמין למנהל מערכת, למפקד מחנה ולמפקד תחום', 403);
         }
 
         $types = BookingType::query()->with('groupBookingTypes:id,display_name')->get()->keyBy('id');
@@ -33,7 +33,7 @@ class ReportService
             ->with(['user:id,uuid,full_name,personal_id,personal_number,department_id', 'bookingType:id,display_name', 'status:id,display_name']);
 
         if (!$scope->isSuperAdmin()) {
-            $query->whereIn('booking_type_id', $scope->dashboardBookingTypeIds() ?: [-1]);
+            $query->whereIn('booking_type_id', $scope->reportBookingTypeIds());
         }
 
         if (($serial = trim((string) ($filters['serial'] ?? ''))) !== '') {
@@ -80,7 +80,7 @@ class ReportService
         }
 
         if (!empty($filters['stage'])) {
-            $this->bookings->limitToStage($query, $scope->workflow(), BookingStageEnum::tryFrom((string) $filters['stage']));
+            $this->bookings->limitToStage($query, $scope->workflow(), BookingStageEnum::fromFilter((string) $filters['stage']));
         }
 
         if (in_array($filters['overdue'] ?? '', ['yes', 'no'], true)) {
@@ -93,8 +93,10 @@ class ReportService
 
         $total = (clone $query)->count();
 
-        $rows = $query->orderByDesc('created_at')->orderByDesc('id')->limit(self::MAX_ROWS)->get()->map(function (Booking $booking) use ($scope, $types, $units, $departments): array {
-            $row = $this->bookings->row($booking, $scope);
+        $bookings = $query->orderByDesc('created_at')->orderByDesc('id')->limit(self::MAX_ROWS)->get();
+
+        $rows = $this->bookings->rows($bookings, $scope)->zip($bookings)->map(function ($pair) use ($types, $units, $departments): array {
+            [$row, $booking] = $pair;
             $type = $types[$booking->booking_type_id] ?? null;
             $closed = $row['stage'] === BookingStageEnum::CLOSED->value;
             $group = $type?->groupBookingTypes->first();

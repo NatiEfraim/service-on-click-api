@@ -18,14 +18,15 @@ use Mockery\MockInterface;
 /** The application log files in import-json (next to the booking files, told apart by their names): a log belongs to a booking, so the bookings come first. */
 class ImportApplicationLogJsonTest extends ImportJsonTestCase
 {
-    private function importLogs(): array
+    private function importLogs(): void
     {
-        return app(ImportApplicationLogService::class)->importFromBucket(sync: true);
+        $this->forgetLogged();
+        app(ImportApplicationLogService::class)->importFromBucket(sync: true);
     }
 
-    private function importBookings(): array
+    private function importBookings(): void
     {
-        return app(ImportBookingService::class)->importFromBucket(sync: true);
+        app(ImportBookingService::class)->importFromBucket(sync: true);
     }
 
     /** Save two bookings the logs below belong to. */
@@ -48,11 +49,10 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
             $this->logRecord(1002, ActionTypeEnum::STORE_BOOKING->value, self::OTHER_OWNER, self::CREATED_AT),
         ]);
 
-        $result = $this->importLogs();
+        $this->importLogs();
 
-        $this->assertSame([], $result['errors']);
-        $this->assertSame(['created' => 4, 'already_saved' => 0, 'skipped' => 0, 'booking_not_found' => 0], $result['files'][0]['stats']);
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE, $result['files'][0]['moved_to']);
+        $this->assertLogged('4 created, 0 already saved, 0 skipped, 0 without a saved booking');
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
         Storage::disk('minio')->assertMissing(self::LOG_DIRECTORY . '/' . self::LOGS_FILE);
 
         $logs = ApplicationLog::where('booking_id', Booking::where('serial_number', 1001)->value('id'))->orderBy('id')->get();
@@ -85,9 +85,9 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
         $this->importLogs();
 
         $this->putLogFile($logs);
-        $second = $this->importLogs();
+        $this->importLogs();
 
-        $this->assertSame(['created' => 0, 'already_saved' => 2, 'skipped' => 0, 'booking_not_found' => 0], $second['files'][0]['stats']);
+        $this->assertLogged('0 created, 2 already saved, 0 skipped, 0 without a saved booking');
         $this->assertSame(2, ApplicationLog::count());
     }
 
@@ -101,7 +101,9 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
             $this->logRecord(1001, ActionTypeEnum::UPDATE_BOOKING->value, self::ACTOR, self::CREATED_AT + 10),
         ]);
 
-        $this->assertSame(3, $this->importLogs()['files'][0]['stats']['created']);
+        $this->importLogs();
+
+        $this->assertSame(3, ApplicationLog::count());
     }
 
     public function test_a_log_whose_booking_is_not_saved_yet_waits_and_is_saved_once_the_booking_arrives(): void
@@ -113,16 +115,14 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
             $this->logRecord(2002, ActionTypeEnum::STORE_BOOKING->value, self::ACTOR),   // booking 2002 comes in a later file
         ]);
 
-        $first = $this->importLogs();
+        $this->assertStringContainsString('1 of 1 APPLICATION_LOG files failed or still wait', $this->failureOf(fn () => $this->importLogs()));
 
-        $this->assertSame(1, $first['files'][0]['stats']['created']);
-        $this->assertSame(1, $first['files'][0]['stats']['booking_not_found']);
+        $this->assertLogged('1 created, 0 already saved, 0 skipped, 1 without a saved booking');
         $this->assertSame(1, ApplicationLog::count());
         $this->assertNull(User::where('personal_id', self::ACTOR)->first(), 'nobody is created for a log that was not saved');
 
         // Saved here, so it is known that one log cannot be saved yet: the file stays in its folder instead of being put away as done.
-        $this->assertNull($first['files'][0]['moved_to']);
-        $this->assertStringContainsString('1 logs have no booking saved yet: import the bookings first', $first['files'][0]['errors'][0]);
+        $this->assertLogged('1 logs have no booking saved yet: import the bookings first');
         Storage::disk('minio')->assertExists(self::LOG_DIRECTORY . '/' . self::LOGS_FILE);
         Storage::disk('minio')->assertMissing(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
 
@@ -130,11 +130,10 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
         $this->putBookingFile([$this->foodBooking(2002)], 'SrvOnClick_b2r_export_bookings_2026-10-30.json');
         $this->importBookings();
 
-        $second = $this->importLogs();
+        $this->importLogs();
 
-        $this->assertSame(['created' => 1, 'already_saved' => 1, 'skipped' => 0, 'booking_not_found' => 0], $second['files'][0]['stats']);
-        $this->assertSame([], $second['files'][0]['errors']);
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE, $second['files'][0]['moved_to']);
+        $this->assertLogged('1 created, 1 already saved, 0 skipped, 0 without a saved booking');
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
         $this->assertSame(2, ApplicationLog::count());
     }
 
@@ -143,12 +142,11 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
         Queue::fake();
         $this->putLogFile([$this->logRecord(3003, ActionTypeEnum::STORE_BOOKING->value, self::OWNER)]);
 
-        $result = app(ImportApplicationLogService::class)->importFromBucket();
+        app(ImportApplicationLogService::class)->importFromBucket();
 
         // Nothing is read for its rows here (they are queued): the chunk job is what waits and looks again, so the file is backed up at once.
         Queue::assertPushed(ImportApplicationLogJsonChunkJob::class, 1);
-        $this->assertSame([], $result['files'][0]['errors']);
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE, $result['files'][0]['moved_to']);
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
     }
 
     public function test_rows_that_cannot_be_logs_are_skipped_and_the_others_are_saved(): void
@@ -164,9 +162,9 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
             $this->logRecord(1001, ActionTypeEnum::STORE_BOOKING->value, self::OWNER),                 // the only good one
         ]);
 
-        $result = $this->importLogs();
+        $this->importLogs();
 
-        $this->assertSame(['created' => 1, 'already_saved' => 0, 'skipped' => 5, 'booking_not_found' => 0], $result['files'][0]['stats']);
+        $this->assertLogged('1 created, 0 already saved, 5 skipped, 0 without a saved booking');
         $this->assertSame(1, ApplicationLog::count());
     }
 
@@ -228,11 +226,11 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
             [1, 2, 3, 4, 5]
         ));
 
-        $result = app(ImportApplicationLogService::class)->importFromBucket();
+        app(ImportApplicationLogService::class)->importFromBucket();
 
         Queue::assertPushed(ImportApplicationLogJsonChunkJob::class, 3);
         $this->assertSame(0, ApplicationLog::count());
-        $this->assertSame(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE, $result['files'][0]['moved_to']);
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
 
         Queue::pushed(ImportApplicationLogJsonChunkJob::class)->each(fn (ImportApplicationLogJsonChunkJob $job) => $job->handle());
 
@@ -247,9 +245,10 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
         Storage::disk('minio')->put(self::LOG_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-30.json', json_encode(['bookings' => [$this->foodBooking(4004)]]));
         $this->putLogFile([$this->logRecord(1001, ActionTypeEnum::STORE_BOOKING->value, self::OWNER)]);
 
-        $result = $this->importLogs();
+        $this->importLogs();
 
-        $this->assertSame([self::LOGS_FILE], array_column($result['files'], 'file'));
+        Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
+        $this->assertSame(1, ApplicationLog::count());
         $this->assertNull(Booking::where('serial_number', 4004)->first());
         Storage::disk('minio')->assertExists(self::LOG_DIRECTORY . '/SrvOnClick_b2r_export_bookings_2026-10-30.json');
     }
@@ -261,15 +260,13 @@ class ImportApplicationLogJsonTest extends ImportJsonTestCase
 
         config(['app.import_json.enabled' => false]);
         $this->assertSame(0, Artisan::call('importApplicationLogJson:bucket', ['--sync' => true]));
-        $this->assertStringContainsString('switched off', Artisan::output());
+        $this->assertLogged('Application log import is disabled (IMPORT_JSON_ENABLED=false).');
         $this->assertSame(0, ApplicationLog::count());
         Storage::disk('minio')->assertExists(self::LOG_DIRECTORY . '/' . self::LOGS_FILE);
 
         config(['app.import_json.enabled' => true]);
         $this->assertSame(0, Artisan::call('importApplicationLogJson:bucket', ['--sync' => true]));
-        $output = Artisan::output();
-        $this->assertStringContainsString('1 logs in 1 chunks saved (1 created)', $output);
-        $this->assertStringContainsString('file moved to ' . self::LOADED_DIRECTORY . '/' . self::LOGS_FILE, $output);
+        $this->assertLogged('1 rows in 1 chunks saved, file moved to ' . self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
         $this->assertSame(1, ApplicationLog::count());
         Storage::disk('minio')->assertExists(self::LOADED_DIRECTORY . '/' . self::LOGS_FILE);
     }

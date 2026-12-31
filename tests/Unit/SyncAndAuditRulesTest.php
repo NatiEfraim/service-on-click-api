@@ -80,6 +80,22 @@ class SyncAndAuditRulesTest extends TestCase
         $this->assertSame(R::CONFLICT, R::resolve(1, 15, 3, 100, 200, 'internal'), 'nor is an approval: dropping it would lose a decision');
     }
 
+    /** The application only promotes since 2026-12-31: a step of its people after our decision asks nobody anything. Before a decision it still does. */
+    public function test_a_decision_made_here_stays_when_the_application_only_promoted_the_request_later(): void
+    {
+        foreach ([3, 4, 5, 6, 7] as $decided) {
+            foreach ([8, 9, 10, 15, 16, 17, 18, 19] as $step) {
+                $this->assertSame(R::KEEP, R::resolve(1, $decided, $step, 300, 200, 'internal'), "{$decided} here, {$step} there later");
+                $this->assertSame(R::STALE, R::resolve(1, $decided, $step, 100, 200, 'internal'), "{$decided} here, {$step} there before");
+            }
+        }
+
+        $this->assertSame(R::KEEP, R::resolve(1, 3, 15, null, null, 'internal'), 'without the times too');
+        $this->assertSame(R::CONFLICT, R::resolve(1, 19, 15, 300, 200, 'internal'), 'a step here and a step there: a person decides');
+        $this->assertSame(R::CONFLICT, R::resolve(1, 17, 18, 300, 200, 'internal'));
+        $this->assertSame(R::APPLY, R::resolve(1, 1, 15, 300, null, 'external'), 'nothing was decided here');
+    }
+
     public function test_what_needs_no_decision_is_applied_and_not_held_for_a_person(): void
     {
         $this->assertSame(R::APPLY, R::resolve(1, 15, 6, 300, 200, 'internal'), 'the requester cancels: it stands');

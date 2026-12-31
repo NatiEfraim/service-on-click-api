@@ -35,6 +35,7 @@ class BookingService
                 'comments.user',
                 'viceApprovers.user',
                 'handler:id,uuid,full_name',
+                'supplierDetails',
                 'applicationLog' => fn ($logs) => $logs->orderBy('created_at')->orderBy('id'),
                 'bookingValue.formField.fieldType',
                 'bookingValue.formField.parentFormField.fieldType',

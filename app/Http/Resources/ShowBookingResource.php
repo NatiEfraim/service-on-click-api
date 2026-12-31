@@ -11,6 +11,7 @@ use App\Models\BookingValue;
 use App\Services\AttachmentService;
 use App\Services\BookingValueFormatterService;
 use App\Services\ProgressService;
+use App\Services\SupplierDetailService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Carbon\Carbon;
@@ -51,7 +52,9 @@ class ShowBookingResource extends JsonResource
             'comments' => $this->getCommentsData(),
             'vice_approver' => $this->getViceApproverData(),
             'handler' => $this->getHandlerData(),
+            'supplier_details' => app(SupplierDetailService::class)->forRequester($this->resource),
             'progress' => app(ProgressService::class)->progress($this->resource),
+            'passed_stations' => $this->resource->passedStations(),
             'is_cancelable' => $cancellationData['is_cancelable'],
             'cancellation_advance_days' => $cancellationData['cancellation_advance_days'],
         ]);
@@ -242,9 +245,7 @@ class ShowBookingResource extends JsonResource
 
     private function getViceApproverData(): ?array
     {
-        $viceApprover = $this->viceApprovers
-                ?->sortByDesc('id')
-            ->first();
+        $viceApprover = $this->resource->lastViceApprover();
 
         if (!$viceApprover) {
             return null;

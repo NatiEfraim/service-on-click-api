@@ -24,7 +24,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(Workflow::class, fn (): Workflow => new Workflow(
             controlOfficerBookingTypeIds: BookingTypeHasRole::query()
-                ->whereIn('role_id', array_map(fn (RoleEnum $role): int => $role->value, RoleEnum::controlOfficerRoles()))
+                ->whereIn('role_id', array_map(fn (RoleEnum $role): int => $role->value, RoleEnum::controlOfficerRolesWithStage()))
                 ->pluck('booking_type_id')
                 ->map(fn ($id): int => (int) $id)
                 ->all(),

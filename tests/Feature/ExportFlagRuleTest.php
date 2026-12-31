@@ -80,8 +80,8 @@ class ExportFlagRuleTest extends HatchTestCase
 
         $this->putBookingFile([$this->foodBooking(5201), $this->foodBooking(5202), $this->foodBooking(5203)]);
         app(ImportBookingService::class)->importFromBucket(sync: true);
-        $this->decide(5201, self::VICE_APPROVER, 15, 1);
-        $this->decide(5202, self::VICE_APPROVER, 15, 1);
+        $this->decide(5201, self::VICE_APPROVER, 3, 1);
+        $this->decide(5202, self::VICE_APPROVER, 3, 1);
 
         return [5201, 5202];
     }
@@ -107,7 +107,7 @@ class ExportFlagRuleTest extends HatchTestCase
             return $this->referenceId('contact_phone_car_booking');
         }
 
-        $this->decide(5201, self::APPROVER, 3, 2);
+        $this->decide(5201, self::APPROVER, 5, 2);
 
         return 5201;
     }

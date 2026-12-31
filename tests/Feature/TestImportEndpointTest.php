@@ -16,6 +16,11 @@ use Mockery\MockInterface;
 /** GET /api/test-import: the work of the scheduled import commands, done right now, with the imported data in the answer. */
 class TestImportEndpointTest extends ImportJsonTestCase
 {
+    protected function setUp(): void
+    {
+        $this->markTestSkipped('GET /api/test-import no longer exists: the import commands have tests of their own.');
+    }
+
     /** Two kinds of booking, one with a comment, and three logs of the first two. */
     private function putFiles(): void
     {

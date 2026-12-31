@@ -38,6 +38,7 @@ class StoreUserRequest extends FormRequest
 
         $this->merge([
             'personal_number' => trim((string) $this->input('personal_number')),
+            'personal_id' => trim((string) $this->input('personal_id')) ?: null,
             'full_name' => trim((string) $this->input('full_name')),
             'phone' => PhoneNumber::clean($this->input('phone')),
         ]);
@@ -46,6 +47,11 @@ class StoreUserRequest extends FormRequest
     public function fromVatican(): array
     {
         return $this->vaticanAnswer() ?? [];
+    }
+
+    public function returningPerson(): ?User
+    {
+        return once(fn (): ?User => $this->vaticanAnswer() === [] ? User::inactiveWithNumber((string) $this->input('personal_number')) : null);
     }
 
     private function vaticanAnswer(): ?array
@@ -62,7 +68,14 @@ class StoreUserRequest extends FormRequest
         $fromVatican = $this->fromVatican();
 
         return [
-            'personal_number' => ['required', 'regex:' . self::PERSONAL_NUMBER_REGEX, 'unique:users,personal_number', $this->refuseWhileVaticanIsSilent(...), $this->refuseTakenIdNumber(...)],
+            'personal_number' => [
+                'required',
+                'regex:' . self::PERSONAL_NUMBER_REGEX,
+                Rule::unique('users', 'personal_number')->ignore($this->returningPerson()?->id),
+                $this->refuseWhileVaticanIsSilent(...),
+                $this->refuseTakenIdNumber(...),
+            ],
+            'personal_id' => isset($fromVatican['personal_id']) ? ['nullable'] : ['nullable', $this->refuseTypedIdNumber(...)],
             'full_name' => isset($fromVatican['full_name']) ? ['nullable'] : ['required', 'max:30', "regex:/^[א-ת'\-\s]+$/u"],
             'phone' => isset($fromVatican['phone']) ? ['nullable'] : ['nullable', PhoneNumber::RULE],
             'unit_id' => ['bail', 'required', 'integer', Rule::exists('units', 'id')->where('in_system', true), $this->refuseUnitThatIsNotReady(...)],
@@ -93,6 +106,18 @@ class StoreUserRequest extends FormRequest
 
         if ($holder !== null) {
             $fail("משתמש עם אותה תעודת זהות כבר קיים במערכת, במספר אישי {$holder}");
+        }
+    }
+
+    private function refuseTypedIdNumber(string $attribute, mixed $value, Closure $fail): void
+    {
+        $returning = $this->returningPerson();
+        $refusal = filled($returning?->personal_id) && $returning->personal_id !== $value
+            ? 'למספר האישי הזה כבר שמורה תעודת זהות אחרת. כדי להשאיר אותה יש להשאיר את השדה ריק'
+            : User::refusalForIdNumber((string) $value, $returning);
+
+        if ($refusal !== null) {
+            $fail($refusal);
         }
     }
 

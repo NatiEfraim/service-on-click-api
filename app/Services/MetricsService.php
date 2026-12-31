@@ -9,7 +9,6 @@ use App\Enums\StatusBookingEnum;
 use App\Models\Booking;
 use App\Models\BookingType;
 use App\Models\BookingTypeHasRole;
-use App\Models\SlaTarget;
 use App\Models\User;
 use App\Support\AccessScope;
 use Carbon\Carbon;
@@ -20,6 +19,8 @@ class MetricsService
 {
     public function __construct(
         private readonly StatusTimelineService $timeline,
+        private readonly TargetClockService $targetClock,
+        private readonly WorkflowCountService $workflowCounts,
     ) {
     }
 
@@ -51,18 +52,26 @@ class MetricsService
             }
         }
 
-        return ['awaiting_me' => ['count' => $awaitingMe], 'by_type' => $byType, 'by_type_stage' => $byTypeStage];
+        return [
+            'awaiting_me' => ['count' => $awaitingMe],
+            'by_type' => $byType,
+            'by_type_stage' => $byTypeStage,
+            'workflow' => $this->workflowCounts->of($scope, $scope->dashboardBookingTypeIds()),
+        ];
     }
 
-    private function holders(AccessScope $scope, RoleEnum $role, int $bookingTypeId, ?int $unit): int
+    private function holders(AccessScope $scope, array $roles, int $bookingTypeId, ?int $unit): int
     {
-        $permissionName = $role->toPermissionEnum()->keyForId($bookingTypeId);
+        $permissionNames = Permission::query()
+            ->whereIn('name', array_map(fn (RoleEnum $role): string => $role->toPermissionEnum()->keyForId($bookingTypeId), $roles))
+            ->pluck('name')
+            ->all();
 
-        if (Permission::query()->where('name', $permissionName)->doesntExist()) {
+        if ($permissionNames === []) {
             return 0;
         }
 
-        return User::query()->permission($permissionName)
+        return User::query()->permission($permissionNames)
             ->where('is_deleted', false)
             ->when(!$scope->isSuperAdmin(), fn ($query) => $query->where('unit_id', $scope->user->unit_id))
             ->when($unit, fn ($query) => $query->where('unit_id', $unit))
@@ -97,10 +106,12 @@ class MetricsService
             $intervals[] = $interval;
         }
 
-        $targets = $this->targets();
-        $analyzer = new BottleneckAnalyzer($scope->workflow(), $targets);
-        $stages = $analyzer->analyze($intervals, time());
-        $previous = collect($analyzer->analyze($previousIntervals, $from))->pluck('median_hours', 'stage');
+        $stages = (new BottleneckAnalyzer(
+            $scope->workflow(),
+            $this->targetClock->stageTargets($visible->pluck('booking_type_id')->unique()->map(fn ($id): int => (int) $id)->all()),
+            $this->targetClock->statesBySerial($visible),
+        ))->analyze($intervals, time());
+        $previous = collect((new BottleneckAnalyzer($scope->workflow()))->analyze($previousIntervals, $from))->pluck('median_hours', 'stage');
 
         foreach ($stages as &$stage) {
             $stage['prev_median_hours'] = $previous[$stage['stage']] ?? null;
@@ -147,20 +158,22 @@ class MetricsService
             ->mapWithKeys(fn (BookingTypeHasRole $link): array => [(int) $link->booking_type_id => RoleEnum::from((int) $link->role_id)]);
 
         $pools = $byType
-            ->filter(fn (array $row): bool => BookingStageEnum::from($row['stage'])->actingRole() !== null)
+            ->filter(fn (array $row): bool => BookingStageEnum::from($row['stage'])->actingRoles() !== [])
             ->map(function (array $row) use ($scope, $unit, $domainHandlers): array {
                 $stage = BookingStageEnum::from($row['stage']);
                 $role = $domainHandlers[$row['booking_type_id']]
-                    ?? ($stage === BookingStageEnum::CONTROL_OFFICER ? RoleEnum::controlOfficerRoleForBookingType((int) $row['booking_type_id']) : null)
-                    ?? $stage->actingRole();
-                $holders = $this->holders($scope, $role, $row['booking_type_id'], $unit);
+                    ?? ($stage === BookingStageEnum::CONTROL_OFFICER ? RoleEnum::controlOfficerRoleForBookingType((int) $row['booking_type_id']) : null);
+                $roles = $role === null ? $stage->actingRoles() : [$role];
+                $holders = $this->holders($scope, $roles, $row['booking_type_id'], $unit);
 
                 if ($holders === 0 && $stage === BookingStageEnum::BARBER) {
-                    $role = RoleEnum::APPROVER;
-                    $holders = $this->holders($scope, $role, $row['booking_type_id'], $unit);
+                    $roles = [RoleEnum::APPROVER];
+                    $holders = $this->holders($scope, $roles, $row['booking_type_id'], $unit);
                 }
 
-                return [...$row, 'role' => $role->getPermissionDisplayName(), 'holders' => $holders, 'per_holder' => $holders ? round($row['open'] / $holders, 1) : null];
+                $label = implode(' / ', array_map(fn (RoleEnum $role): string => $role->getPermissionDisplayName(), $roles));
+
+                return [...$row, 'role' => $label, 'holders' => $holders, 'per_holder' => $holders ? round($row['open'] / $holders, 1) : null];
             })
             ->values()
             ->all();
@@ -183,14 +196,5 @@ class MetricsService
             ],
             'definitions' => 'זמן בשלב = מהכניסה לסטטוס ועד המעבר הבא ביומן הפעולות. חציון ו-P90 על מעברים שהושלמו בחלון. חומרה רק לשלבים שהוגדר להם יעד. גורם מטפל = מי שביצע בפועל את המעבר הבא.',
         ];
-    }
-
-    private function targets(): array
-    {
-        return SlaTarget::query()
-            ->where('stage', SlaTarget::STAGE_TOTAL)
-            ->get()
-            ->mapWithKeys(fn (SlaTarget $target): array => [(int) $target->booking_type_id => ['target_hours' => (float) $target->target_hours, 'warn_ratio' => (float) $target->warn_ratio]])
-            ->all();
     }
 }

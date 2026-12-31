@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -35,9 +37,16 @@ abstract class ImportJsonTestCase extends ManagementTestCase
     protected const OTHER_OWNER = '900000002';
     protected const ACTOR = '900000003';
 
+    /** What the import wrote to the log: it returns nothing, so this is where its counts are. */
+    private array $logged = [];
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        Event::listen(MessageLogged::class, function (MessageLogged $event): void {
+            $this->logged[] = $event->message;
+        });
 
         // What the tests below count would be blurred by the synthetic bookings of the parent class.
         Booking::query()->delete();
@@ -51,6 +60,28 @@ abstract class ImportJsonTestCase extends ManagementTestCase
             // Warnings about skipped rows are expected here; they do not belong in the developer's log file.
             'logging.default' => 'null',
         ]);
+    }
+
+    /** The text is in a log line written since the last forgetLogged(). */
+    protected function assertLogged(string $text): void
+    {
+        $this->assertStringContainsString($text, implode("\n", $this->logged));
+    }
+
+    protected function forgetLogged(): void
+    {
+        $this->logged = [];
+    }
+
+    protected function failureOf(callable $work): string
+    {
+        try {
+            $work();
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        $this->fail('it should have failed');
     }
 
     //----------------------------- Fixtures ------------------------//

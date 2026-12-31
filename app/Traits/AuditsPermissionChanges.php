@@ -48,7 +48,7 @@ trait AuditsPermissionChanges
         }));
     }
 
-    protected function auditPermissionChange(User $user, array $before, ?string $reason = null): void
+    protected function auditPermissionChange(User $user, array $before, ?string $reason = null, ?User $actor = null): void
     {
         $after = $this->permissionNamesOf($user);
 
@@ -68,6 +68,6 @@ trait AuditsPermissionChanges
             'before' => ['permissions' => $before],
             'after' => ['permissions' => $after],
             'reason' => $reason,
-        ], Auth::user());
+        ], $actor ?? Auth::user());
     }
 }

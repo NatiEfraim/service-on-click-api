@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Support\IdNumber;
 use App\Support\PermissionRules;
 use App\Traits\MarksExportedRows;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,6 +33,7 @@ class User extends Authenticatable
         'department_id',
         'rank_id',
         'is_rank_from_vatican',
+        'is_added_by_hand',
         'is_deleted',
     ];
 
@@ -47,6 +49,7 @@ class User extends Authenticatable
         'is_exported_role' => 'boolean',
         'in_app' => 'boolean',
         'is_rank_from_vatican' => 'boolean',
+        'is_added_by_hand' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -198,6 +201,39 @@ class User extends Authenticatable
         $this->markChanged();
     }
 
+    public function hasUnitFromVatican(): bool
+    {
+        return !$this->is_added_by_hand && $this->unit?->vatican_id !== null;
+    }
+
+    public function markKnownToVatican(): void
+    {
+        $this->writeStraight(['is_added_by_hand' => false]);
+    }
+
+    public static function inactiveWithNumber(string $personalNumber): ?self
+    {
+        return static::query()->where('personal_number', $personalNumber)->where('is_deleted', true)->first();
+    }
+
+    public static function refusalForIdNumber(string $personalId, ?self $person = null): ?string
+    {
+        if (($refusal = IdNumber::refusal($personalId)) !== null) {
+            return $refusal;
+        }
+
+        $holder = static::query()
+            ->where('personal_id', $personalId)
+            ->when($person !== null, fn (Builder $others) => $others->whereKeyNot($person->id), fn (Builder $others) => $others->whereNotNull('personal_number'))
+            ->first(['id', 'personal_number']);
+
+        return match (true) {
+            $holder === null => null,
+            filled($holder->personal_number) => "משתמש עם אותה תעודת זהות כבר קיים במערכת, במספר אישי {$holder->personal_number}",
+            default => 'תעודת הזהות כבר שמורה במערכת אצל משתמש אחר',
+        };
+    }
+
     public static function markRolesChangedFor(string $column, int $id): int
     {
         return static::markWaiting(static::query()->where($column, $id)->pluck('id')->all());
@@ -227,7 +263,7 @@ class User extends Authenticatable
             return false;
         }
 
-        foreach ([PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
+        foreach ([PermissionEnum::BARBER, PermissionEnum::VICE_APPROVER, PermissionEnum::APPROVER, PermissionEnum::ADMIN] as $higherPermission) {
             if (in_array($higherPermission->keyForId($bookingTypeId), $names, true)) {
                 return false;
             }

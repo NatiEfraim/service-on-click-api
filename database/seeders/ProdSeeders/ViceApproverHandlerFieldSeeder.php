@@ -2,7 +2,6 @@
 
 namespace Database\Seeders\ProdSeeders;
 
-use App\Enums\BookingTypeEnum;
 use App\Enums\DepartmentEnum;
 use App\Enums\FieldTypeEnum;
 use App\Enums\PayloadSectionEnum;
@@ -23,24 +22,29 @@ class ViceApproverHandlerFieldSeeder extends Seeder
         DepartmentEnum::LID,
     ];
 
+    private const FIRST_OPTION_IDS = [106 => 351, 107 => 357];
+
+    private const POSITION = 125;
+
+    private const POSITIONS = [107 => 135];
+
     public function run(): void
     {
-        $fields = [
-            106 => ['booking_type' => BookingTypeEnum::OUT_UNIT_FOOD_BOOKING, 'field_name' => 'vice_approver_handler_out_unit_food_booking', 'first_option_id' => 351, 'position' => 125],
-            107 => ['booking_type' => BookingTypeEnum::TRANSPORTATION_BOOKING, 'field_name' => 'vice_approver_handler_transportation_booking', 'first_option_id' => 357, 'position' => 135],
-        ];
-
-        foreach ($fields as $fieldId => $definition) {
-            $bookingTypeId = $definition['booking_type']->getBookingTypeId();
+        foreach (FormField::OFFICER_FIELDS_WITH_DEPARTMENTS + FormField::OFFICER_FIELDS_WITH_NAMES as $fieldId => $bookingType) {
+            $bookingTypeId = $bookingType->getBookingTypeId();
 
             if (!$bookingTypeId) {
                 continue;
             }
 
-            $formField = $this->pinField($fieldId, $bookingTypeId, $definition['field_name'], $definition['position']);
+            $formField = $this->pinField($fieldId, $bookingTypeId, FormField::officerFieldNames()[$fieldId], self::POSITIONS[$fieldId] ?? self::POSITION);
+
+            if (!isset(self::FIRST_OPTION_IDS[$fieldId])) {
+                continue;
+            }
 
             foreach (self::OPTION_DEPARTMENTS as $index => $department) {
-                $this->pinOption($definition['first_option_id'] + $index, $formField, $department);
+                $this->pinOption(self::FIRST_OPTION_IDS[$fieldId] + $index, $formField, $department);
             }
 
             $this->backfillBookingDepartments($formField);
